@@ -1,3 +1,1 @@
-pub fn greet() {
-    println!("Hello from Absoluta Core!");
-}
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
