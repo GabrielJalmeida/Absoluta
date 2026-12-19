@@ -1,0 +1,8 @@
+[workspace]
+
+members = [
+	"crates/absoluta-core",
+	"crates/absoluta-cli",
+]
+
+resolver = "3"
