@@ -1,0 +1,5 @@
+nome = "Gabriel"
+total = 10 + 5
+
+show nome
+show total
