@@ -1,0 +1,3 @@
+﻿show "antes"
+show 10 / 0
+show "depois"

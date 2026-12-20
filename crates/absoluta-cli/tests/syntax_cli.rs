@@ -48,15 +48,18 @@ fn displays_lowered_ast() {
 }
 
 #[test]
-fn checks_syntax_without_execution() {
-    let output = run(&["check", VALID_SOURCE]);
+fn checks_semantics_without_execution() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_absoluta-cli"))
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(["check", "../../examples/core/first_program.abs"])
+        .output()
+        .unwrap();
 
     assert!(output.status.success());
+
+    assert_eq!(output.stdout.as_slice(), b"Check OK\n");
+
     assert!(output.stderr.is_empty());
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-
-    assert_eq!(stdout.trim(), "Syntax OK (syntax only)");
 }
 
 #[test]

@@ -1,5 +1,9 @@
 mod load;
 
+use absoluta_core::{RuntimeHost, RuntimeLimits, check_program, resolve_program, run_program};
+
+use std::io::Write;
+
 use absoluta_core::{lower_program, parse_program_report};
 
 use absoluta_core::{Diagnostic, DiagnosticCode, FileId, SourceError, SourceFile, lex};
@@ -11,6 +15,7 @@ enum SyntaxMode {
     Ast,
     Lowered,
     Check,
+    Run,
 }
 
 fn main() -> ExitCode {
@@ -24,6 +29,20 @@ fn main() -> ExitCode {
     }
 
     match (argument, parameter) {
+        (Some(arg), Some(path)) if arg == "run" => {
+            inspect_syntax(PathBuf::from(path), SyntaxMode::Run)
+        }
+
+        (Some(arg), None) if arg == "run" => usage_error("missing source file"),
+
+        (Some(arg), None)
+            if std::path::Path::new(&arg)
+                .extension()
+                .is_some_and(|ext| ext == "abs") =>
+        {
+            inspect_syntax(PathBuf::from(arg), SyntaxMode::Run)
+        }
+
         (Some(arg), Some(path)) if arg == "ast" => {
             inspect_syntax(PathBuf::from(path), SyntaxMode::Ast)
         }
@@ -143,6 +162,63 @@ fn inspect_tokens(path: PathBuf) -> ExitCode {
     }
 }
 
+struct StdoutHost;
+
+impl RuntimeHost for StdoutHost {
+    fn emit_output(&mut self, text: &str) -> Result<(), String> {
+        let mut stdout = std::io::stdout().lock();
+
+        stdout
+            .write_all(text.as_bytes())
+            .and_then(|()| stdout.flush())
+            .map_err(|error| error.to_string())
+    }
+}
+
+fn inspect_semantics(
+    program: absoluta_core::Program,
+    source: &SourceFile,
+    execute: bool,
+) -> ExitCode {
+    let lowered = lower_program(program);
+
+    let checked = match resolve_program(lowered).and_then(check_program) {
+        Ok(program) => program,
+
+        Err(diagnostic) => {
+            let exit = if diagnostic.code == DiagnosticCode::InternalError {
+                5
+            } else {
+                3
+            };
+
+            return report_diagnostic(diagnostic, Some(source), exit);
+        }
+    };
+
+    if !execute {
+        println!("Check OK");
+
+        return ExitCode::SUCCESS;
+    }
+
+    let mut host = StdoutHost;
+
+    match run_program(&checked, &mut host, RuntimeLimits::default()) {
+        Ok(()) => ExitCode::SUCCESS,
+
+        Err(diagnostic) => {
+            let exit = if diagnostic.code == DiagnosticCode::InternalError {
+                5
+            } else {
+                4
+            };
+
+            report_diagnostic(diagnostic, Some(source), exit)
+        }
+    }
+}
+
 fn usage_error(message: &str) -> ExitCode {
     report_error(Diagnostic::error(
         DiagnosticCode::InvalidArgument,
@@ -223,20 +299,22 @@ fn inspect_syntax(path: PathBuf, mode: SyntaxMode) -> ExitCode {
     match mode {
         SyntaxMode::Ast => {
             println!("{program:#?}");
+
+            ExitCode::SUCCESS
         }
 
         SyntaxMode::Lowered => {
             let lowered = lower_program(program);
 
             println!("{lowered:#?}");
+
+            ExitCode::SUCCESS
         }
 
-        SyntaxMode::Check => {
-            println!("Syntax OK (syntax only)");
-        }
+        SyntaxMode::Check => inspect_semantics(program, &source, false),
+
+        SyntaxMode::Run => inspect_semantics(program, &source, true),
     }
-
-    ExitCode::SUCCESS
 }
 
 fn print_help() {
@@ -250,4 +328,7 @@ fn print_help() {
     println!("  ast FILE     Inspect AST (development only)");
     println!("  lowered FILE Inspect lowered AST (development only)");
     println!("  check FILE   Validate syntax (syntax only)");
+    println!("  check FILE  Validate without execution");
+    println!("  run FILE    Execute an Absoluta program");
+    println!("  FILE.abs    Execute directly");
 }

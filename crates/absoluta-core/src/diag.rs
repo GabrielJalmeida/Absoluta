@@ -11,6 +11,13 @@ pub enum DiagnosticCode {
     UnterminatedString,
     TokenLimit,
     UnexpectedSyntax,
+    UndefinedName,
+    NameConflict,
+    InvalidSignature,
+    TypeMismatch,
+    ArithmeticOverflow,
+    DivisionByZero,
+    RuntimeLimit,
 }
 
 impl DiagnosticCode {
@@ -25,6 +32,13 @@ impl DiagnosticCode {
             Self::UnterminatedString => "ABS-LEX-001",
             Self::TokenLimit => "ABS-LEX-003",
             Self::UnexpectedSyntax => "ABS-PAR-001",
+            Self::UndefinedName => "ABS-NAME-001",
+            Self::NameConflict => "ABS-NAME-002",
+            Self::InvalidSignature => "ABS-TYPE-004",
+            Self::TypeMismatch => "ABS-TYPE-001",
+            Self::ArithmeticOverflow => "ABS-RUN-001",
+            Self::DivisionByZero => "ABS-RUN-002",
+            Self::RuntimeLimit => "ABS-RUN-003",
         }
     }
 }

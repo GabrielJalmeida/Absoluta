@@ -1,0 +1,10 @@
+﻿show "Hello, World!"
+show "Minha primeira linguagem de programação"
+
+total = 10 + 5 * 2
+show total
+
+total = total + 10
+show total
+
+show "Absoluta" == "Absoluta"
