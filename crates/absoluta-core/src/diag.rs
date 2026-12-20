@@ -10,6 +10,7 @@ pub enum DiagnosticCode {
     InternalError,
     UnterminatedString,
     TokenLimit,
+    UnexpectedSyntax,
 }
 
 impl DiagnosticCode {
@@ -23,6 +24,7 @@ impl DiagnosticCode {
             Self::InternalError => "ABS-INT-001",
             Self::UnterminatedString => "ABS-LEX-001",
             Self::TokenLimit => "ABS-LEX-003",
+            Self::UnexpectedSyntax => "ABS-PAR-001",
         }
     }
 }

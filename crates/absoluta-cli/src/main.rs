@@ -1,9 +1,17 @@
 mod load;
 
+use absoluta_core::{lower_program, parse_program_report};
+
 use absoluta_core::{Diagnostic, DiagnosticCode, FileId, SourceError, SourceFile, lex};
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+
+enum SyntaxMode {
+    Ast,
+    Lowered,
+    Check,
+}
 
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
@@ -16,6 +24,22 @@ fn main() -> ExitCode {
     }
 
     match (argument, parameter) {
+        (Some(arg), Some(path)) if arg == "ast" => {
+            inspect_syntax(PathBuf::from(path), SyntaxMode::Ast)
+        }
+
+        (Some(arg), Some(path)) if arg == "lowered" => {
+            inspect_syntax(PathBuf::from(path), SyntaxMode::Lowered)
+        }
+
+        (Some(arg), Some(path)) if arg == "check" => {
+            inspect_syntax(PathBuf::from(path), SyntaxMode::Check)
+        }
+
+        (Some(arg), None) if arg == "ast" || arg == "lowered" || arg == "check" => {
+            usage_error("missing source file")
+        }
+
         (None, None) => {
             print_help();
             ExitCode::SUCCESS
@@ -158,6 +182,63 @@ fn report_diagnostic(
     ExitCode::from(exit_code)
 }
 
+fn inspect_syntax(path: PathBuf, mode: SyntaxMode) -> ExitCode {
+    let source = match load_source_file(&path) {
+        Ok(source) => source,
+        Err(error) => return report_error(error),
+    };
+
+    let report = parse_program_report(&source);
+
+    if !report.diagnostics.is_empty() {
+        let mut exit_code = 2;
+
+        for diagnostic in report.diagnostics {
+            if diagnostic.code == DiagnosticCode::InternalError {
+                exit_code = 5;
+            }
+
+            let _ = report_diagnostic(diagnostic, Some(&source), exit_code);
+        }
+
+        if report.truncated {
+            eprintln!("Analysis stopped: diagnostic limit reached");
+        }
+
+        return ExitCode::from(exit_code);
+    }
+
+    let Some(program) = report.program else {
+        return report_diagnostic(
+            Diagnostic::error(
+                DiagnosticCode::InternalError,
+                "missing parsed program",
+                None,
+            ),
+            Some(&source),
+            5,
+        );
+    };
+
+    match mode {
+        SyntaxMode::Ast => {
+            println!("{program:#?}");
+        }
+
+        SyntaxMode::Lowered => {
+            let lowered = lower_program(program);
+
+            println!("{lowered:#?}");
+        }
+
+        SyntaxMode::Check => {
+            println!("Syntax OK (syntax only)");
+        }
+    }
+
+    ExitCode::SUCCESS
+}
+
 fn print_help() {
     println!("Absoluta CLI");
     println!();
@@ -166,4 +247,7 @@ fn print_help() {
     println!("  --version   Show version");
     println!("  source FILE Read source (development only)");
     println!("  tokens FILE Dump tokens (development only)");
+    println!("  ast FILE     Inspect AST (development only)");
+    println!("  lowered FILE Inspect lowered AST (development only)");
+    println!("  check FILE   Validate syntax (syntax only)");
 }

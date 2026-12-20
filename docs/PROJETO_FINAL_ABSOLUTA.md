@@ -1,14 +1,14 @@
 # ABSOLUTA — PROJETO FINAL
 ## Especificação mestre de produto, linguagem e engenharia de software
 
-**Versão documental:** 4.0 — consolidação definitiva proposta  
-**Data:** 19/12/2026  
-**Autor e autoridade de decisão:** Gabriel José de Almeida  
-**Natureza:** linguagem autoral implementada em Rust, orientada a intenções, automação e dados, com IA explícita.  
-**Estado:** baseline pronta para aprovação; ainda não há comprovação de uma implementação executável da linguagem.  
+**Versão documental:** baseline 4.0 — consolidação original com atualização do checkpoint F2\
+**Data:** 19/12/2026 (baseline); atualização de checkpoint: 20/12/2026\
+**Autor e autoridade de decisão:** Gabriel José de Almeida\
+**Natureza:** linguagem autoral implementada em Rust, orientada a intenções, automação e dados, com IA explícita.\
+**Estado atual:** F0/F1 concluídas; F2 revisada (98 testes debug aprovados em Windows após simplificação da superfície; release anterior de 92 testes aprovado). E01 decidido; E02 escolhido para S1. Encerramento da F2 depende somente da validação release da revisão e commit. F3 não iniciada; nenhum programa .abs executado. Consultar STATE.md. Auditorias da consolidação original são históricas.
 **Horizonte estratégico:** 2026–2029 (indicativo, não promessa).
 
-> Código quando há certeza. IA quando há interpretação. Absoluta para unir os dois.  
+> Código quando há certeza. IA quando há interpretação. Absoluta para unir os dois.\
 > Expressar a intenção. Manter o controle.
 
 ## Sumário
@@ -120,9 +120,11 @@ A positivas; B negativas (rejeitar/corrigir); C problemas potenciais; D oportuni
 
 ## 2.4 Checkpoint de partida
 
+Registro histórico de 17–19/12/2026; não descreve o estado atual.
+
 Segundo M1 §§2.5,8.1,40, em 17/12/2026 Gabriel criou F:\Projects\absoluta; a sandbox F:\Projects\absoluta-rust-check e o scaffold archive/claude-scaffold-2026-12-08/ são não oficiais. Workspace resolver 3, dois membros (absoluta-core lib, absoluta-cli bin) e dependência local CLI→Core. Core expõe greet(), CLI a chama; cargo check --workspace e cargo run -p absoluta-cli relatados OK, imprimindo Hello from Absoluta Core!. O teste cargo run -p absoluta-cli -- hello.abs mostrou apenas argumentos via std::env::args(), não abriu arquivo. Pausa de arquitetura vigente; VS Code e PowerShell oficiais.
 
-Não comprovados: leitura de .abs, lexer/parser/AST, type checker, evaluator, runtime, testes da linguagem, fmt/clippy, CI, Git/remoto, toolchain/edition/MSRV efetivos, benchmark, licença. O arquivo não inclui repo; verificar em F0. O scaffold histórico tem Number(f64), Text, Bool, None e outras decisões provisórias; não utilizar como implementação oficial.
+Naquele checkpoint, não comprovados: leitura de .abs, lexer/parser/AST, type checker, evaluator, runtime, testes da linguagem, fmt/clippy, CI, Git/remoto, toolchain/edition/MSRV efetivos, benchmark, licença. O arquivo não inclui repo; verificar em F0. O scaffold histórico tem Number(f64), Text, Bool, None e outras decisões provisórias; não utilizar como implementação oficial.
 
 # 3. Visão de produto
 
@@ -139,7 +141,7 @@ Público: Gabriel, estudantes e desenvolvedores de automação/dados; depois usu
 |---|---|---|---|---|
 | CLI, parser, resolução, types, AST evaluator | Obrigatório | Manter | Estabilizar | Evoluir |
 | Int, Bool, Text, Unit | S1 | Sim | Sim | — |
-| Float finito condicionado a E03, listas, var, if, for, funções simples | S2 | Sim | Sim | Generics/ADTs usuário |
+| Float finito condicionado a E03, listas, if, for, funções simples | S2 | Sim | Sim | Generics/ADTs usuário |
 | Tabela, schema, read/filter/save CSV | Não | Obrigatório | Sim | Streaming |
 | JSON e leitura XLSX | Não | Pós CSV, antes S4 | Básico validado | Edição/formatação XLSX |
 | Decimal/Date | Não | Se caso exigir | Condicional | Tipos de domínio |
@@ -188,7 +190,7 @@ Identidade visual: A geométrico entre barras |A|, convergência interna, grafit
 | RF02 | Lexer/parser determinísticos com spans | Golden tokens/AST e negativos sem panic | F2 |
 | RF03 | Resolver nomes e tipos antes de efeito | Nome ausente e "10" + 5 falham em check; host spy vazio | F3 |
 | RF04 | Executar bindings, expressões, show | Primeiro .abs gera stdout esperado; check não executa | F3 |
-| RF05 | Controle, funções, listas, var | Programas e negativos normativos | F4a |
+| RF05 | Controle, funções, listas, atribuição por = | Programas e negativos normativos | F4a |
 | RF06 | Intenções configuráveis via catálogo | Nova segunda intenção sem parser específico | F4a/F4b |
 | RF07 | Inferir efeitos conservadoramente | Literal/dinâmico/ramificação, não grant | F4b |
 | RF08 | Autorização filesystem | Negado sem grant, path fora/link/junction/overwrite | F4b |
@@ -223,7 +225,7 @@ Identidade visual: A geométrico entre barras |A|, convergência interna, grafit
 ---
 # 5. Especificação da linguagem
 
-**Spec 0.1-draft** — regras normativas para o protótipo após F0; P até E01/E02. Não são recursos existentes. Subconjuntos S1/S2 definidos abaixo; exemplos de S3/S4 são contratos-alvo, nunca execução comprovada. Não implementar extensões sem autorização de gate.
+**Spec 0.1-draft** — regras normativas para o protótipo após F0; decisões posteriores registradas em §18/ADR. A sintaxe S1 está implementada; a semântica/execução ainda não. Demais recursos continuam propostos. Subconjuntos S1/S2 definidos abaixo; exemplos de S3/S4 são contratos-alvo, nunca execução comprovada. Não implementar extensões sem autorização de gate.
 
 ## 5.1 Duas camadas, uma semântica
 
@@ -259,7 +261,7 @@ save classificados to: "saida/classificados.csv"
 
 Não esconder autorização, transformação ou queda de serviço. "Outros" é categoria legítima; fallback produz a mesma categoria com status "fallback" e motivo, não classificação bem-sucedida. O exemplo melhora v3.1: sem glob implícito, sem broadcast de coluna e com IA visivelmente marcada. Opções nomeadas usam dois pontos uniformemente (incluindo to/into/as/fallback), em vez de preposições soltas especiais. Não reservar toda a língua inglesa.
 
-Açúcar de intenção: **verbo qualificado ou nome simples + primeiro argumento atômico + zero ou mais opções nomeadas**. Forma equivalente convencional, útil para formatação, argumentos complexos, composição e usuário avançado:
+Açúcar de intenção: **verbo qualificado ou nome simples + uma expressão de argumento + zero ou mais opções nomeadas (estas últimas são alvo S3)**. Forma equivalente convencional, útil para formatação, argumentos complexos, composição e usuário avançado:
 
 ~~~abs
 clientes = read("entrada/clientes.csv", schema: { id: Text, ativo: Bool, nome: Text })
@@ -267,7 +269,7 @@ ativos = filter(clientes, column: "ativo", equals: true)
 save(ativos, to: "saida/ativos.csv")
 ~~~
 
-Ambas baixam para Call(callee, args, named_args, span). Nenhuma regra de parser exclusiva para read, show, filter, save, classify; um catálogo de assinaturas determina aridade, tipos e efeito. Novas intenções são entradas no catálogo/biblioteca, não frases arbitrárias. Só formas registradas ou funções resolvidas podem ser chamadas; sem eval de texto. Comando sem parênteses tem uma linha e apenas argumento atômico inicial; chamada regular aceita expressões e quebra de linha dentro de delimitadores. Para show de expressão composta, usar show(10 + 5), não show 10 + 5. Essa restrição deliberada resolve ambiguidade e preserva sintaxe simples. Não suportar as duas semânticas diferentes.
+Ambas baixam para Call(callee, args, named_args, span). Nenhuma regra de parser exclusiva para read, show, filter, save, classify; catálogo de assinaturas determina aridade, tipos e efeito. Novas intenções são entradas no catálogo/biblioteca, não frases arbitrárias. Só funções resolvidas ou formas registradas podem ser chamadas; sem eval de texto. Em S1, o argumento de command é uma expressão completa: show 10 + 10 equivale a show(10 + 10); show "10 + 10" imprime o texto literal. A chamada convencional permite múltiplos argumentos sintáticos, cuja aridade é validada depois. A desambiguação usa §5.3 e não nomes específicos.
 
 Lowering do pipeline:
 1. desugar superfície sem materializar tipos ainda;
@@ -284,51 +286,31 @@ O outro modo avançado não é outra linguagem. Funções e controles compartilh
 - Span: FileId, start_byte inclusive, end_byte exclusivo, em limites UTF-8, inclusive zero-width para inserção. Linha/coluna humana base 1; coluna em escala de scalar Unicode, tabs representadas por largura de apresentação previsível. LSP converte posição conforme encoding negociado, não confunde bytes com UTF-16.
 - Identificadores ASCII, case-sensitive, regex [A-Za-z_][A-Za-z0-9_]*. Texto/conteúdo/caminhos Unicode. Identificadores Unicode no futuro com análise UTS #39 [F15].
 - Literais: inteiros decimais sem separador no MVP, true/false e texto entre aspas duplas. Escapes permitidos: `\"`, `\\`, `\n`, `\r`, `\t`. Caminhos: usar "/" na linguagem ou a barra invertida devidamente escapada em strings. Comentários # até fim da linha. Não admitir interpolação, strings multilinha, hex, escapes Unicode, comentários de bloco ou aliases antes de spec.
-- Palavras reservadas S1: true, false; S2 adiciona var, set, if, else, for, in, fn, return, and, or, not. Identificadores de tipo Int, Float, Text, Bool, Unit, List e nomes de builtins são pré-definidos no ambiente/verificador, sem reserva léxica além das keywords. Nomes de builtin não são redefiníveis no escopo global S1/S2; evita sombra de verbos.
-- Espaços/tabs não formam blocos; blocos delimitados por chaves. NL/";" encerram instruções; NL ignorado apenas dentro de parênteses, listas e schema literals, não dentro de bloco. Sem ponto e vírgula obrigatório no fim de linha. O terminador pode ser omitido imediatamente antes de } ou EOF. Comentários preservam NL. Parser sincroniza após NL, ; ou } e limita erros. else na mesma linha do fechamento do bloco anterior (forma canônica até formatter).
-
-## F2.1 — Lexer S1 [CONCLUÍDA]
-
-- TokenKind e Token.
-- Reconhecimento de identificadores e inteiros.
-- Reconhecimento de textos e escapes.
-- Reconhecimento de booleanos.
-- Operadores aritméticos e de comparação.
-- Comentários e terminadores.
-- Spans associados aos tokens.
-- Limite de 200.000 tokens.
-- Diagnósticos léxicos.
-- Comando temporário tokens FILE.
-- Diagnósticos com linha e coluna.
-
-Total: 43 testes aprovados.
-Clippy aprovado sem avisos.
-
-Próxima tarefa: F2.2 — AST e Parser.
+- Palavras reservadas S1: true, false; S2 adiciona if, else, for, in, fn, return, and, or, not. Var/set não são keywords do núcleo inicial. Identificadores de tipo Int, Float, Text, Bool, Unit, List e nomes de builtins são pré-definidos no ambiente/verificador, sem reserva léxica além das keywords. Nomes de builtin não são redefiníveis no escopo global S1/S2; evita sombra de verbos.
+- S1 não possui blocos de controle; whitespace horizontal não delimita escopos. NL/";" encerram instruções, e NL pode ser ignorado dentro de parênteses. Comentários preservam NL. EOF pode encerrar a última instrução. Recuperação sintática S1 sincroniza em NL, ";" ou EOF e limita diagnósticos.
+- **Decisão do autor (E01):** blocos de controle e funções de S2 serão delimitados por indentação, com dois-pontos ao fim do cabeçalho. `else` e `else if` alinham-se ao `if` correspondente. Não utilizar chaves para delimitar blocos. Chaves em schema literals de S3 permanecem como delimitadores de dados (não são blocos de controle). `INDENT`/`DEDENT` serão introduzidos em F4a; largura, tabs, linhas vazias/comentários, continuação de linhas, dedent inválido, EOF e recuperação de blocos devem ser especificados e testados naquele gate. Não implementar nem congelar essas regras em S1. A forma principal de fn será sem anotações obrigatórias, com anotações optativas; o algoritmo de inferência de assinaturas e casos ambíguos serão definidos em F4a (ADR 0002).
 
 ## 5.3 EBNF de referência
 
-Notação EBNF: [] opcional, {} repetição, "|" alternativa, terminal entre aspas; NL, EOF, IDENT, INT, FLOAT, STRING são tokens. Meta-sintaxe não faz parte de .abs. Definição de statement list no parser: separadores opcionais no começo e fim, obrigatório entre statements. A regra formal não se pretende gramática regular; blocos e expressões aninhados exigem parser estrutural.
+Notação EBNF: [] opcional, {} repetição, "|" alternativa, terminal entre aspas; NL, EOF, IDENT, INT, FLOAT, STRING são tokens. Meta-sintaxe não faz parte de .abs. Definição de statement list S1: separadores opcionais no começo e fim, obrigatório entre statements. Na gramática-alvo S2, INDENT e DEDENT representam layout e o fim de bloco; a produção de suite/terminadores entre statements compostos é candidata, a ser refinada em F4a. As anotações de fn abaixo são opcionais no desenho-alvo aprovado; inferência e diagnósticos de assinaturas serão especificados em S2. A regra formal não se pretende gramática regular; blocos e expressões aninhados exigem parser estrutural.
 
 ~~~ebnf
 program    = sts EOF ;
 sts        = {sep} [stmt {sep {sep} stmt} {sep}] ;
 sep        = NL | ";" ;
-stmt       = binding | var_decl | update | if_stmt | for_stmt
+stmt       = assignment | if_stmt | for_stmt
            | fn_decl | return_stmt | command | call_stmt ;
-binding    = IDENT "=" rhs ;
-var_decl   = "var" IDENT "=" rhs ;
-update     = "set" IDENT "=" rhs ;
+assignment = IDENT "=" rhs ;
 rhs        = command | expr ;
-if_stmt    = "if" expr block ["else" block] ;
+if_stmt    = "if" expr block {"else" "if" expr block} ["else" block] ;
 for_stmt   = "for" IDENT "in" expr block ;
-fn_decl    = "fn" IDENT "(" [param {"," param}] ")" "->" type block ;
-param      = IDENT ":" type ;
+fn_decl    = "fn" IDENT "(" [param {"," param}] ")" ["->" type] block ;
+param      = IDENT [":" type] ;
 return_stmt = "return" [expr] ;
-block      = "{" sts "}" ;
+block      = ":" NL INDENT sts DEDENT ;
 type       = "Int" | "Float" | "Text" | "Bool" | "Unit"
            | "List" "<" type ">" ;
-command    = callee atom {IDENT ":" arg_value} ;
+command    = callee HSPACE expr {IDENT ":" arg_value} ;
 callee     = IDENT {"." IDENT} ;
 call_stmt  = call ;
 call       = callee "(" [arg {"," arg}] ")" ;
@@ -350,11 +332,11 @@ list       = "[" [expr {"," expr}] "]" ;
 ~~~
 
 **Regras de desambiguação complementares:**
-- Em posição de rhs ou statement, callee seguido na mesma linha por token inicial de atom, sem operador intermediário, é command. Caso contrário é expr/call. O primeiro argumento de command não pode ser sinal negativo, schema, campo, chamada ou expressão binária sem parênteses; use chamada regular nesses casos. Um segundo atom sem nome/colon é erro. Options são expressões até próximo IDENT ":" no nível de delimitador atual ou fim de instrução; não aceitar justaposição arbitrária. Callee com ponto é namespace registrado, não acesso genérico de propriedade.
+- Implementação S1: em início de rhs ou statement, IDENT seguido por um intervalo horizontal (HSPACE na EBNF, observado pelos spans, não um novo token) e token inicial de átomo ou "(" inicia command. O parser consome uma expressão como argumento até a fronteira sintática; não há regra particular para show. Ex.: show (10 + 5) * 2 equivale a show((10 + 5) * 2). Em início de rhs/statement, callee imediatamente seguido de "(" inicia chamada regular. Dentro de expressões o parser atual reconhece chamada regular pelo próximo "(" (incluindo espaços quando permitido pelo contexto). Em statement autônomo, "-" separado do callee pode iniciar o argumento unário (show -10); no rhs de uma atribuição, IDENT seguido de "-" permanece subtração, e chamada com argumento negativo usa f(-10). Ex.: resultado = dobro 10 + 5 significa dobro(10 + 5); resultado = dobro(10) + 5 significa somar depois da chamada. Segundo argumento justaposto (show 10 20) e comando sem separação (show"texto") não são aceitos. Chamadas regulares aninhadas dentro de um argumento são possíveis; comandos nus aninhados não são aceitos. HSPACE não atravessa NL. Opções nomeadas e callee qualificado ainda são alvo S3: expressão de opção até próximo IDENT ":" no nível de delimitador atual ou fim, namespace registrado e não acesso genérico de propriedade; validar essa extensão no gate respectivo.
 - Em chamada regular, posicionais antes das nomeadas; no MVP 1 primeiro posicional para intents (funções podem ter múltiplos posicionais), sem duplicatas, desconhecidas, trailing comma, default oculto. Assinatura do catálogo valida opções.
 - Schema só aparece como parâmetro de intenção que o espera em S3; não é registro geral. Campo repetido ou reservado rejeitado. Lista vazia exige contexto de tipo conhecido, senão erro. Tipo List<T> é sintaxe usada em assinaturas; não implementar generics de usuário.
 - Fn somente no topo do arquivo S2; return só em função; if/for em bloco ou topo; nomes e tipos de funções coletados antes de análise de corpos; referências recursivas inicialmente rejeitadas. Todas as rotas de retorno não-Unit devem retornar tipo compatível, checagem simples e conservadora; sem closures, nested functions, inferência global.
-- S1 aceita somente binding imutável, command/call show, TEXT/INT/BOOL, operadores aritméticos e comparação Int, parênteses, sem Float, var, funções, lista, if/for, bool ops ou schema. show é builtin com retorno Unit. S2 libera regras uma por vez conforme F4a. A forma EBNF completa é alvo até S3; não habilitar recursos antecipados em lexer/parser se induz comportamento enganoso.
+- S1 aceita atribuição de criação/atualização, command/call show, TEXT/INT/BOOL, operadores aritméticos e comparação Int, parênteses, sem Float, funções, lista, if/for, bool ops ou schema. A criação/atualização de slot pertence ao resolver e checker F3; o nome interno Binding da AST continua sintático. show é builtin com retorno Unit. S2 libera regras uma por vez conforme F4a. A forma EBNF completa é alvo até S3; não habilitar recursos antecipados em lexer/parser se induz comportamento enganoso.
 
 ## 5.4 Tipos, valores e semântica operacional
 
@@ -371,9 +353,9 @@ list       = "[" [expr {"," expr}] "]" ;
 | Decimal, Date, Map, Record/ADT | candidatos | Não introduzir para preencher lista. Decimal efetivo precisa escala, arredondamento, overflow; Date precisa formato e timezone para timestamp. Map terá ordem de iteração especificada; sem hash dependente de processo. |
 
 Regras:
-- Binding x = expr **cria** x imutável; redefinição no mesmo escopo erro. var x = expr permite alteração apenas por set x = expr do mesmo tipo. Não usar "=" como reatribuição. Nenhum estado global implícito. Escopos léxicos; evitar shadowing no S2 (rejeitar) para evitar confusão; iteração cria binding imutável por volta. Estado local a cada execução.
+- Atribuição x = expr cria uma variável na primeira atribuição ou atualiza o mesmo slot se já existe. Resolver primeiro o RHS usando nomes já disponíveis; x = x + 1 antes de existir x é inválido. A primeira atribuição infere o tipo; as seguintes preservam o tipo, sem coerção implícita (x = 10; x = "texto" é erro estático). A atualização não cria uma segunda variável. Builtins não podem ser redefinidos. Var/set retirados do núcleo. Nenhum estado global implícito. S1 tem escopo sequencial de arquivo; escopos de blocos, definite assignment, binding de iteração e parâmetros serão refinados em F4a sem shadowing implícito. Atualizar variável externa já definida em for será permitido conforme o exemplo S2, sem captura de função mutável. Estado local a cada execução.
 - Operandos e argumentos avaliam da esquerda para a direita, sem coerção; operadores homotípicos, igualdade estrutural dos valores suportados, comparação entre tipos diferentes erro estático. Text + Text concatena; Int+Int e Float+Float calculam; sem ordenação booleana. Encadeamento de comparações exige and e operandos separados. short-circuit não avalia lado direito se desnecessário.
-- if/else escolhe ramo; for percorre List em ordem, expressão iterável avaliada uma vez; sem while/recursão no núcleo inicial (limites posteriores continuam). Fn usa argumentos/retorno anotados, escopo por chamada, funções nomeadas e diretas, sem captura externa mutável. Resolução estática e não execução durante check. Função com efeitos explícitos propaga requisitos, mesmo se chamada indireta por outra fn.
+- if/else escolhe ramo; for percorre List em ordem, expressão iterável avaliada uma vez; sem while/recursão no núcleo inicial (limites posteriores continuam). Fn sem anotações obrigatórias é forma principal aprovada; anotações explícitas de parâmetros e retorno são opcionais. Inferência de assinatura, conflitos, tipos insuficientemente determinados e regras de análise de retornos serão especificados e testados antes da implementação de funções em F4a. Isso não implica tipagem dinâmica ou inferência global irrestrita. Escopo por chamada, funções nomeadas e diretas, sem captura externa mutável. Resolução estática e não execução durante check. Função com efeitos explícitos propaga requisitos, mesmo se chamada indireta por outra fn.
 - Builtin show recebe Int/Text/Bool/Float, imprime representação canônica e LF; para lista/table usar ferramenta explícita posterior, não dump automático. Text preserva conteúdo exceto controles de terminal perigosos em contexto humano; stdout pode ser consumido por máquina, formato estruturado específico quando necessário. Texto puro não transmite para rede.
 - Avaliação fecha arquivo/handle por host, não expõe ponteiros, ownership ou lifetimes. Valores não cíclicos, propriedade conceitualmente por valor. Começar com enum Rust owned e clones transparentes; medir antes de Rc/Arc/COW. Closures, shared graph/GC são decisões futuras. Evitar prometer eliminação de todo ciclo sem delimitar o modelo.
 - Erro no frontend impede qualquer execução, inclusive show. Erro runtime encerra de forma controlada; stdout emitido anteriormente e efeitos já confirmados não são revertidos. Não fingir rollback. Falha recuperável de adapter é Result interno com código; política default fail-fast. Fallback específico é decisão explícita. Sem exceções ocultas, try/?/match do usuário deferidos.
@@ -383,36 +365,33 @@ Regras:
 
 ~~~abs
 # S2 — controle simples sem cerimônia no caminho comum
-var soma = 0
-for n in [1, 2, 3] {
-    set soma = soma + n
-}
-if soma == 6 {
+soma = 0
+for n in [1, 2, 3]:
+    soma = soma + n
+if soma == 6:
     show "ok"
-} else {
+else:
     show "erro"
-}
 show soma
 ~~~
 
 Esperado: ok e 6, linhas distintas.
 
 ~~~abs
-# S2 — função opcional explicitamente tipada
-fn dobro(n: Int) -> Int {
+# S2 — forma principal; anotações opcionais
+fn dobro(n):
     return n * 2
-}
 resultado = dobro(21)
 show resultado
 ~~~
 
-Esperado 42. Alternativa de sintaxe com let/indentação só entra após experimento; não adicionar aliases agora.
+Esperado 42. Forma avançada equivalente a testar em F4a: fn dobro(n: Int) -> Int: com o mesmo corpo indentado. As regras de inferência e os diagnósticos para tipos ambíguos ainda não estão implementados. Não adicionar aliases prematuramente.
 
 | Fixture | Conteúdo principal | Resultado |
 |---|---|---|
 | hello.abs | nome = "Gabriel"; show nome | Gabriel LF |
-| precedence.abs | show(2 + 3 * 4) | 14 LF |
-| grouping.abs | show((2 + 3) * 4) | 20 LF |
+| precedence.abs | show 2 + 3 * 4 | 14 LF |
+| grouping.abs | show (2 + 3) * 4 | 20 LF |
 | checked_min.abs | show(-9223372036854775808) | valor exato |
 | bad_overflow.abs | show(9223372036854775807 + 1) | ABS-RUN-001, exit 3 |
 | bad_zero.abs | show(1 / 0) | ABS-RUN-002 |
@@ -420,9 +399,11 @@ Esperado 42. Alternativa de sintaxe com let/indentação só entra após experim
 | bad_type.abs | total = "10" + 5 | ABS-TYPE-001, exit 2 |
 | bad_lex.abs | string não terminada | ABS-LEX-001 |
 | bad_parse.abs | show(1 + ) | ABS-PAR-001 |
-| bad_duplicate.abs | x = 1; x = 2 | ABS-NAME-002 |
-| bad_immutable.abs (S2) | x = 1; set x = 2 | ABS-TYPE-003 |
-| bad_condition.abs (S2) | if 1 { show "x" } | ABS-TYPE-002 |
+| reassignment.abs | x = 1; x = x + 2; show x | 3 LF (mesmo slot) |
+| bad_self_reference.abs | x = x + 1 (sem x anterior) | ABS-NAME-001 |
+| bad_reassignment_type.abs | x = 1; x = "texto" | ABS-TYPE-001 |
+| bad_builtin_assignment.abs | show = 1 | ABS-NAME-002 (nome builtin protegido; contrato F3) |
+| bad_condition.abs (S2) | `if 1:` seguido de `show "x"` indentado | ABS-TYPE-002 |
 | bad_fn.abs (S2) | fn cujo retorno não corresponde | ABS-TYPE-001 |
 | bad_shape.abs (S3) | read com schema diferente do arquivo | ABS-EXT-003 |
 | bad_cap.abs (S3) | save sem grant | ABS-CAP-001 |
@@ -572,7 +553,7 @@ Separar crates só se dependência pesada/compilação, consumidor real (LSP/emb
 | lexer | &SourceFile → tokens + diagnósticos | EOF único, avança ou encerra, limite e sem panic |
 | parser | tokens → AST + diagnósticos | precedência, recuperação, limite de nesting; AST parcial não executável |
 | lower | AST → normal form | formas equivalentes têm mesma estrutura semântica/spans, não tipa antes da resolução |
-| resolve | normal form + catálogo → símbolos/slots e diagnósticos | nome definido, sem redeclaração, chamada válida, escopo |
+| resolve | normal form + catálogo → símbolos/slots e diagnósticos | nome definido antes do uso, criação/atualização de slot, builtins protegidos, chamada válida, escopo |
 | types | resolved → CheckedProgram ou diag | tipos compatíveis, checked marker privado; efeitos e argumentos inferidos |
 | effects | checked nodes → CapabilityRequirement[] | marca alvos Known, Dynamic, Conditional; união conservadora; não execução |
 | value | primitivas/coleções → operações verificadas | sem implicit cast, checked arithmetic, ownership interno |
@@ -606,12 +587,16 @@ VM de stack seria compacta, melhora instrumentação e pode acelerar CPU-bound, 
 
 ## 7.1 Contrato de processo
 
-Binário canônico: absoluta (nome do package absoluta-cli permanece; configurar target bin quando necessário). Não afirmar que a CLI atual já suporta os comandos abaixo.
+Binário canônico planejado: absoluta (nome do package absoluta-cli permanece; configurar target bin quando necessário). No checkpoint F2 estão verificados: --help, --version, source FILE, tokens FILE, ast FILE, lowered FILE e check FILE **somente sintático**. Os quatro comandos de inspeção são de desenvolvimento; a representação Debug não é contrato estável. run, check semântico, flags de política e JSON abaixo são contratos futuros, não recursos disponíveis.
 
 ~~~powershell
-# Desenvolvimento, após implementar o subcomando:
-cargo run -p absoluta-cli -- run examples/core/hello.abs
+# Desenvolvimento — verificado no checkpoint F2:
+cargo run -p absoluta-cli -- tokens examples/core/hello.abs
+cargo run -p absoluta-cli -- ast examples/core/hello.abs
+cargo run -p absoluta-cli -- lowered examples/core/hello.abs
 cargo run -p absoluta-cli -- check examples/core/hello.abs
+# F3, alvo futuro (ainda não executável):
+cargo run -p absoluta-cli -- run examples/core/hello.abs
 
 # Interface de release, alvo futuro:
 absoluta --help
@@ -626,7 +611,9 @@ absoluta run examples/data/clientes.abs --dry-run
 | Comando/flag | Contrato | Fase |
 |---|---|---|
 | --help / --version | Sem source, informam opções existentes; versões reais de toolchain/spec suportada, nunca inventadas | F1 |
-| check FILE | Read/parse/resolve/types; diagnostics e requisitos potenciais, nenhum efeito do programa; sem buscar providers ou dados | F3 |
+| source/tokens/ast/lowered FILE | Inspeção de fonte, tokens, AST original e normalizada; sem execução, interfaces de desenvolvimento | F1/F2 |
+| check FILE (F2) | Somente parse/diagnósticos; resultado `Syntax OK (syntax only)`; sem resolver nomes, tipos ou executar | F2 |
+| check FILE (F3) | Read/parse/resolve/types; diagnostics e requisitos potenciais, nenhum efeito do programa; sem buscar providers ou dados | F3 |
 | run FILE | Mesmo frontend, falha antes do primeiro efeito se erro; policy resolve, budgets, execução | F3 |
 | --allow-read DIR, --allow-write DIR | Grants por execução e raiz explícita, repetíveis; não incluem delete/overwrite | F4b |
 | --allow-ai PROVIDER | Autoriza chamadas a provider configurado explicitamente junto com quotas e política de fluxo; não concede internet genérica | F5 |
@@ -667,10 +654,10 @@ Códigos específicos abaixo são reserva inicial, criar apenas quando implement
 | Código | Falha | Exemplo de ação |
 |---|---|---|
 | ABS-SRC-001 / 002 / 003 | fonte inacessível / encoding / limite | Confira arquivo, UTF-8 ou tamanho |
-| ABS-LEX-001 / 002 | string aberta / caractere inválido | Feche a string ou remova caractere |
+| ABS-LEX-001 / 002 / 003 | string aberta / caractere inválido / limite de tokens | Feche a string, remova caractere ou reduza a fonte |
 | ABS-PAR-001 / 002 | expressão/delimitador / opção ambígua | Indique delimitador/chamada regular |
-| ABS-NAME-001 / 002 | nome não definido / redeclaração | Use binding existente ou novo nome |
-| ABS-TYPE-001 / 002 / 003 | tipo incompatível / condição não Bool / binding imutável | Conversão explícita ou var/set |
+| ABS-NAME-001 / 002 | nome não definido / conflito com nome protegido ou declaração explícita futura | Declare antes do uso; escolha nome livre. Reatribuição S1 não é conflito. |
+| ABS-TYPE-001 / 002 / 003 | tipo incompatível (inclusive reatribuição) / condição não Bool / atribuição a binding protegido, reservado para contexto futuro | Preserve o tipo ou use conversão explícita quando liberada; não alterar binding protegido |
 | ABS-TYPE-004 | assinatura/argumento ausente, duplicado ou desconhecido | Mostrar assinatura válida |
 | ABS-CAP-001 / 002 / 003 | grant ausente / alvo fora / fluxo de segredo | Reavaliar permissão, sem conceder automaticamente |
 | ABS-RUN-001 / 002 / 003 / 004 | overflow / divisão por zero / limite / index inválido | Corrija dados/regra |
@@ -1043,7 +1030,7 @@ Fuzz: harness que recebe bytes limitados, SourceFile/lexer/parser sem host. A pa
 | Source | EOF, vazio, BOM, Unicode, CRLF, inválido/limite |
 | Lexer | spans em char boundary, progresso, EOF, comentários, número/string malformados |
 | Parser | precedência, grouped, command vs call, opções duplicadas detectadas no checker, erro recuperável, limite de nesting |
-| Resolver | nome ausente/redeclarado, escopos e funções, no shadowing |
+| Resolver | nome ausente, criação/reatribuição no mesmo slot, nome builtin protegido, escopos e funções, no shadowing |
 | Types | mixed type, condition Bool, retorno, listas e assinaturas; efeito conhecido/dinâmico |
 | Eval | stdout, left-to-right, overflow debug/release, short-circuit, loop/budget, host fake |
 | Policy | default deny, grant estreito, dinâmico, path escapes, no-clobber, policy malformada, spy |
@@ -1128,6 +1115,14 @@ Se pasta não existe/versão mudou, parar e registrar evidência; solicitar path
 
 ## F2 — Prototipagem e frontend
 
+**Checkpoint 20/12/2026 (evidência local): implementação técnica VERIFICADA; encerramento formal pendente.**
+- F2.1: lexer S1 e comando tokens FILE (43 testes no checkpoint intermediário; commit 154b099).
+- AST de superfície, parser de expressões/instruções, precedência, grupos, chamadas command/regular, recuperação limitada; normalização sem tipos em lower.rs.
+- CLI ast/lowered/check (syntax only), sem executar programas; dois erros de sintaxe observados em 1:8 e 2:13, exit 2.
+- 98 testes em debug após revisão aprovada: 5 CLI unitários, 18 CLI integração, 75 Core. Cargo fmt/check/test/clippy aprovados em Windows x86_64 MSVC; golden tokens e AST com spans, matriz determinística de 1.728 combinações sem falha observada, expressões completas em comandos (binária, agrupada, unária, chamada aninhada), subtração em atribuição e equivalência no lowering. Release anterior de 92 testes e build aprovado; repetir release após revisão antes do commit. Não equivale a fuzz completo ou validação multiplataforma.
+- Fonte de até 1 MiB, até 200.000 tokens (incluindo EOF), profundidade de expressão 128, até 32 diagnósticos sintáticos. Lexer interrompe no primeiro erro; recuperação multilinha é conservadora e pode pular linhas quando delimitadores estão incompletos. Relatório com diagnóstico não fornece AST executável.
+- E01: autor revisou os exemplos e aprovou simplificação de comandos, atribuições e funções na sessão de 20/12/2026 (ADR 0002 complementa/supera a parte correspondente de ADR 0001); opções nomeadas e demais exemplos S2+ permanecem em papel. E02: tipagem forte estática de inferência local escolhida para S1, a validar em F3. Encerramento depende do release da revisão e commit. Marco S1 exige execução real, ainda não atingido.
+
 **Entradas:** F1 e E01 decidido. **Conhecimentos:** scanner/token, enum/match, recursão, precedência, Pratt/recursive descent, AST e testes. Sem IO/IA.
 1. Lexer minimal: tokens IDENT INT STRING BOOL, operadores + - * / % == etc. necessários S1, comentários, NL, spans/EOF. Casos válidos e lexer regressão; não suportar features só por lista.
 2. Parser de expressões S1 com precedência, grouped/unary; binding, show intenção e forma regular. AST superfície; parse errors limitados, recover para próximo statement. Limite de profundidade e input. Golden AST e tokens.
@@ -1142,8 +1137,8 @@ Arquivos token.rs, lexer.rs, syntax.rs, parser.rs, lower.rs, testes por módulo,
 
 | Etapa | Atividade | Arquivos | Testes/aceite |
 |---|---|---|---|
-| 3.1 | Resolver sequencial de nomes/slots e builtins; bloquear duplicata e undefined | resolve.rs, intent.rs | bad_name, bad_duplicate, no host |
-| 3.2 | Types de S1, unary/binary, checked program privado, diagnósticos | types.rs | "10"+5, inválida assinatura, condições quando liberadas |
+| 3.1 | Resolver sequencial de nomes/slots e builtins; reusar slot em reatribuição e bloquear nome ausente/conflito com builtin | resolve.rs, intent.rs | bad_name, reassignment, bad_self_reference, bad_builtin_assignment, no host |
+| 3.2 | Types de S1, unary/binary, atribuições do mesmo tipo, checked program privado, diagnósticos | types.rs | "10"+5, inválida assinatura, condições quando liberadas |
 | 3.3 | Values owned e eval de Int/Bool/Text; checked op | value.rs, eval.rs | precedência, overflow, divisão 0, min/max em debug/release |
 | 3.4 | RuntimeHost minimal emit_output, FakeHost; contador/limit | host.rs, CLI host mínimo | fake recebe saída; check zero calls; limit error |
 | 3.5 | CLI run/check íntegros, stdout/stderr/exit e JSON diagnostics | CLI main/render, tests | hello.abs real roda, check válido sem saída do programa, inválidos exit 1/2/3 e códigos |
@@ -1156,9 +1151,9 @@ Ação 3.5 é primeira vez que arquivo real efetivamente executa. **Gate:** RF01
 ### F4a — Núcleo S2
 
 Entradas F3 verde. Iterações:
-- var/set e if/else + Bool estrito/and/or/not; testes shadowing/imutabilidade/short-circuit.
+- if/else if/else + Bool estrito/and/or/not; INDENT/DEDENT, regras de escopo e atualização com =, teste definite assignment e short-circuit.
 - List<T> homogênea e for, limite contado por iteração, len; testes de ordem, tipo misto e tamanho. Sem mutação de referência/index se não definida.
-- funções nomeadas e retorno anotado; slot/frame e análise de retornos; sem recursão/closures; testes de retorno, escopos, chamada errada e propagação de efeitos. Só adicionar quando regras entendidas.
+- funções nomeadas sem anotação obrigatória, com opção de parâmetros/retorno anotados; definir inferência de assinatura e diagnóstico de ambiguidade antes de implementar. Slot/frame e análise de retornos; sem recursão/closures; testes de retorno, escopos, tipos e efeitos. Só adicionar quando regras entendidas.
 - Float E03 (se usado), operações checked finite, testes -0, divisão zero, overflow, int/float misturado. Não adicionar Decimal sem caso.
 - Catálogo de intents: show + len + próxima assinatura simulada, comprovar nova entrada sem parser específico. Estudo de composição e sintaxe advanced.
 
@@ -1260,7 +1255,7 @@ Inicialmente manter um único snapshot PROJETO_FINAL.md aprovado, STATE.md e ADR
 
 | Artefato | Fonte de verdade | Atualização |
 |---|---|---|
-| docs/PROJETO_FINAL.md | visão, requisitos, spec, arquitetura, risco, trilha e decisões baseline | alteração relevante via RFC/ADR + revisão do autor |
+| docs/PROJETO_FINAL_ABSOLUTA.md | visão, requisitos, spec, arquitetura, risco, trilha e decisões baseline | alteração relevante via RFC/ADR + revisão do autor |
 | docs/STATE.md | fase atual, progresso e testes efetivamente executados | ao fim de toda sessão/commit relevante |
 | docs/adr/NNNN-titulo.md | decisão, alternativas, evidência e condição de revisão | append-only; novo ADR marca anterior superseded |
 | tests/conformance e examples | contrato executável da spec | mesmo diff de regra |
@@ -1322,7 +1317,7 @@ Processo: proposta → experimento se necessário → review → aprovação pel
 
 Gabriel é criador, implementador responsável, aprende Rust e engenharia de linguagem no projeto. IA (historicamente Muse) atua tutor, pesquisador, arquiteto, revisor, debugger e par. Ensinar justo a tempo, um conceito e uma fatia por sessão, usar contraste Python quando útil, explicar operadores, flags, trace de valores, scope e execução. Gabriel tenta primeiro (salvo se bloquear ou solicitar referência completa), IA dá pista e revisa. Não fazer repositório inteiro por ele sem consentimento explícito. Se IA implementar uma parte, atribuir assistência e Gabriel revisar/explicar; preservar autoria e provenance sem alegação jurídica automática.
 
-Relatório de protótipo: objetivo, hipótese, arquitetura, ferramentas/deps, implementação, testes automáticos e manuais executados, falhas, segurança, performance observada, alternativas, decisão, next gate. Se nada executado, escrever “planejado”, não “passou”. Timebox inicial: Gabriel informa horas sustentáveis/semana; escolher 1–3 tarefas pequenas na semana; medir sessões e corrigir a estimativa. Se etapa exceder duas sessões sem avanço, reduzir slice, identificar bloqueio, buscar explicação ou spike curto; não saltar gate. Revisão de arquitetura semestral ou por problema material; não reabrir Rust por frustração pontual. Estudo anterior informado: linguagem, sintaxe/semântica, gramática, lexer, parser, AST, interpreter, runtime, stdlib; não presumir domínio, aplicar JIT.
+Relatório de protótipo: objetivo, hipótese, arquitetura, ferramentas/deps, implementação, testes automáticos e manuais executados, falhas, segurança, performance observada, alternativas, decisão, next gate. Se nada executado, escrever “planejado”, não “passou”. Capacidade definida pelo autor: dedicação variável e projeto de longo prazo, sem carga horária semanal obrigatória. Escolher tarefas pequenas por sessão; medir sessões para ajustar a estimativa, sem prometer prazo. Se etapa exceder duas sessões sem avanço, reduzir slice, identificar bloqueio, buscar explicação ou spike curto; não saltar gate. Revisão de arquitetura semestral ou por problema material; não reabrir Rust por frustração pontual. Estudo anterior informado: linguagem, sintaxe/semântica, gramática, lexer, parser, AST, interpreter, runtime, stdlib; não presumir domínio, aplicar JIT.
 
 # 16. Análise de riscos
 
@@ -1404,11 +1399,11 @@ As decisões R e P são recomendações de engenharia, não aprovação presumid
 |---|---|---|---|
 | 01 | Rust A | Manter núcleo nativo aceito M1; enums/Cargo/checked, fit ensino/controle | Python/C/Go não oferecem ganho demonstrado; revisar só bloqueio material |
 | 02 | Escopo R | Linguagem script/dados intencional, propósito geral longo prazo; 1.0 data+AI, browser condicional | plataforma universal/DSL config ou agente; S3/S4 demo |
-| 03 | Superfície P | Açúcar único command + chamada regular, lowering, catálogo; sem let obrigatório | frases multiword/prosa ou Rust convencional obrigatório; E01 |
-| 04 | Blocos/comentários P | Chaves, NL/; e #, ASCII identifiers, UTF-8 conteúdo | indentação/trailing config complexos, keywords por verbo; E01 |
-| 05 | Sistema de tipos P | Estático forte, local, no coercion | dynamic/gradual/HM amplo; E02 |
+| 03 | Superfície A (S1) | Açúcar único command com expressão + chamada regular, lowering, catálogo futuro; = cria ou atualiza slot, sem var/set. Equivalência de expressões tecnicamente verificada. | ADR 0002 sucede a restrição atômica de ADR 0001; sem prosa livre ou parser por verbo. |
+| 04 | Blocos/comentários A (delimitação) | Indentação + dois-pontos para blocos; else/else if alinhados; NL/; e # em S1, ASCII identifiers, UTF-8 conteúdo | chaves para blocos rejeitadas; layout detalhado INDENT/DEDENT em F4a; ADR 0001. Chaves de schema não são blocos. |
+| 05 | Sistema de tipos A (S1) / P (algoritmo S2) | Estática forte, inferência local, sem coerção e tipo fixado na primeira atribuição; forma principal de função sem anotação obrigatória. | Validar E02 em F3; inferência de assinatura em F4a, sem dinâmica/gradual implícita. |
 | 06 | Int R / Float P | i64 checked, Float finito homogêneo, Text IDs | f64 único, wraparound; E03 |
-| 07 | Memória P | Valores imutáveis, owned/clones inicial; var/set local | COW/GC/aliases prematuros; medir custo E04 |
+| 07 | Memória P | Valores não cíclicos com semântica por valor, owned/clones inicial; slots mutáveis via = sem aliases. | COW/GC/aliases prematuros; medir custo E04. |
 | 08 | Option/Result R | Internos, default fail-fast, null ausente | exceções ocultas e obrigar generics/try; recuperação programática E11 |
 | 09 | Parser P | Lexer manual + recursive descent/Pratt | geradores/libs só se complexity/testes inviáveis; E01 |
 | 10 | Execução R | AST resolvido síncrono | VM obrigatória / AOT/JIT; E04 |
@@ -1439,9 +1434,11 @@ As decisões R e P são recomendações de engenharia, não aprovação presumid
 
 Timeboxes são propostas por sessão, não estimativa definitiva de engenharia. Registrar hipótese, fixture, teste, resultado e aprovação; se falhar, alterar/repetir e não avançar. Não desenvolver dois produtos apenas para comparar.
 
+**E01 — decisão revista e aprovada (20/12/2026):** Gabriel questionou a restrição atômica, var/set e anotações obrigatórias nos exemplos; aprovou a proposta simplificada no diálogo. ADR 0002 registra decisão vigente e substitui as partes conflitantes de ADR 0001, mantendo indentação. Evidência técnica atual S1: 98 testes debug aprovados e equivalência de chamadas compostas. A revisão não prova implementação das opções, funções, listas ou schemas. Não se reivindica medição formal de UX nem aprovação individual de todos os recursos futuros. **E02:** escolha da tipagem estática forte com inferência local para S1 aprovada; mini checker, operações e diagnóstico a validar em F3. Inferência de funções S2 ainda requer desenho/experimentação.
+
 | ID | Questão e hipótese | Método/entregável objetivo | Critério a favor ou contra | Bloqueia |
 |---|---|---|---|---|
-| E01 | Forma command+call/chaves realmente simples e não ambígua? | 1 sessão de leitura de 8–12 scripts (hello, cálculos, var/if, fn, filtro, schema, classify, opções e erro); POC lexer/parser pequeno com pares equivalentes e casos ambíguos; comparar chamada convencional/indentação em papel, não dois parsers completos | Gabriel lê/explica sem teoria extra; AST equivalente, parser determinístico e recovery, opções sem hacks por verbo. Se fracassar, simplificar açúcar (chamada regular como núcleo experimental), decisão formal, sem apagar identidade | F2 |
+| E01 | Forma command+call e blocos indentados são realmente simples e não ambíguos? | 1 sessão de leitura de 8–12 scripts (hello, cálculos, atualização por =, if, fn, filtro, schema, classify, opções e erro); POC lexer/parser pequeno com pares equivalentes e casos ambíguos; comparar chamada convencional/indentação em papel, não dois parsers completos | Gabriel lê/explica sem teoria extra; AST equivalente, parser determinístico e recovery, opções sem hacks por verbo. Se fracassar, simplificar açúcar (chamada regular como núcleo experimental), decisão formal, sem apagar identidade | F2 |
 | E02 | Estática local é ergonomicamente melhor do que dinâmica/gradual? | 8–12 scripts iguais; tabela tipo inferido e casos inválidos; mini checker de 3 tipos e 3 ops, contraste com runtime-tag em exercício/branch scratch | Tipos inferidos sem anotar bindings, erro antes de host, mensagens úteis; se custo demasiado, manter S1 menor e reavaliar, não introduzir dois sistemas. | F3 |
 | E03 | Float/Decimal/Date e memória necessários? | Fixtures IDs com zeros e >2^53, centavos e limites, valor negativo/NaN/Inf, datas e célula vazia; micro teste owned/clone com lista/tabela e peak RAM se relevante | Checked Int/Text corretos; Float só se necessidade de aproximação; Decimal escala/rounding testados antes de finanças; COW só se benefício e value semantics iguais | cada tipo F4a/d |
 | E04 | AST é gargalo? | Benchmark §13 após S3, perfil real, micro VM apenas se necessidade CPU/instrumentação relevante; differential suite | Se AST atende, adiar VM; Se melhora significativa workload/maint cost aceitável com 100% paridade de conformidade, RFC VM; não inventar percentuais | VM opcional |
@@ -1545,6 +1542,8 @@ Registre estado, decisões, comandos/testes reais e próximo passo.
 ~~~
 
 # 21. Auditoria final
+
+Auditoria histórica da consolidação original de 19/12/2026. Para evidências posteriores, consultar §14 (F2) e docs/STATE.md. Os checkboxes abaixo não são o estado operacional vigente.
 
 ## 21.1 Checklist do documento
 

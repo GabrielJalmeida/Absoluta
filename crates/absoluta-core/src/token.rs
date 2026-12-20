@@ -24,6 +24,7 @@ pub enum TokenKind {
     LessEqual,
     Greater,
     GreaterEqual,
+    Comma,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

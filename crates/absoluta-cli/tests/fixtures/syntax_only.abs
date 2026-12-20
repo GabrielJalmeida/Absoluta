@@ -1,0 +1,3 @@
+show nome
+show((10 + 5) * 2)
+custom(1, 2)

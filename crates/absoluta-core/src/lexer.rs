@@ -77,6 +77,7 @@ pub fn lex(source: &SourceFile) -> Result<Vec<Token>, Diagnostic> {
             '(' => TokenKind::LeftParen,
             ')' => TokenKind::RightParen,
             ';' => TokenKind::Semicolon,
+            ',' => TokenKind::Comma,
 
             '0'..='9' => {
                 while text.as_bytes().get(cursor).is_some_and(u8::is_ascii_digit) {
