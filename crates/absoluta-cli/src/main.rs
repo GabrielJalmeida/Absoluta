@@ -1,4 +1,5 @@
 mod load;
+mod render;
 
 use absoluta_core::{RuntimeHost, RuntimeLimits, check_program, resolve_program, run_program};
 
@@ -11,6 +12,13 @@ use absoluta_core::{Diagnostic, DiagnosticCode, FileId, SourceError, SourceFile,
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+#[derive(Clone, Copy)]
+enum DiagnosticFormat {
+    Human,
+    Json,
+}
+
+#[derive(Clone, Copy)]
 enum SyntaxMode {
     Ast,
     Lowered,
@@ -24,8 +32,48 @@ fn main() -> ExitCode {
     let argument = args.next();
     let parameter = args.next();
 
-    if args.next().is_some() {
-        return usage_error("unexpected argument");
+    if let Some(option) = args.next() {
+        let (path, mode, value) = match (argument.as_deref(), parameter.as_deref()) {
+            (Some(command), Some(path))
+                if (command == "check" || command == "run") && option == "--format" =>
+            {
+                let Some(value) = args.next() else {
+                    return usage_error("missing diagnostic format");
+                };
+
+                let mode = if command == "check" {
+                    SyntaxMode::Check
+                } else {
+                    SyntaxMode::Run
+                };
+
+                (PathBuf::from(path), mode, value)
+            }
+
+            (Some(path), Some(flag))
+                if flag == "--format"
+                    && Path::new(path).extension().is_some_and(|ext| ext == "abs") =>
+            {
+                (PathBuf::from(path), SyntaxMode::Run, option)
+            }
+
+            _ => return usage_error("unexpected argument"),
+        };
+
+        if args.next().is_some() {
+            return usage_error("unexpected argument");
+        }
+
+        let format = match value.to_str() {
+            Some("human") => DiagnosticFormat::Human,
+            Some("json") => DiagnosticFormat::Json,
+
+            _ => {
+                return usage_error("expected diagnostic format: human or json");
+            }
+        };
+
+        return inspect_syntax_with_format(path, mode, format);
     }
 
     match (argument, parameter) {
@@ -134,7 +182,6 @@ fn inspect_tokens(path: PathBuf) -> ExitCode {
                             None,
                         ),
                         None,
-                        5,
                     );
                 };
 
@@ -150,15 +197,7 @@ fn inspect_tokens(path: PathBuf) -> ExitCode {
             ExitCode::SUCCESS
         }
 
-        Err(diagnostic) => {
-            let exit_code = if diagnostic.code == DiagnosticCode::InternalError {
-                5
-            } else {
-                2
-            };
-
-            report_diagnostic(diagnostic, Some(&source), exit_code)
-        }
+        Err(diagnostic) => report_diagnostic(diagnostic, Some(&source)),
     }
 }
 
@@ -177,8 +216,10 @@ impl RuntimeHost for StdoutHost {
 
 fn inspect_semantics(
     program: absoluta_core::Program,
+    path: &Path,
     source: &SourceFile,
-    execute: bool,
+    mode: SyntaxMode,
+    format: DiagnosticFormat,
 ) -> ExitCode {
     let lowered = lower_program(program);
 
@@ -186,20 +227,12 @@ fn inspect_semantics(
         Ok(program) => program,
 
         Err(diagnostic) => {
-            let exit = if diagnostic.code == DiagnosticCode::InternalError {
-                5
-            } else {
-                3
-            };
-
-            return report_diagnostic(diagnostic, Some(source), exit);
+            return report_analysis(path, Some(source), vec![diagnostic], false, format, mode);
         }
     };
 
-    if !execute {
-        println!("Check OK");
-
-        return ExitCode::SUCCESS;
+    if matches!(mode, SyntaxMode::Check) {
+        return report_analysis(path, Some(source), Vec::new(), false, format, mode);
     }
 
     let mut host = StdoutHost;
@@ -208,13 +241,7 @@ fn inspect_semantics(
         Ok(()) => ExitCode::SUCCESS,
 
         Err(diagnostic) => {
-            let exit = if diagnostic.code == DiagnosticCode::InternalError {
-                5
-            } else {
-                4
-            };
-
-            report_diagnostic(diagnostic, Some(source), exit)
+            report_analysis(path, Some(source), vec![diagnostic], false, format, mode)
         }
     }
 }
@@ -227,20 +254,42 @@ fn usage_error(message: &str) -> ExitCode {
     ))
 }
 
-fn report_error(diagnostic: Diagnostic) -> ExitCode {
-    report_diagnostic(diagnostic, None, 1)
+fn diagnostic_exit_code(code: DiagnosticCode) -> u8 {
+    match code {
+        DiagnosticCode::InvalidArgument
+        | DiagnosticCode::SourceUnavailable
+        | DiagnosticCode::InvalidUtf8
+        | DiagnosticCode::SourceTooLarge => 1,
+
+        DiagnosticCode::InvalidCharacter
+        | DiagnosticCode::UnterminatedString
+        | DiagnosticCode::TokenLimit
+        | DiagnosticCode::UnexpectedSyntax
+        | DiagnosticCode::UndefinedName
+        | DiagnosticCode::NameConflict
+        | DiagnosticCode::InvalidSignature
+        | DiagnosticCode::TypeMismatch => 2,
+
+        DiagnosticCode::ArithmeticOverflow
+        | DiagnosticCode::DivisionByZero
+        | DiagnosticCode::RuntimeLimit => 3,
+
+        DiagnosticCode::InternalError => 5,
+    }
 }
 
-fn report_diagnostic(
-    diagnostic: Diagnostic,
-    source: Option<&SourceFile>,
-    exit_code: u8,
-) -> ExitCode {
+fn report_error(diagnostic: Diagnostic) -> ExitCode {
+    report_diagnostic(diagnostic, None)
+}
+
+fn report_diagnostic(diagnostic: Diagnostic, source: Option<&SourceFile>) -> ExitCode {
+    let exit_code = diagnostic_exit_code(diagnostic.code);
+
     eprintln!(
         "{}[{}]: {}",
         diagnostic.severity.as_str(),
         diagnostic.code.as_str(),
-        diagnostic.message
+        render::human_message(&diagnostic.message)
     );
 
     if let (Some(source), Some(span)) = (source, diagnostic.primary_span)
@@ -248,8 +297,8 @@ fn report_diagnostic(
         && let Some(position) = source.position(span.start_byte())
     {
         eprintln!(
-            " --> {:?}:{}:{}",
-            source.name(),
+            " --> {}:{}:{}",
+            render::human_message(&format!("{:?}", source.name())),
             position.line,
             position.column
         );
@@ -258,41 +307,105 @@ fn report_diagnostic(
     ExitCode::from(exit_code)
 }
 
+fn report_analysis(
+    path: &Path,
+    source: Option<&SourceFile>,
+    diagnostics: Vec<Diagnostic>,
+    truncated: bool,
+    format: DiagnosticFormat,
+    mode: SyntaxMode,
+) -> ExitCode {
+    let exit_code = diagnostics
+        .iter()
+        .map(|diagnostic| diagnostic_exit_code(diagnostic.code))
+        .max()
+        .unwrap_or(0);
+
+    match (format, mode) {
+        (DiagnosticFormat::Json, SyntaxMode::Check) => {
+            let file = path.to_string_lossy();
+
+            let report = render::check_report(file.as_ref(), source, &diagnostics, truncated);
+
+            println!("{report}");
+        }
+
+        (DiagnosticFormat::Json, SyntaxMode::Run) => {
+            let file = path.to_string_lossy();
+            let count = diagnostics.len();
+
+            for (index, diagnostic) in diagnostics.iter().enumerate() {
+                let report = render::run_diagnostic(
+                    file.as_ref(),
+                    source,
+                    diagnostic,
+                    truncated && index + 1 == count,
+                );
+
+                eprintln!("{report}");
+            }
+        }
+
+        _ => {
+            if diagnostics.is_empty() && matches!(mode, SyntaxMode::Check) {
+                println!("Check OK");
+            }
+
+            for diagnostic in diagnostics {
+                let _ = report_diagnostic(diagnostic, source);
+            }
+
+            if truncated {
+                eprintln!("Analysis stopped: diagnostic limit reached");
+            }
+        }
+    }
+
+    ExitCode::from(exit_code)
+}
+
 fn inspect_syntax(path: PathBuf, mode: SyntaxMode) -> ExitCode {
+    inspect_syntax_with_format(path, mode, DiagnosticFormat::Human)
+}
+
+fn inspect_syntax_with_format(
+    path: PathBuf,
+    mode: SyntaxMode,
+    format: DiagnosticFormat,
+) -> ExitCode {
     let source = match load_source_file(&path) {
         Ok(source) => source,
-        Err(error) => return report_error(error),
+
+        Err(error) => {
+            return report_analysis(&path, None, vec![error], false, format, mode);
+        }
     };
 
     let report = parse_program_report(&source);
 
     if !report.diagnostics.is_empty() {
-        let mut exit_code = 2;
-
-        for diagnostic in report.diagnostics {
-            if diagnostic.code == DiagnosticCode::InternalError {
-                exit_code = 5;
-            }
-
-            let _ = report_diagnostic(diagnostic, Some(&source), exit_code);
-        }
-
-        if report.truncated {
-            eprintln!("Analysis stopped: diagnostic limit reached");
-        }
-
-        return ExitCode::from(exit_code);
+        return report_analysis(
+            &path,
+            Some(&source),
+            report.diagnostics,
+            report.truncated,
+            format,
+            mode,
+        );
     }
 
     let Some(program) = report.program else {
-        return report_diagnostic(
-            Diagnostic::error(
+        return report_analysis(
+            &path,
+            Some(&source),
+            vec![Diagnostic::error(
                 DiagnosticCode::InternalError,
                 "missing parsed program",
                 None,
-            ),
-            Some(&source),
-            5,
+            )],
+            false,
+            format,
+            mode,
         );
     };
 
@@ -311,9 +424,9 @@ fn inspect_syntax(path: PathBuf, mode: SyntaxMode) -> ExitCode {
             ExitCode::SUCCESS
         }
 
-        SyntaxMode::Check => inspect_semantics(program, &source, false),
-
-        SyntaxMode::Run => inspect_semantics(program, &source, true),
+        SyntaxMode::Check | SyntaxMode::Run => {
+            inspect_semantics(program, &path, &source, mode, format)
+        }
     }
 }
 
@@ -327,8 +440,45 @@ fn print_help() {
     println!("  tokens FILE Dump tokens (development only)");
     println!("  ast FILE     Inspect AST (development only)");
     println!("  lowered FILE Inspect lowered AST (development only)");
-    println!("  check FILE   Validate syntax (syntax only)");
     println!("  check FILE  Validate without execution");
     println!("  run FILE    Execute an Absoluta program");
     println!("  FILE.abs    Execute directly");
+    println!("  check FILE --format human|json");
+    println!("  run FILE --format human|json");
+    println!("  FILE.abs --format human|json");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preserves_diagnostic_exit_codes() {
+        let cases = [
+            (DiagnosticCode::InvalidArgument, 1),
+            (DiagnosticCode::SourceUnavailable, 1),
+            (DiagnosticCode::InvalidUtf8, 1),
+            (DiagnosticCode::SourceTooLarge, 1),
+            (DiagnosticCode::InvalidCharacter, 2),
+            (DiagnosticCode::UnterminatedString, 2),
+            (DiagnosticCode::TokenLimit, 2),
+            (DiagnosticCode::UnexpectedSyntax, 2),
+            (DiagnosticCode::UndefinedName, 2),
+            (DiagnosticCode::NameConflict, 2),
+            (DiagnosticCode::InvalidSignature, 2),
+            (DiagnosticCode::TypeMismatch, 2),
+            (DiagnosticCode::ArithmeticOverflow, 3),
+            (DiagnosticCode::DivisionByZero, 3),
+            (DiagnosticCode::RuntimeLimit, 3),
+            (DiagnosticCode::InternalError, 5),
+        ];
+
+        for (code, expected) in cases {
+            assert_eq!(
+                diagnostic_exit_code(code),
+                expected,
+                "incorrect exit code for {code:?}"
+            );
+        }
+    }
 }

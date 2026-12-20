@@ -119,5 +119,6 @@ fn documents_syntax_commands_in_help() {
     assert!(stdout.contains("ast FILE"));
     assert!(stdout.contains("lowered FILE"));
     assert!(stdout.contains("check FILE"));
-    assert!(stdout.contains("syntax only"));
+    assert!(stdout.contains("Validate without execution"));
+    assert!(!stdout.contains("syntax only"));
 }

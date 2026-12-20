@@ -56,11 +56,11 @@ fn rejects_semantic_errors_before_any_output() {
     for command in ["check", "run"] {
         let output = invoke(&[command, "tests/fixtures/runtime_unknown_name.abs"]);
 
-        assert_error(&output, 3, "ABS-NAME-001", "");
+        assert_error(&output, 2, "ABS-NAME-001", "");
 
         let output = invoke(&[command, "tests/fixtures/runtime_type_error.abs"]);
 
-        assert_error(&output, 3, "ABS-TYPE-001", "");
+        assert_error(&output, 2, "ABS-TYPE-001", "");
     }
 }
 
@@ -75,21 +75,21 @@ fn rejects_syntax_error_before_execution() {
 fn reports_division_by_zero() {
     let output = invoke(&["run", "tests/fixtures/runtime_division_by_zero.abs"]);
 
-    assert_error(&output, 4, "ABS-RUN-002", "antes\n");
+    assert_error(&output, 3, "ABS-RUN-002", "antes\n");
 }
 
 #[test]
 fn reports_arithmetic_overflow() {
     let output = invoke(&["run", "tests/fixtures/runtime_overflow.abs"]);
 
-    assert_error(&output, 4, "ABS-RUN-001", "");
+    assert_error(&output, 3, "ABS-RUN-001", "");
 }
 
 #[test]
 fn enforces_runtime_limits() {
     let output = invoke(&["run", "tests/fixtures/runtime_limit.abs"]);
 
-    assert_error(&output, 4, "ABS-RUN-003", "");
+    assert_error(&output, 3, "ABS-RUN-003", "");
 }
 
 #[test]
