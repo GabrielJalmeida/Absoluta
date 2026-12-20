@@ -1,5 +1,10 @@
 mod diag;
+mod lexer;
 mod source;
+mod token;
+
+pub use lexer::lex;
+pub use token::{Token, TokenKind};
 
 pub use diag::{Diagnostic, DiagnosticCode, Severity};
 

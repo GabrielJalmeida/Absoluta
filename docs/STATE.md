@@ -74,6 +74,25 @@ S0 — Fundação verificável.
 - Testes de limites de tamanho.
 - Diretórios temporários isolados para testes.
 
+## F2.1 — Lexer S1 [CONCLUÍDA]
+
+- TokenKind e Token.
+- Reconhecimento de identificadores e inteiros.
+- Reconhecimento de textos e escapes.
+- Reconhecimento de booleanos.
+- Operadores aritméticos e de comparação.
+- Comentários e terminadores.
+- Spans associados aos tokens.
+- Limite de 200.000 tokens.
+- Diagnósticos léxicos.
+- Comando temporário tokens FILE.
+- Diagnósticos com linha e coluna.
+
+Total: 43 testes aprovados.
+Clippy aprovado sem avisos.
+
+Próxima tarefa: F2.2 — AST e Parser.
+
 ## Testes e qualidade
 
 Total: 29 testes aprovados.
@@ -100,6 +119,15 @@ Ambiente verificado: Windows x86_64 MSVC.
 - Primeiro caso de automação: CSV com dados fictícios.
 - Arquitetura mestre 4.0 preservada.
 - Repositório exclusivamente local.
+
+## Decisões de arquitetura — E01
+
+- Delimitação de blocos por indentação aprovada pelo autor.
+- Utilização de dois-pontos para iniciar blocos.
+- Chaves não serão utilizadas para delimitar blocos.
+- Lexer deverá reconhecer INDENT e DEDENT quando
+  o suporte a estruturas de controle for implementado.
+- Inferência de tipos em funções permanece em avaliação.
 
 ## Limitações atuais
 

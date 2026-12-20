@@ -6,6 +6,10 @@ pub enum DiagnosticCode {
     SourceUnavailable,
     InvalidUtf8,
     SourceTooLarge,
+    InvalidCharacter,
+    InternalError,
+    UnterminatedString,
+    TokenLimit,
 }
 
 impl DiagnosticCode {
@@ -15,6 +19,10 @@ impl DiagnosticCode {
             Self::SourceUnavailable => "ABS-SRC-001",
             Self::InvalidUtf8 => "ABS-SRC-002",
             Self::SourceTooLarge => "ABS-SRC-003",
+            Self::InvalidCharacter => "ABS-LEX-002",
+            Self::InternalError => "ABS-INT-001",
+            Self::UnterminatedString => "ABS-LEX-001",
+            Self::TokenLimit => "ABS-LEX-003",
         }
     }
 }

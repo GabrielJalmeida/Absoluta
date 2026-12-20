@@ -1,8 +1,8 @@
 mod load;
 
-use absoluta_core::{Diagnostic, DiagnosticCode, FileId, SourceError, SourceFile};
+use absoluta_core::{Diagnostic, DiagnosticCode, FileId, SourceError, SourceFile, lex};
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -32,12 +32,13 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
 
-        (Some(arg), Some(path)) if arg == "source" => {
-            let path = PathBuf::from(path);
-            inspect_source(path)
-        }
+        (Some(arg), Some(path)) if arg == "source" => inspect_source(PathBuf::from(path)),
 
         (Some(arg), None) if arg == "source" => usage_error("missing source file"),
+
+        (Some(arg), Some(path)) if arg == "tokens" => inspect_tokens(PathBuf::from(path)),
+
+        (Some(arg), None) if arg == "tokens" => usage_error("missing source file"),
 
         (Some(_), Some(_)) => usage_error("unexpected argument"),
 
@@ -45,36 +46,75 @@ fn main() -> ExitCode {
     }
 }
 
-fn inspect_source(path: PathBuf) -> ExitCode {
-    match load::load_source(&path) {
-        Ok(bytes) => {
-            let source =
-                SourceFile::from_bytes(FileId::new(0), path.to_string_lossy().into_owned(), bytes);
-
-            match source {
-                Ok(source) => {
-                    println!("Source loaded: {} bytes", source.len_bytes());
-                    ExitCode::SUCCESS
-                }
-
-                Err(error) => report_error(Diagnostic::from(error)),
-            }
+fn load_source_file(path: &Path) -> Result<SourceFile, Diagnostic> {
+    let bytes = load::load_source(path).map_err(|error| match error {
+        load::LoadError::InvalidExtension => {
+            Diagnostic::error(DiagnosticCode::InvalidArgument, "expected .abs file", None)
         }
 
-        Err(error) => {
-            let diagnostic = match error {
-                load::LoadError::InvalidExtension => {
-                    Diagnostic::error(DiagnosticCode::InvalidArgument, "expected .abs file", None)
-                }
+        load::LoadError::Io(error) => {
+            Diagnostic::error(DiagnosticCode::SourceUnavailable, error.to_string(), None)
+        }
 
-                load::LoadError::Io(error) => {
-                    Diagnostic::error(DiagnosticCode::SourceUnavailable, error.to_string(), None)
-                }
+        load::LoadError::TooLarge => Diagnostic::from(SourceError::TooLarge),
+    })?;
 
-                load::LoadError::TooLarge => Diagnostic::from(SourceError::TooLarge),
+    SourceFile::from_bytes(FileId::new(0), path.to_string_lossy().into_owned(), bytes)
+        .map_err(Diagnostic::from)
+}
+
+fn inspect_source(path: PathBuf) -> ExitCode {
+    match load_source_file(&path) {
+        Ok(source) => {
+            println!("Source loaded: {} bytes", source.len_bytes());
+            ExitCode::SUCCESS
+        }
+
+        Err(error) => report_error(error),
+    }
+}
+
+fn inspect_tokens(path: PathBuf) -> ExitCode {
+    let source = match load_source_file(&path) {
+        Ok(source) => source,
+        Err(error) => return report_error(error),
+    };
+
+    match lex(&source) {
+        Ok(tokens) => {
+            for token in tokens {
+                let Some(lexeme) = source.slice(token.span) else {
+                    return report_diagnostic(
+                        Diagnostic::error(
+                            DiagnosticCode::InternalError,
+                            "invalid token span",
+                            None,
+                        ),
+                        None,
+                        5,
+                    );
+                };
+
+                println!(
+                    "{:?} [{}, {}) {:?}",
+                    token.kind,
+                    token.span.start_byte(),
+                    token.span.end_byte(),
+                    lexeme,
+                );
+            }
+
+            ExitCode::SUCCESS
+        }
+
+        Err(diagnostic) => {
+            let exit_code = if diagnostic.code == DiagnosticCode::InternalError {
+                5
+            } else {
+                2
             };
 
-            report_error(diagnostic)
+            report_diagnostic(diagnostic, Some(&source), exit_code)
         }
     }
 }
@@ -88,6 +128,14 @@ fn usage_error(message: &str) -> ExitCode {
 }
 
 fn report_error(diagnostic: Diagnostic) -> ExitCode {
+    report_diagnostic(diagnostic, None, 1)
+}
+
+fn report_diagnostic(
+    diagnostic: Diagnostic,
+    source: Option<&SourceFile>,
+    exit_code: u8,
+) -> ExitCode {
     eprintln!(
         "{}[{}]: {}",
         diagnostic.severity.as_str(),
@@ -95,7 +143,19 @@ fn report_error(diagnostic: Diagnostic) -> ExitCode {
         diagnostic.message
     );
 
-    ExitCode::from(1)
+    if let (Some(source), Some(span)) = (source, diagnostic.primary_span)
+        && span.file_id() == source.id()
+        && let Some(position) = source.position(span.start_byte())
+    {
+        eprintln!(
+            " --> {:?}:{}:{}",
+            source.name(),
+            position.line,
+            position.column
+        );
+    }
+
+    ExitCode::from(exit_code)
 }
 
 fn print_help() {
@@ -105,4 +165,5 @@ fn print_help() {
     println!("  --help      Show help");
     println!("  --version   Show version");
     println!("  source FILE Read source (development only)");
+    println!("  tokens FILE Dump tokens (development only)");
 }

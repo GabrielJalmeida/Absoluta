@@ -176,3 +176,61 @@ fn validates_source_size_limits() {
 
     assert_error(&run_source(&path), "ABS-SRC-003");
 }
+
+#[test]
+fn dumps_arithmetic_tokens() {
+    let directory = TempDir::new();
+    let path = directory.0.join("tokens.abs");
+
+    fs::write(&path, b"total = 10 + 5").unwrap();
+
+    let output = cli()
+        .arg("tokens")
+        .arg(&path)
+        .output()
+        .expect("CLI should start");
+
+    assert_success(&output);
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+
+    let expected = [
+        "Identifier [0, 5) \"total\"",
+        "Assign [6, 7) \"=\"",
+        "Integer [8, 10) \"10\"",
+        "Plus [11, 12) \"+\"",
+        "Integer [13, 14) \"5\"",
+        "Eof [14, 14) \"\"",
+    ];
+
+    assert_eq!(stdout.lines().collect::<Vec<_>>(), expected);
+}
+
+#[test]
+fn reports_lexical_error_with_position() {
+    let directory = TempDir::new();
+    let path = directory.0.join("invalid.abs");
+
+    fs::write(&path, "nome = \"Gabriel\"\r\nshow @").unwrap();
+
+    let output = cli()
+        .arg("tokens")
+        .arg(&path)
+        .output()
+        .expect("CLI should start");
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    assert!(stderr.contains("ABS-LEX-002"));
+    assert!(stderr.contains(":2:6"));
+}
+
+#[test]
+fn rejects_invalid_token_arguments() {
+    assert_error(&run(&["tokens"]), "ABS-CLI-001");
+
+    assert_error(&run(&["tokens", "Cargo.toml"]), "ABS-CLI-001");
+}

@@ -287,6 +287,25 @@ O outro modo avançado não é outra linguagem. Funções e controles compartilh
 - Palavras reservadas S1: true, false; S2 adiciona var, set, if, else, for, in, fn, return, and, or, not. Identificadores de tipo Int, Float, Text, Bool, Unit, List e nomes de builtins são pré-definidos no ambiente/verificador, sem reserva léxica além das keywords. Nomes de builtin não são redefiníveis no escopo global S1/S2; evita sombra de verbos.
 - Espaços/tabs não formam blocos; blocos delimitados por chaves. NL/";" encerram instruções; NL ignorado apenas dentro de parênteses, listas e schema literals, não dentro de bloco. Sem ponto e vírgula obrigatório no fim de linha. O terminador pode ser omitido imediatamente antes de } ou EOF. Comentários preservam NL. Parser sincroniza após NL, ; ou } e limita erros. else na mesma linha do fechamento do bloco anterior (forma canônica até formatter).
 
+## F2.1 — Lexer S1 [CONCLUÍDA]
+
+- TokenKind e Token.
+- Reconhecimento de identificadores e inteiros.
+- Reconhecimento de textos e escapes.
+- Reconhecimento de booleanos.
+- Operadores aritméticos e de comparação.
+- Comentários e terminadores.
+- Spans associados aos tokens.
+- Limite de 200.000 tokens.
+- Diagnósticos léxicos.
+- Comando temporário tokens FILE.
+- Diagnósticos com linha e coluna.
+
+Total: 43 testes aprovados.
+Clippy aprovado sem avisos.
+
+Próxima tarefa: F2.2 — AST e Parser.
+
 ## 5.3 EBNF de referência
 
 Notação EBNF: [] opcional, {} repetição, "|" alternativa, terminal entre aspas; NL, EOF, IDENT, INT, FLOAT, STRING são tokens. Meta-sintaxe não faz parte de .abs. Definição de statement list no parser: separadores opcionais no começo e fim, obrigatório entre statements. A regra formal não se pretende gramática regular; blocos e expressões aninhados exigem parser estrutural.
