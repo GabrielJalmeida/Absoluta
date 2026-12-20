@@ -4,7 +4,7 @@ use std::process::{Command, Output};
 const FIRST_PROGRAM: &str = "../../examples/core/first_program.abs";
 
 fn invoke(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_absoluta-cli"))
+    Command::new(env!("CARGO_BIN_EXE_absoluta"))
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .args(args)
         .output()

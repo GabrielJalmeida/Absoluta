@@ -11,7 +11,7 @@ const INVALID_SOURCE: &str = concat!(
 );
 
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_absoluta-cli"))
+    Command::new(env!("CARGO_BIN_EXE_absoluta"))
         .args(args)
         .output()
         .expect("failed to execute Absoluta CLI")
@@ -49,7 +49,7 @@ fn displays_lowered_ast() {
 
 #[test]
 fn checks_semantics_without_execution() {
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_absoluta-cli"))
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_absoluta"))
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .args(["check", "../../examples/core/first_program.abs"])
         .output()

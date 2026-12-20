@@ -5,7 +5,7 @@ use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 fn cli() -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_absoluta-cli"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_absoluta"));
 
     command.current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
 

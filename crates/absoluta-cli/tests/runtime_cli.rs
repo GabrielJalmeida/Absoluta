@@ -9,7 +9,7 @@ const EXPECTED_OUTPUT: &str = "Hello, World!\n\
      true\n";
 
 fn invoke(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_absoluta-cli"))
+    Command::new(env!("CARGO_BIN_EXE_absoluta"))
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .args(args)
         .output()

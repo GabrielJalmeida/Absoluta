@@ -1,0 +1,31 @@
+{
+  "name": "absoluta-language",
+  "displayName": "Absoluta Language",
+  "description": "Local file recognition and icon for Absoluta source files.",
+  "version": "0.1.0",
+  "publisher": "absoluta-local",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "absoluta",
+        "aliases": [
+          "Absoluta",
+          "absoluta"
+        ],
+        "extensions": [
+          ".abs"
+        ],
+        "icon": {
+          "light": "./icons/absoluta.png",
+          "dark": "./icons/absoluta.png"
+        }
+      }
+    ]
+  }
+}
