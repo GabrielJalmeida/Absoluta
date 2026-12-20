@@ -1,5 +1,7 @@
 mod load;
 
+use absoluta_core::{Diagnostic, DiagnosticCode, FileId, SourceError, SourceFile};
+
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -46,37 +48,53 @@ fn main() -> ExitCode {
 fn inspect_source(path: PathBuf) -> ExitCode {
     match load::load_source(&path) {
         Ok(bytes) => {
-            if std::str::from_utf8(&bytes).is_err() {
-                eprintln!("error[ABS-SRC-002]: invalid UTF-8");
-                return ExitCode::from(1);
-            }
+            let source =
+                SourceFile::from_bytes(FileId::new(0), path.to_string_lossy().into_owned(), bytes);
 
-            println!("Source loaded: {} bytes", bytes.len());
-            ExitCode::SUCCESS
+            match source {
+                Ok(source) => {
+                    println!("Source loaded: {} bytes", source.len_bytes());
+                    ExitCode::SUCCESS
+                }
+
+                Err(error) => report_error(Diagnostic::from(error)),
+            }
         }
 
         Err(error) => {
-            match error {
+            let diagnostic = match error {
                 load::LoadError::InvalidExtension => {
-                    eprintln!("error[ABS-CLI-001]: expected .abs file");
+                    Diagnostic::error(DiagnosticCode::InvalidArgument, "expected .abs file", None)
                 }
 
                 load::LoadError::Io(error) => {
-                    eprintln!("error[ABS-SRC-001]: {error}");
+                    Diagnostic::error(DiagnosticCode::SourceUnavailable, error.to_string(), None)
                 }
 
-                load::LoadError::TooLarge => {
-                    eprintln!("error[ABS-SRC-003]: source too large");
-                }
-            }
+                load::LoadError::TooLarge => Diagnostic::from(SourceError::TooLarge),
+            };
 
-            ExitCode::from(1)
+            report_error(diagnostic)
         }
     }
 }
 
 fn usage_error(message: &str) -> ExitCode {
-    eprintln!("error[ABS-CLI-001]: {message}");
+    report_error(Diagnostic::error(
+        DiagnosticCode::InvalidArgument,
+        message,
+        None,
+    ))
+}
+
+fn report_error(diagnostic: Diagnostic) -> ExitCode {
+    eprintln!(
+        "{}[{}]: {}",
+        diagnostic.severity.as_str(),
+        diagnostic.code.as_str(),
+        diagnostic.message
+    );
+
     ExitCode::from(1)
 }
 

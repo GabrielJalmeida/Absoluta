@@ -4,7 +4,7 @@ Linguagem de programação orientada a intenções, automação, dados e intelig
 
 ## Estado
 
-Em desenvolvimento - F0 (Fundação)
+F1 concluída — F2 em preparação.
 
 ## Arquitetura
 

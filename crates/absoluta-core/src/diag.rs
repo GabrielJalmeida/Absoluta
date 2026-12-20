@@ -1,0 +1,101 @@
+use crate::source::{SourceError, Span};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiagnosticCode {
+    InvalidArgument,
+    SourceUnavailable,
+    InvalidUtf8,
+    SourceTooLarge,
+}
+
+impl DiagnosticCode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::InvalidArgument => "ABS-CLI-001",
+            Self::SourceUnavailable => "ABS-SRC-001",
+            Self::InvalidUtf8 => "ABS-SRC-002",
+            Self::SourceTooLarge => "ABS-SRC-003",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Severity {
+    Error,
+}
+
+impl Severity {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Diagnostic {
+    pub code: DiagnosticCode,
+    pub severity: Severity,
+    pub message: String,
+    pub primary_span: Option<Span>,
+}
+
+impl Diagnostic {
+    pub fn error(
+        code: DiagnosticCode,
+        message: impl Into<String>,
+        primary_span: Option<Span>,
+    ) -> Self {
+        Self {
+            code,
+            severity: Severity::Error,
+            message: message.into(),
+            primary_span,
+        }
+    }
+}
+
+impl From<SourceError> for Diagnostic {
+    fn from(error: SourceError) -> Self {
+        match error {
+            SourceError::InvalidUtf8 => {
+                Self::error(DiagnosticCode::InvalidUtf8, "invalid UTF-8", None)
+            }
+
+            SourceError::TooLarge => {
+                Self::error(DiagnosticCode::SourceTooLarge, "source too large", None)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn converts_invalid_utf8_error() {
+        let diagnostic = Diagnostic::from(SourceError::InvalidUtf8);
+
+        assert_eq!(diagnostic.code, DiagnosticCode::InvalidUtf8);
+        assert_eq!(diagnostic.code.as_str(), "ABS-SRC-002");
+        assert_eq!(diagnostic.severity, Severity::Error);
+        assert_eq!(diagnostic.message, "invalid UTF-8");
+        assert!(diagnostic.primary_span.is_none());
+    }
+
+    #[test]
+    fn converts_source_limit_error() {
+        let diagnostic = Diagnostic::from(SourceError::TooLarge);
+
+        assert_eq!(diagnostic.code.as_str(), "ABS-SRC-003");
+        assert_eq!(diagnostic.message, "source too large");
+    }
+
+    #[test]
+    fn preserves_stable_diagnostic_codes() {
+        assert_eq!(DiagnosticCode::InvalidArgument.as_str(), "ABS-CLI-001");
+
+        assert_eq!(DiagnosticCode::SourceUnavailable.as_str(), "ABS-SRC-001");
+    }
+}

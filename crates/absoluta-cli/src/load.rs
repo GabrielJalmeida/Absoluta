@@ -3,7 +3,7 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
 
-const MAX_SOURCE_BYTES: usize = 1024 * 1024;
+use absoluta_core::MAX_SOURCE_BYTES;
 
 #[derive(Debug)]
 pub enum LoadError {
