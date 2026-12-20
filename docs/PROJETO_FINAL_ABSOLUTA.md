@@ -1,11 +1,11 @@
 # ABSOLUTA — PROJETO FINAL
 ## Especificação mestre de produto, linguagem e engenharia de software
 
-**Versão documental:** baseline 4.0 — consolidação original com atualização do checkpoint F3 (S1 executável)\
+**Versão documental:** baseline 4.0 — consolidação original com atualização do checkpoint final F3 (S1 executável e conformidade local)\
 **Data:** 19/12/2026 (baseline); atualização de checkpoint: 20/12/2026\
 **Autor e autoridade de decisão:** Gabriel José de Almeida\
 **Natureza:** linguagem autoral implementada em Rust, orientada a intenções, automação e dados, com IA explícita.\
-**Estado atual:** F0/F1/F2 concluídas (último commit confirmado: b606b43). F3.1–F3.4 verificadas: S1 executa arquivos .abs reais, inclusive o primeiro Hello World de 20/12/2026. 156 testes aprovados em debug e release, build release e Clippy aprovados no Windows x86_64 MSVC. Commit F3 ainda não confirmado. F3.5 (diagnósticos JSON e reconciliação dos códigos de saída) e F3.6 (conformidade final) pendentes. Spec 0.1-draft mantida. Consultar docs/STATE.md; auditorias da consolidação original são históricas.
+**Estado atual:** F0–F3 concluídas tecnicamente no escopo S1 local. 174 testes aprovados em debug e release, inclusive offline com lockfile; formatação, Clippy e build release aprovados no Windows x86_64 MSVC. Último commit técnico confirmado: c890355, sincronizado com origin/main. F4 não iniciada; revisão documental em fechamento. Spec 0.1-draft mantida. Consultar docs/STATE.md. Validação multiplataforma, corpus formal independente, auditorias e publicação pública permanecem pendentes.\
 **Horizonte estratégico:** 2026–2029 (indicativo, não promessa).
 - Entrada interativa por meio da função nativa `ask`.
 - Formas command e regular semanticamente equivalentes.
@@ -150,9 +150,12 @@ Evidência: logs do PowerShell, resultados Cargo e capturas de tela compartilhad
 | F3.1 | resolver e catálogo; 107 testes |
 | F3.2 | tipos e checker; 125 testes ao final |
 | F3.3 | valores, interpretador e host fake; 147 testes ao final |
-| F3.4 | CLI check semântico, run explícito/direto; 156 testes debug/release; execução release comprovada |
+| F3.4 | CLI check semântico, run explícito/direto; 156 testes debug/release; execução release comprovada; commit f7aa605 |
+| F3.5 | 408f234 — diagnósticos JSON versionados e reconciliação de exit codes; 174 testes debug/release |
+| F3.6 | c890355 — executable absoluta.exe, ícone incorporado, suporte local VS Code, 174 testes debug/release offline; build release e Clippy aprovados |
+| Git remoto | main rastreando origin/main, push confirmado em c890355; working tree limpo antes deste update |
 
-F3.1–F3.4 aguardam confirmação de commit; não atribuir hash futuro nem presumir working tree limpo. O marco operacional S1 foi alcançado, mas não a conformidade integral de F3 ou um release público. F3.5 e F3.6 são próximos gates; F4 ainda não iniciada. O projeto é de longo prazo, com dedicação variável, sem horas semanais impostas. O primeiro caso de automação (F4c) utilizará CSV com dados fictícios.
+F3.1–F3.4 foram consolidadas em f7aa605, decisões e documentação em 6534bf7, F3.5 em 408f234 e F3.6 em c890355. A conformidade técnica local S1 está verificada; não equivale a release público, auditoria de segurança ou suporte multiplataforma. Remoto: https://github.com/GabrielJalmeida/Absoluta.git; decisão de mantê-lo privado, visibilidade ainda a confirmar pelo autor. Publicação pública somente após F5 e gates aplicáveis de licença, segurança, identidade e autorização. F4 não iniciada. O projeto é de longo prazo, com dedicação variável, sem horas semanais impostas. O primeiro caso de automação (F4c) utilizará CSV com dados fictícios.
 
 ### Primeiro programa executado
 
@@ -181,9 +184,9 @@ Minha primeira linguagem de programação
 true
 ~~~
 
-Comprovados: cargo run --quiet -p absoluta-cli -- run examples/core/first_program.abs; cargo run --quiet -p absoluta-cli -- examples/core/first_program.abs; execução direta de target/release/absoluta-cli.exe. A análise check da CLI agora resolve nomes e tipos sem emitir saída do programa (Check OK). S1 não exige var/set ou anotação de tipos.
+Comprovados: cargo run --quiet -p absoluta-cli -- run examples/core/first_program.abs; cargo run --quiet -p absoluta-cli -- examples/core/first_program.abs; execução direta de target/release/absoluta-cli.exe (histórico F3.4) e target/release/absoluta.exe (F3.6); instalação local por cargo install --path crates/absoluta-cli --locked --bin absoluta e execução absoluta examples/core/first_program.abs. A análise check da CLI resolve nomes e tipos sem emitir saída do programa (Check OK). S1 não exige var/set ou anotação de tipos.
 
-Limitações: S2+ não implementados; somente show no catálogo; sem capacidades externas, CSV, IA, browser, módulos, sandbox, flags de autorização, release público, instalador ou nome de executável definitivo. JSON diagnostics ainda pendente. A divergência entre código de saída implementado e contrato-alvo está registrada em §7.2.
+Limitações: S2+ não implementados; somente show no catálogo; sem capacidades externas, CSV, IA, browser, módulos, sandbox, flags de autorização, release público ou instalador independente. JSON diagnostics v1 e exit codes S1 implementados e testados; requisitos de efeitos ainda não analisados. O ícone do executável e extensão local VS Code estão versionados; a exibição visual do ícone de .abs no explorador/editor não foi confirmada após configuração. Tooling de linguagem avançado permanece futuro.
 
 # 3. Visão de produto
 
@@ -266,7 +269,7 @@ Identidade visual: A geométrico entre barras |A|, convergência interna, grafit
 | RF19 | Recuperação | Estado conhecido/incerto; sem retry destrutivo | F4b+ |
 | RF20 | Dados e segredos | Entrada não confiável não vira autoridade; logs/envio negados | F4b/F5 |
 
-**Evidência S1 no checkpoint F3:** RF01–04 têm implementação e testes locais correspondentes; RF14 apresenta códigos estruturados, spans, stderr e status, mas permanece parcial (saída JSON e divergência de exit codes em §7.2). RF17 tem cobertura inicial via testes/fixtures, sem corpus completo formalizado. O executável release foi executado diretamente no ambiente de desenvolvimento, o que não comprova RF16 em instalação limpa sem Rust. Os demais requisitos continuam nos respectivos gates; o check semântico atual não implica dry-run/policy.
+**Evidência S1 no checkpoint F3:** RF01–04 têm implementação e testes locais correspondentes; RF14 tem cobertura S1 de códigos, spans, streams, status e JSON v1, sem pretender cobrir as extensões futuras. RF17 tem cobertura inicial via testes/fixtures, sem corpus completo formalizado. Executável release e instalação local via Cargo foram comprovados, não RF16 em ambiente limpo sem Rust. Os demais requisitos continuam nos respectivos gates; check semântico não implica dry-run/policy.
 
 ## 4.3 Não funcionais (metas, não resultados)
 
@@ -639,7 +642,7 @@ absoluta/
     CHANGELOG.md
   integrations/
     browser/          # F6b opcional, somente após protótipo
-  tooling/vscode/     # após S2
+  tooling/vscode/     # associação de linguagem/ícone local em S1; TextMate/LSP conforme gates futuros
   .github/workflows/ # quando CI habilitada
 ~~~
 
@@ -690,7 +693,7 @@ VM de stack seria compacta, melhora instrumentação e pode acelerar CPU-bound, 
 
 ## 7.1 Contrato de processo
 
-Binário canônico planejado: absoluta (package atual absoluta-cli; executável Windows absoluta-cli.exe). Verificados em F3: --help, --version, source FILE, tokens FILE, ast FILE, lowered FILE, check FILE semântico e run FILE, inclusive execução direta FILE.abs. Os quatro comandos de inspeção são de desenvolvimento; a representação Debug não é contrato estável. JSON, opções de política e instalação em PATH são futuras.
+Binário canônico: absoluta (package absoluta-cli; executável Windows absoluta.exe desde F3.6). Verificados em F3: --help, --version, source FILE, tokens FILE, ast FILE, lowered FILE, check FILE semântico e run FILE, inclusive execução direta FILE.abs. Os quatro comandos de inspeção são de desenvolvimento; a representação Debug não é contrato estável. JSON v1 e instalação local via Cargo comprovados; opções de política e distribuição para máquinas sem Rust são futuras.
 
 ~~~powershell
 # Desenvolvimento — inspeções F1/F2 preservadas
@@ -704,16 +707,19 @@ cargo run --quiet -p absoluta-cli -- check examples/core/first_program.abs
 cargo run --quiet -p absoluta-cli -- run examples/core/first_program.abs
 cargo run --quiet -p absoluta-cli -- examples/core/first_program.abs
 cargo build --workspace --release --locked
-.\target\release\absoluta-cli.exe examples/core/first_program.abs
+.\target\release\absoluta.exe examples/core/first_program.abs
 
-# Interface de distribuição, alvo futuro, não instalada
+# Interface local comprovada (instalada via Cargo)
 absoluta --help
 absoluta --version
-absoluta hello.abs
+# Na raiz do workspace:
+absoluta examples/core/hello.abs
 absoluta check examples/core/hello.abs
 absoluta run examples/core/hello.abs
-# Recursos de análise estruturada/policy em gates posteriores
-absoluta check examples/data/clientes.abs --format json
+# JSON de check/run disponível em S1
+absoluta check examples/core/first_program.abs --format json
+absoluta run examples/core/first_program.abs --format json
+# Política e dados: exemplos futuros, não disponíveis em S1
 absoluta run examples/data/clientes.abs --allow-read "entrada" --allow-write "saida"
 absoluta run examples/data/clientes.abs --dry-run
 ~~~
@@ -729,21 +735,21 @@ absoluta run examples/data/clientes.abs --dry-run
 | --allow-ai PROVIDER | Autoriza chamadas a provider configurado explicitamente junto com quotas e política de fluxo; não concede internet genérica | F5 |
 | --policy FILE | Política externa explicitamente selecionada; não carregar implicitamente de projeto não confiável | F4b |
 | --dry-run | Simulação estrita por fixture/host, sem I/O de dados, quota consumida só simulada; se dado desconhecido, estado incomplete | F4b |
-| --format human/json | Para diagnóstico/relatório, não muda semântica de show; ainda pendente | F3.5 |
+| --format human/json | Implementado em check/run; JSON v1, não muda semântica de show | F3.5 |
 | explain FILE | Inspeção de intents e efeitos semelhante a check, sem execução; opcional se check já suficiente | F6a |
 | test | Test runner conformance offline; inicialmente cargo test --workspace | F6a |
 | fmt / doctor / lsp | Só após spec estável, consumidores e utilidade comprovada; não comandos fictícios | F6a+ |
 
-CLI path recebido via std::env::args_os() (suportar paths do SO) ou biblioteca avaliada, sem interpretar shell. Primeiro argumento após subcomando é arquivo, ou caminho .abs direto para executar; flags de análise/policy serão adicionadas nos respectivos gates; desconhecida, inválida ou duplicada quando singular → ABS-CLI-001. CLI resolve caminho da fonte a partir do cwd da invocação; paths usados pelo script são relativos à pasta da fonte (raiz de projeto definida no F4b), não cwd incidental. Grants de DIR explicitamente relatados como resolvidos a partir dessa raiz; no MVP proibir caminhos absolutos no script, glob, UNC/device path e traversal. CLI pode receber path absoluto da fonte. Acesso ao source autorizado por invocação, não dá acesso a demais arquivos. Não executar código via extensão errada; no protótipo aceitar exclusivamente .abs, diagnosticando outra extensão; checar colisão antes do Alpha.
+CLI path recebido via std::env::args_os() (suportar paths do SO) ou biblioteca avaliada, sem interpretar shell. Primeiro argumento após subcomando é arquivo, ou caminho .abs direto para executar; flags de análise JSON estão implementadas em S1; flags de policy serão adicionadas nos respectivos gates; desconhecida, inválida ou duplicada quando singular → ABS-CLI-001. CLI resolve caminho da fonte a partir do cwd da invocação; paths usados pelo script são relativos à pasta da fonte (raiz de projeto definida no F4b), não cwd incidental. Grants de DIR explicitamente relatados como resolvidos a partir dessa raiz; no MVP proibir caminhos absolutos no script, glob, UNC/device path e traversal. CLI pode receber path absoluto da fonte. Acesso ao source autorizado por invocação, não dá acesso a demais arquivos. Não executar código via extensão errada; no protótipo aceitar exclusivamente .abs, diagnosticando outra extensão; checar colisão antes do Alpha.
 
 - stdout no run: saída do programa (show), não logs, não banners. No check: relatório de análise, nenhum output do programa.
 - stderr: diagnostics, erros/avisos/progresso da CLI. No dry-run: relatório de ações simuladas e status em stdout, saída show do programa simulada representada dentro do relatório, sem misturar streams. Sem logs brutos por padrão.
-- JSON de check é um objeto com schema_version, file, ok, diagnostics, requirements; stderr JSON Lines para diagnósticos de run, um objeto por erro/aviso; sem cor em não TTY/JSON. Exit é autoridade para sucesso/falha. Modo --format não significa que show vira JSON.
+- JSON de check é um objeto com schema_version, file, ok, diagnostics, requirements e truncated; stderr JSON Lines para diagnósticos de run, um objeto por erro/aviso; sem cor em não TTY/JSON. Exit é autoridade para sucesso/falha. Modo --format não significa que show vira JSON.
 - Ordens estáveis de diagnostics (arquivo, byte inicial, código), sem backtrace Rust por erro de usuário. Mensagens humanas podem mudar; código e schema versionados.
 - No CI, não solicitar stdin nem prompt; negar capacidades ausentes. Prompt opcional futuro só em TTY e com alvo/escopo claro. Programa não pode chamar prompt privilegiado para se autorizar.
 - Cancelar com Ctrl+C: token cooperativo nos pontos de checagem, cleanup dos adapters; quando operação remota pode ter sido efetivada, registrar estado incerto. Processo da CLI acompanha status; não prometer cancelamento instantâneo de biblioteca bloqueante.
 
-**Estado observado:** stderr humano com código, mensagem e posição quando disponível; check imprime Check OK, não stdout do programa; run imprime somente a saída do programa. Ainda não há JSON, requisitos de efeitos, trechos visuais com caret, cancelamento cooperativo especificado, dry-run ou flags de política. A ordenação/estabilidade do schema e a sanitização do renderer serão verificadas nos gates correspondentes.
+**Estado observado:** check human emite Check OK ou diagnósticos; check JSON emite envelope v1 em stdout, inclusive em falhas de análise/fonte cobertas pelo contrato. requirements=[] em S1 não é análise de efeitos externos. Run mantém show em stdout e diagnósticos human ou JSON Lines em stderr; objetos JSON de run incluem schema_version e truncated. Limite de diagnósticos e truncamento testados; renderer humano sanitiza controles e bidi em diagnósticos, mas show preserva texto do programa (não é sandbox de terminal). Erros de uso/flags inválidas podem permanecer em formato humano. Trechos visuais com caret, cancelamento cooperativo, dry-run e flags de política ainda não implementados. A ordenação global multi-arquivo e contratos estendidos ficam nos gates correspondentes.
 
 ## 7.2 Exit codes (contrato a validar em CLI test)
 
@@ -759,20 +765,9 @@ CLI path recebido via std::env::args_os() (suportar paths do SO) ou biblioteca a
 
 Se múltiplos diagnósticos no frontend, escolher categoria de estágio mais cedo. Sinal de morte abrupta do processo pelo OS pode gerar código externo; não prometemos capturar toda falha fatal.
 
-### 7.2.1 Divergência de conformidade identificada em F3
+### 7.2.1 Conformidade S1 — resolvida em F3.5
 
-O quadro normativo acima foi preservado. A implementação atual, conforme os testes CLI de F3, diferencia os estágios de outro modo:
-
-| Exit observado | Significado atual | Contrato-alvo acima |
-|---|---|---|
-| 0 | sucesso | 0 |
-| 1 | uso ou falha de fonte | 1 |
-| 2 | erro léxico/sintático | 2 |
-| 3 | erro semântico (nome, tipo, assinatura) | 2 |
-| 4 | erro runtime | 3 |
-| 5 | erro interno/infraestrutura (inclui falha de host de saída atual) | 5 para erro interno; revisar classificação de host |
-
-**Pendência explícita de F3.5/F3.6:** os códigos 3/4 divergentes não constituem aprovação de mudança da spec. O código 4 está reservado no plano para falhas de autorização/política; o 6 também não tem comportamento implementado. Recomendação técnica, sujeita à revisão de Gabriel: alinhar CLI e testes ao contrato original (semântica → 2, runtime → 3) antes do congelamento, preservando 4 para capacidades. Alternativa: aprovar formalmente nova tabela via ADR, atualizar spec, fixtures, documentação e testes juntos. Não mudar a numeração em silêncio. Os códigos ABS-* e os exit codes são conceitos distintos.
+O quadro normativo §7.2 foi mantido. A discrepância histórica em F3.4 (semântica = 3, runtime = 4) foi corrigida no commit 408f234: semântica, sintaxe e lexer agora usam 2; runtime usa 3. Os códigos 4 (capacidade/política) e 6 (incerteza/cancelamento) continuam reservados, sem comportamento S1 implementado. Uso/fonte = 1, sucesso = 0, erro interno = 5. Falha de host de saída continua classificada provisoriamente como interna; a taxonomia de adapters deve ser revista na fase de capacidades. Os códigos ABS-* permanecem distintos dos exit codes. Testes CLI de regressão e JSON aprovados em debug e release.
 
 ## 7.3 Taxonomia mínima de erros
 
@@ -805,7 +800,7 @@ error[ABS-TYPE-001]: '+' exige operandos de tipos compatíveis
 ~~~
 Não fingir que função de conversão não implementada já existe. Diagnostics JSON: code, severity, message, file, span {start_byte,end_byte}, line/column derivados, notes, help; schema_version. Limitar total de mensagens, avisar truncamento. Bug interno não deve expor caminho/credencial.
 
-Em F3 estão exercitados ABS-CLI-001, ABS-SRC-001/002/003, ABS-PAR-001, ABS-NAME-001/002, ABS-TYPE-001/004, ABS-RUN-001/002/003 e ABS-INT-001; as demais reservas não equivalem a implementações. Auditar correspondência exata dos códigos léxicos e mensagens contra diag.rs e fixtures durante F3.5, sem renumerar silenciosamente. Atualmente lexer, resolver e checker encerram no primeiro erro de seu estágio; parser pode acumular até 32 diagnósticos. Trechos do código e JSON acima são alvos, não saída comprovada.
+Em F3 estão exercitados ABS-CLI-001, ABS-SRC-001/002/003, ABS-LEX-001/002/003, ABS-PAR-001, ABS-NAME-001/002, ABS-TYPE-001/004, ABS-RUN-001/002/003 e ABS-INT-001; as demais reservas não equivalem a implementações. Lexer, resolver e checker encerram no primeiro erro de seu estágio; parser acumula até 32 diagnósticos, com truncamento explícito. O JSON v1 foi implementado, incluindo code, severity, message, file, span, line/column, notes e help; notes/help podem estar vazios/nulos. Trechos visuais do exemplo anterior continuam apenas planejados.
 
 # 8. Capacidades e dados
 
@@ -1074,7 +1069,7 @@ Resiliência: se bug interno, erro sanitizado, issue de reprodução, interrompe
 | Ollama ou outro local | Provider real opcional | API remota custa e expõe dados; fake/replay obrigatórios. Validar hardware/capacidade antes de escolher modelo. | F5 |
 | Node/TS + Playwright | Sidecar experimental browser [F17–21] | WebDriver/BiDi/CDP Rust, preferir API oficial quando útil. Node/browser downloads extras, manutenção e segurança. | F6b |
 | TOML | Policy e config on demand | JSON simplificado; escolha depende de ergonomia. Nunca executar config não confiável. | F4b |
-| Git + remoto privado | Histórico, autoria, recuperação, revisão | Local só não é backup; repo privado e revisão de permissões. | F0 |
+| Git + remoto privado | Histórico, autoria, recuperação, revisão | Local só não é backup; repo privado e revisão de permissões. | F0 local; remoto F3.6 |
 | Cargo fmt/clippy/test, proptest/insta/cargo-fuzz/criterion (candidatos) | Qualidade, propriedades, golden, fuzz, benchmark | Testes std primeiro, adicionar só quando ROI; cobertura não prova correção. | F0+ |
 | cargo audit/deny | advisories/licenças/dependências | revisão manual + RustSec; dados atualizados em etapa com rede, fixtures offline. | primeiro dep/release |
 | VS Code + TextMate | Editor e realce | IDE própria cara; LSP depois de spans/diagnósticos estáveis, versão a verificar. | F6a |
@@ -1142,14 +1137,15 @@ Manifest candidato: id, since_spec, source, args, host_mode, fixtures, expected_
 
 | Conjunto | Debug | Release |
 |---|---:|---:|
-| CLI unitários | 5 | 5 |
+| CLI unitários | 7 | 7 |
 | CLI integração básica | 12 | 12 |
 | CLI integração sintática | 6 | 6 |
 | CLI integração runtime | 9 | 9 |
+| CLI integração JSON | 16 | 16 |
 | Core unitários | 124 | 124 |
-| Total | 156 | 156 |
+| Total | 174 | 174 |
 
-Zero falhas reportadas em ambos. Ambiente: Windows x86_64 MSVC, PowerShell, Rust/Cargo 1.100.1. Comandos comprovados: cargo fmt --all; cargo fmt --all -- --check; cargo check --workspace --locked; cargo test --workspace --locked --no-fail-fast; cargo clippy --workspace --all-targets --locked -- -D warnings; cargo test --workspace --release --locked; cargo build --workspace --release --locked. Execução real direta do binário release comprovada. A matriz de 1.728 combinações do parser e golden tests permanecem na suíte. Sem confirmação de Linux/CI, --offline explícito, fuzz dedicado, benchmark ou instalação em máquina sem Rust. Suite aprovada não significa que a divergência de exit codes, a conformidade completa, segurança multiplataforma ou ausência de bugs estejam resolvidas. Corpus formal e gates adicionais continuam planejados.
+Zero falhas reportadas em ambos. Ambiente: Windows x86_64 MSVC, PowerShell, Rust/Cargo 1.100.1. Gates finais no commit técnico c890355: cargo fmt --all -- --check; cargo test --workspace --locked --offline; cargo test --workspace --release --locked --offline; cargo clippy --workspace --all-targets --locked --offline -- -D warnings; cargo build --workspace --release --locked --offline. Todos aprovados com cache de dependências já adquirido. Check, test/build release anteriores e execução manual do executável instalado também comprovados. A matriz de 1.728 combinações do parser e golden tests permanecem na suíte. Sem confirmação de Linux/CI, fuzz dedicado, benchmark, build clean em outra máquina ou instalação sem Rust. Corpus formal independente e gates de auditoria continuam planejados. A suíte não demonstra ausência de bugs.
 
 CI mínima após F0 (Windows + Linux quando runner disponível):
 ~~~powershell
@@ -1279,20 +1275,22 @@ Arquivos token.rs, lexer.rs, syntax.rs, parser.rs, lower.rs, testes por módulo,
 
 **Entradas:** F2, E02 escolhido. **Conhecimentos:** escopo/symbol table, inferência local, enum Value, Result, traits e injeção, checked arithmetic.
 
-**Checkpoint atual:** F3.1–F3.4 verificadas, commit pendente de confirmação; F3.5/F3.6 abertas. A divisão operacional abaixo registra o trabalho efetivamente realizado: no plano histórico host estava em 3.4 e run/check em 3.5; o interpretador/host e a ligação CLI foram concluídos juntos no checkpoint F3.3/F3.4. Isso não dispensa JSON nem conformidade previstos originalmente.
+**Checkpoint atual:** F3.1–F3.6 concluídas tecnicamente no ambiente local; commits f7aa605, 408f234 e c890355 confirmados. A divisão operacional abaixo registra o trabalho realizado: o interpretador/host e a ligação CLI foram concluídos juntos em F3.3/F3.4. Documentação final fornecida para versionamento; F4 não iniciada.
 
 | Etapa | Atividade | Arquivos | Estado, testes e aceite |
 |---|---|---|---|
 | 3.1 | Resolver sequencial de nomes/slots e builtins, RHS antes da criação, reuso de slot, bloqueio de nome ausente/conflito | resolve.rs, intent.rs | CONCLUÍDA — 107 testes; catálogo inicial show |
 | 3.2 | Tipos S1, inferência local e checker; atribuições do mesmo tipo, checked program privado, assinatura | types.rs, checker.rs | CONCLUÍDA — 125 testes; verificações antes de host |
 | 3.3 | Values owned, operações checked, interpretador e RuntimeHost/fake, budgets | value.rs, interpreter.rs | CONCLUÍDA — 147 testes; Hello World no Core |
-| 3.4 | CLI run/check semânticos, execução direta, StdoutHost e integração | main.rs, runtime_cli.rs, fixtures | VERIFICADA — 156 testes debug/release; primeiro programa real e binário release comprovados |
-| 3.5 | Diagnósticos JSON, contrato humano/JSON, stdout/stderr e reconciliação de exits e códigos ABS-* | diag.rs, CLI main/render conforme necessário, tests | PENDENTE — definir schema/versionamento; testar positivos/negativos, check sem efeito, run com stdout separado; resolver §7.2, revisar tratamento de falha de host e controles de saída |
-| 3.6 | Conformidade S1, review e release dev privada mínima | fixtures/conformance + STATE/ADR/master | PENDENTE — gates completos, build clean/locked, testes debug/release, revisão explícita de limitações e walkthrough por Gabriel |
+| 3.4 | CLI run/check semânticos, execução direta, StdoutHost e integração | main.rs, runtime_cli.rs, fixtures | CONCLUÍDA — 156 testes debug/release; primeiro programa real e binário release comprovados, f7aa605 |
+| 3.5 | Diagnósticos JSON, contrato humano/JSON, stdout/stderr e reconciliação de exits | render.rs, main.rs, testes JSON/CLI | CONCLUÍDA — 408f234; schema v1, 174 testes debug/release; saídas separadas e exits normativos S1; falha de host ainda provisória |
+| 3.6 | Conformidade técnica S1 e distribuição local de desenvolvimento | Cargo.toml, Cargo.lock, build.rs, assets, testes, tooling/vscode, STATE/master | CONCLUÍDA TECNICAMENTE LOCAL — c890355; 174 testes debug/release offline, Clippy, build; absoluta instalado; push main; sem lançamento público ou corpus formal completo |
 
-O primeiro .abs real executou em 20/12/2026; ver §2.5. **Gate F3:** RF01–04 verificadas; RF14 parcial e obrigatória no fechamento; testes de conformidade S1 negativos e válidos, análise sem efeitos, contrato de exit codes resolvido, documentação e implementação sincronizadas, commit confirmado. **Próxima ação:** consolidar checkpoint atual no Git, depois F3.5; só avançar à S2 após F3.6. **Riscos:** código Rust gerado sem entender, avaliar antes do checker, overflow debug/release, discrepância entre spec e testes. Não adicionar FS/provider agora.
+O primeiro .abs real executou em 20/12/2026; ver §2.5. **Gate F3 local:** RF01–04 e RF14 no recorte S1 verificados; positivos/negativos automatizados, check sem execução, exit codes reconciliados, build e testes offline e commits confirmados. Corpus formal independente, fuzz, Linux/CI, instalação limpa e auditorias não foram demonstrados e seguem registrados como pendências; não declarar conformidade integral além do escopo local. Revisão documental ainda requer commit/push. **Próxima ação de desenvolvimento (próxima sessão):** F4a, primeiro especificar regras de layout e INDENT/DEDENT e só então implementar em subetapas, mantendo regressão S1. **Riscos:** código Rust gerado sem entender, avaliar antes do checker, overflow debug/release, divergência spec/testes. Não adicionar FS/provider agora.
 
 ## F4 — Desenvolvimento incremental de valor, subgates obrigatórios
+
+**Estado em 20/12/2026:** não iniciada; continuidade na próxima sessão após checkpoint documental. A prioridade inicial é especificar layout, com indentação e dois-pontos, e não implementar toda S2 de uma vez.
 
 ### F4a — Núcleo S2
 
@@ -1301,7 +1299,7 @@ Entradas F3 verde. Iterações:
 - List<T> homogênea e for, limite contado por iteração, len; testes de ordem, tipo misto e tamanho. Sem mutação de referência/index se não definida.
 - funções nomeadas sem anotação obrigatória, com opção de parâmetros/retorno anotados; definir inferência de assinatura e diagnóstico de ambiguidade antes de implementar. Slot/frame e análise de retornos; sem recursão/closures; testes de retorno, escopos, tipos e efeitos. Só adicionar quando regras entendidas.
 - Float E03 (se usado), operações checked finite, testes -0, divisão zero, overflow, int/float misturado. Não adicionar Decimal sem caso.
-- Catálogo de intents: show + len + próxima assinatura simulada, comprovar nova entrada sem parser específico. Estudo de composição e sintaxe advanced.
+- Catálogo de intents: show + len + próxima assinatura simulada, comprovar nova entrada sem parser específico. Estudo de composição e sintaxe advanced. Entrada interativa ask aprovada como nome e contrato futuro (Text por padrão, command/regular equivalentes, RuntimeHost, EOF/limites, conversões explícitas, check sem leitura); definir seu subgate de implementação e efeitos antes de codificar, sem alterar a ordem de F4a.
 
 Arquivos syntax/parser/lower/resolve/types/effects/value/eval/stdlib sob demanda. **Gate:** casos S2 válidos/inválidos; RF05/RF06; versionar spec draft; nenhuma I/O externa em Core. **Saída:** S2. **Próximo F4b.** DX TextMate mínimo pode começar após estabilidade.
 
@@ -1519,7 +1517,7 @@ Antes de 1.0, mudanças incompatíveis permitidas se deliberadas, changelog, exe
 
 ## 17.2 Roadmap indicativo 2026–2029
 
-2026: fundação e frontend concluídos; primeira fatia S1 executável em 20/12/2026, fechamento de F3 pendente. 2027: núcleo útil e MVP dados; IA fake/local na sequência após gates. 2028: maturidade, adapters, DX, beta, segurança e distribuição, conforme aprendizado. 2029: candidato 1.0 se evidências justificarem. Não estimar horas/datas finais sem capacidade/velocidade medidas. Recalcular cronograma a cada marco (horas efetivas, tarefas restantes, riscos); retirar recursos opcionais se cronograma inviável, nunca teste obrigatório. A construção por menor fatia é mais importante que anunciar “lançamento em 2029”.
+2026: fundação e frontend concluídos; primeira fatia S1 executável em 20/12/2026, F3 técnica local concluída; documentação final a versionar; F4 não iniciada. 2027: núcleo útil e MVP dados; IA fake/local na sequência após gates. 2028: maturidade, adapters, DX, beta, segurança e distribuição, conforme aprendizado. 2029: candidato 1.0 se evidências justificarem. Não estimar horas/datas finais sem capacidade/velocidade medidas. Recalcular cronograma a cada marco (horas efetivas, tarefas restantes, riscos); retirar recursos opcionais se cronograma inviável, nunca teste obrigatório. A construção por menor fatia é mais importante que anunciar “lançamento em 2029”.
 
 ## 17.3 Plano de custo e sustentabilidade
 
@@ -1529,7 +1527,7 @@ Core offline, toolchain aberto, Git local/remoto privado disponível, editor gra
 
 - S0 pesquisa privada (histórico, fundação concluída): mostrar apenas a revisores confiáveis se Gabriel desejar. Git privado, tags, snapshots, hashes, ADRs; preservar contribuições, fontes e código gerado revisado. Não dizer que scaffold Muse é autoria manual. Não alegar titularidade jurídica automaticamente.
 - S1 demo privada: exige .abs real, caso significativo, testes e limitações (não greet). Validar com revisores confiáveis. A execução S1 e os testes foram comprovados; apresentação a revisores e release dev formal ainda não foram confirmadas.
-- S2 legal/identidade/prepublicação: confirmar licença e direitos das contribuições/deps, pesquisar disponibilidade do nome/marca/extension, revisar copyright notices e consentimentos; não automatizar licença MIT por padrão. Comparar MIT, Apache-2.0, MPL-2.0 e GPL conforme adoção, redistribuição, patentes, copyleft/embedding, compatibilidade e objetivo comercial. Decisão legal/registro de software ou de marca no Brasil (INPI) é separada, facultativa conforme estratégia e regras vigentes, exige verificação com profissional/fontes oficiais perto da publicação; não é custos obrigatórios de engenharia. Não se oferece aconselhamento jurídico. Não abrir código enquanto licença não escolhida, autorização de Gabriel não registrada e audit secret/PI incompleto. Repositório deve ficar privado; não mandar código a terceiros sem consentimento.
+- S2 legal/identidade/prepublicação: confirmar licença e direitos das contribuições/deps, pesquisar disponibilidade do nome/marca/extension, revisar copyright notices e consentimentos; não automatizar licença MIT por padrão. Comparar MIT, Apache-2.0, MPL-2.0 e GPL conforme adoção, redistribuição, patentes, copyleft/embedding, compatibilidade e objetivo comercial. Decisão legal/registro de software ou de marca no Brasil (INPI) é separada, facultativa conforme estratégia e regras vigentes, exige verificação com profissional/fontes oficiais perto da publicação; não é custos obrigatórios de engenharia. Não se oferece aconselhamento jurídico. Não abrir código enquanto licença não escolhida, autorização de Gabriel não registrada e audit secret/PI incompleto. Repositório deve ficar privado; não mandar código a terceiros sem consentimento. Decisão de 20/12/2026: criar remoto privado ao fechar F3.6 (push confirmado; verificar visibilidade), considerar abertura ao público somente após F5 e mediante todos os gates legais, de segurança e autorização explícita de Gabriel. Isso não antecipa lançamento estável F7.
 - S3 reveal técnico: mostrar demo real, inputs/outputs, comparações justas, limitações, arquitetura, não “Python killer” ou “IA nunca falha”. Conteúdo educativo sobre escolhas de parser, IA explícita e testes de dados.
 - S4 comunidade: docs, issue tracker, CONTRIBUTING, SECURITY, release notes e transparência, se houver demanda; nenhum marketplace prematuro.
 
@@ -1563,7 +1561,7 @@ As decisões R e P são recomendações de engenharia, não aprovação presumid
 | 18 | Proveniência P | Secret opaco, UntrustedData e prevenção de fluxo | prometer taint perfeito; E10 |
 | 19 | Browser O | sidecar TS/Playwright candidato, RPC supervisionado | Rust-native/BiDi/CDP/API comparar; E08 |
 | 20 | Network O | HTTP limitado e SSRF, adapter só sob necessidade | shell/POST genérico; E09 |
-| 21 | Erros/CLI R | taxonomia ABS-STAGE-###, exit/streams | códigos implementados divergentes do contrato-alvo; reconciliação obrigatória §7.2/F3.5 |
+| 21 | Erros/CLI R | taxonomia ABS-STAGE-###, exit/streams | contrato S1 reconciliado e testado em F3.5 (§7.2); capacidades e incerteza ainda reservadas |
 | 22 | Tooling A/R/D | VS Code atual (A), TextMate primeiro (R), LSP/formatter depois (D) | IDE própria, REPL/debugger imediato; E11 |
 | 23 | Concorrência D | sync core; adapters internos podem I/O async condicional | async/await/actors; caso futuro |
 | 24 | Plugins D/X | terceiros não confiáveis fora até sandbox validada | processo por si seguro X; Wasm/WASI estudo |
@@ -1581,7 +1579,7 @@ As decisões R e P são recomendações de engenharia, não aprovação presumid
 
 Timeboxes são propostas por sessão, não estimativa definitiva de engenharia. Registrar hipótese, fixture, teste, resultado e aprovação; se falhar, alterar/repetir e não avançar. Não desenvolver dois produtos apenas para comparar.
 
-**E01 — decisão revista e aprovada (20/12/2026):** Gabriel questionou a restrição atômica, var/set e anotações obrigatórias; aprovou a proposta simplificada. ADR 0002 registra decisão vigente e substitui partes conflitantes de ADR 0001, mantendo indentação. Evidência: 98 testes em debug/release no encerramento F2 e 156 debug/release no checkpoint F3, com equivalência de chamadas e execução. Sem medição formal de UX; opções, funções, listas e schemas futuros não são implementações. **E02:** tipagem estática forte com inferência local aprovada, implementada e tecnicamente validada em S1 (resolver/checker, type change rejeitada, builtins protegidos, host sem saída em erro semântico); não se alega realização do estudo comparativo completo de ergonomia. Inferência de funções S2 ainda requer desenho/experimentação em F4a. A diretriz de visibilidade interna por padrão com pub explícito também foi aprovada pelo autor, para a fase futura de módulos.
+**E01 — decisão revista e aprovada (20/12/2026):** Gabriel questionou a restrição atômica, var/set e anotações obrigatórias; aprovou a proposta simplificada. ADR 0002 registra decisão vigente e substitui partes conflitantes de ADR 0001, mantendo indentação. Evidência: 98 testes em debug/release no encerramento F2 e 174 debug/release no checkpoint final F3, com equivalência de chamadas e execução. Sem medição formal de UX; opções, funções, listas e schemas futuros não são implementações. **E02:** tipagem estática forte com inferência local aprovada, implementada e tecnicamente validada em S1 (resolver/checker, type change rejeitada, builtins protegidos, host sem saída em erro semântico); não se alega realização do estudo comparativo completo de ergonomia. Inferência de funções S2 ainda requer desenho/experimentação em F4a. A diretriz de visibilidade interna por padrão com pub explícito também foi aprovada pelo autor, para a fase futura de módulos.
 
 | ID | Questão e hipótese | Método/entregável objetivo | Critério a favor ou contra | Bloqueia |
 |---|---|---|---|---|
@@ -1598,7 +1596,7 @@ Timeboxes são propostas por sessão, não estimativa definitiva de engenharia. 
 | E11 | Precisa extrair crate, módulo local, erros avançados, LSP, async? | caso real com segundo consumidor/reuso, avaliar complexidade de interface, source identity, resolução import com cycles, lifecycle de recursos | nova fronteira justificada e testes/migração; senão manter módulos e sync | somente respectivo recurso |
 | E12 | Nome/extensão/licença e publicação? | verificação atual de nomes e marcas, revisão de deps/licenças, escolha de autor, disclosure e histórico | autorização explícita, sem segredo/licença incompatível, revisão legal quando necessário | publicação |
 
-Pendências de operação: consolidar o commit F3.1–F3.4; terminar F3.5 JSON e resolver divergência de exits (§7.2), concluir F3.6; preparar decisões detalhadas de S2 no gate F4a. Dedicação semanal variável, sem carga obrigatória; CSV fictício aprovado como primeiro caso de dados. Todas as escolhas condicionais continuam vinculadas aos seus respectivos gates. Não impor VM, Decimal, módulos, browser, plugin ou modelo pago como dívida obrigatória.
+Pendências de operação: versionar esta atualização de master/STATE, confirmar visibilidade privada do remoto e iniciar F4a em próxima sessão; as regras de layout antecedem a implementação S2. Dedicação semanal variável, sem carga obrigatória; CSV fictício aprovado como primeiro caso de dados. Todas as escolhas condicionais continuam vinculadas aos respectivos gates. Não impor VM, Decimal, módulos, browser, plugin ou modelo pago como dívida obrigatória.
 
 # 19. Referências técnicas
 

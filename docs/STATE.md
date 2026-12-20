@@ -3,12 +3,13 @@
 Data: 20/12/2026\
 Baseline: 4.0\
 Spec: 0.1-draft\
-Branch: master\
-Último commit confirmado no momento deste registro: `b606b43` — feat(core): complete S1 frontend, parser and lowering.\
-Estado do working tree antes do commit F3: 4 arquivos rastreados modificados e 13 novos arquivos de código, testes, fixtures e exemplo, conforme `git status --short` informado.\
-Fase: F3 — semântica e execução; F3.1–F3.4 verificadas em debug e release. F3.5 e gates finais pendentes.\
-Marco alcançado: S1 executável — primeiro programa `.abs` executado pelo Core, pela CLI e pelo executável release diretamente, em 20/12/2026.\
-Próxima tarefa: registrar o checkpoint de execução no Git e prosseguir com F3.5 — diagnósticos estruturados para ferramentas.
+Branch: main, rastreando origin/main\
+Último commit técnico confirmado: `c890355` — feat(cli): finalize Absoluta S1 executable and local editor support.\
+Working tree na última verificação: limpo, sincronizado com origin/main; atualização documental ainda a commitar.\
+Remoto: https://github.com/GabrielJalmeida/Absoluta.git — push comprovado; manter privado conforme decisão do autor, visibilidade a confirmar no GitHub.\
+Fase: F3 concluída tecnicamente no escopo S1 local; F4 não iniciada.\
+Marco alcançado: S1 executável, primeiro programa real, semântica, runtime, JSON v1, comando absoluta instalado e 174 testes debug/release offline aprovados.\
+Próxima tarefa de desenvolvimento: F4a — especificação de layout/indentação e INDENT/DEDENT, na próxima sessão; antes, versionar este checkpoint documental.
 
 ## Histórico verificado
 
@@ -23,7 +24,11 @@ Próxima tarefa: registrar o checkpoint de execução no Git e prosseguir com F3
 | F3.1 — Resolver e catálogo de funções nativas | 107 testes aprovados; slots sequenciais, resolução de nomes, proteção de builtins |
 | F3.2 — Sistema de tipos e Type Checker | 115 testes após types.rs; 125 após checker.rs; inferência local e representação checked |
 | F3.3 — Valores e interpretador | 135 testes após value.rs; 147 após interpreter.rs; Hello World executado no Core com host fake |
-| F3.4 — CLI semântica e execução S1 | 156 testes em debug e release, build release, Clippy e execução manual aprovados; commit F3 ainda pendente |
+| F3.4 — CLI semântica e execução S1 | f7aa605; 156 testes debug/release, build, Clippy e execução manual |
+| Decisões/documentação | 6534bf7; primeiro marco de execução e decisões de linguagem |
+| F3.5 — JSON e exits | 408f234; schema v1, 174 testes debug/release, contrato de saída reconciliado |
+| F3.6 — Executável e tooling local | c890355; 174 testes debug/release offline, build release, Clippy, instalação local |
+| GitHub | main → origin/main, push confirmado, sem alterações locais pendentes na última consulta |
 
 ## Implementado e verificado
 
@@ -120,7 +125,29 @@ Próxima tarefa: registrar o checkpoint de execução no Git e prosseguir com F3
 - Testes `runtime_cli.rs`: execução normal/direta, erros sintáticos e semânticos antes de saída, divisão por zero, overflow, limites, argumentos inválidos, check sem execução.
 - `syntax_cli.rs` atualizado para o novo contrato de check, mantendo os testes anteriores de representação sintática.
 - Evidência: 156 testes em debug e release, build release e Clippy; execução manual com Cargo e diretamente pelo binário release.
-- Nome atual do executável: `absoluta-cli.exe`. Nomenclatura de distribuição `absoluta` proposta; instalação/PATH, alias `abs` e distribuição final ainda não implementados.
+- Nome histórico do executável nesta subetapa: `absoluta-cli.exe`. F3.6 renomeou o binário para `absoluta.exe` (package continua `absoluta-cli`).
+
+### F3.5 — Diagnósticos JSON e conformidade de exits [CONCLUÍDA]
+
+- `render.rs`, CLI e `json_cli.rs`: formato humano padrão e `--format json` em check/run.
+- Check: objeto em stdout com schema_version=1, file, ok, diagnostics, requirements e truncated; check não executa nem solicita entrada. requirements=[] em S1 não comprova análise de efeitos.
+- Run: saída de show em stdout; diagnósticos JSON Lines em stderr, com schema_version e truncated. Erros de argumento/flag inválida podem continuar em formato humano.
+- Diagnóstico: code, severity, message, file, span com offsets de byte, linha/coluna e notes/help (vazios/nulos quando não aplicáveis).
+- Parser limita diagnósticos a 32 e sinaliza truncamento. Renderer humano sanitiza caracteres de controle e bidi em diagnósticos; show mantém conteúdo do programa, sem garantia de sandbox de terminal.
+- Exit codes reconciliados com o plano mestre; códigos ABS-* preservados. Falha de host de saída ainda é interna.
+- Dependência serde_json 1.0.157 na CLI, registrada no Cargo.lock; 16 testes de integração JSON ao final.
+- Commit `408f234`; 174 testes aprovados em debug/release.
+
+### F3.6 — Conformidade local S1, executável e editor [CONCLUÍDA TECNICAMENTE]
+
+- Package absoluta-cli mantém seu nome; target binário `absoluta`, integração usa CARGO_BIN_EXE_absoluta.
+- Build release e `cargo install --path crates/absoluta-cli --locked --bin absoluta` confirmados; execução `absoluta examples/core/first_program.abs` produz a mesma saída. Nenhum alias abs nem instalação/distribuição independente do Cargo comprovado.
+- Ícone do autor incorporado em Windows com `build.rs`, `assets/absoluta.ico` e winresource 0.1.34 como dependência de build Windows.
+- Configuração local do DefaultIcon de .abs no perfil Windows tentada sem substituir ícone preexistente; não equivale a uma associação de abertura automática.
+- Extensão mínima em `tooling/vscode/absoluta-language` com manifesto e ícone PNG; copiada para pasta de extensões local. Exibição visual de ícones de arquivo após reload ainda não confirmada. TextMate/LSP/formatter não implementados.
+- 174 testes debug e release em modo locked/offline, fmt check, Clippy sem warnings e build release aprovados. Dependências previamente em cache; não equivale a teste de instalação limpa.
+- Commit técnico `c890355`; remoto sincronizado após renomear master para main. Controle permanece privado por decisão do autor; conferir a visibilidade no GitHub.
+- Corpus formal independente, CI Linux, fuzz e auditorias ainda não comprovados. F4 não iniciada.
 
 ## Marco histórico — primeiro programa executado
 
@@ -155,7 +182,9 @@ Comandos comprovados nos logs e capturas do autor:
 cargo run --quiet -p absoluta-cli -- run examples/core/first_program.abs
 cargo run --quiet -p absoluta-cli -- examples/core/first_program.abs
 cargo run --quiet -p absoluta-cli -- check examples/core/first_program.abs
-.\target\release\absoluta-cli.exe examples/core/first_program.abs
+.\target\release\absoluta-cli.exe examples/core/first_program.abs # F3.4 histórico
+.\target\release\absoluta.exe examples/core/first_program.abs # F3.6
+absoluta examples/core/first_program.abs
 ```
 
 O marco S1 registra uma linguagem interpretada funcional em estágio inicial. Não representa lançamento público, conformidade integral, sandbox ou disponibilidade de recursos S2+.
@@ -166,88 +195,78 @@ O marco S1 registra uma linguagem interpretada funcional em estágio inicial. N�
 |---:|---|
 | 0 | Sucesso |
 | 1 | Uso inválido ou falha de fonte |
-| 2 | Erro léxico ou sintático |
-| 3 | Erro semântico (nome, tipo ou assinatura) |
-| 4 | Erro de execução |
-| 5 | Erro interno ou de infraestrutura |
+| 2 | Erro léxico, sintático ou semântico (nome, tipo ou assinatura) |
+| 3 | Erro de execução ou limite |
+| 4 | Reservado: autorização/política (não implementado em S1) |
+| 5 | Erro interno (inclui classificação provisória de falha de host de saída) |
+| 6 | Reservado: incerteza/cancelamento controlado (não implementado em S1) |
 
-Diagnósticos semânticos e de runtime já exercitados: ABS-NAME-001 (nome indefinido), ABS-NAME-002 (conflito com builtin), ABS-TYPE-001 (tipo incompatível/literal fora do intervalo), ABS-TYPE-004 (assinatura/callable inválido), ABS-RUN-001 (overflow), ABS-RUN-002 (divisão ou resto por zero), ABS-RUN-003 (limites), ABS-INT-001 (erro interno). A saída JSON ainda não foi implementada.
+Diagnósticos semânticos/runtime exercitados: ABS-NAME-001/002, ABS-TYPE-001/004, ABS-RUN-001/002/003 e ABS-INT-001. Contrato reconciliado em F3.5, sem renumerar códigos ABS-*. JSON v1 disponível em check/run; detalhes nas seções F3.5 e master §7.
 
-## Testes executados — checkpoint de 20/12/2026
+## Testes executados — checkpoint final de 20/12/2026
 
 | Conjunto | Debug aprovados | Release aprovados | Falhas |
 |---|---:|---:|---:|
-| CLI unitários (main/load) | 5 | 5 | 0 |
+| CLI unitários | 7 | 7 | 0 |
 | CLI integração (cli.rs) | 12 | 12 | 0 |
 | CLI integração sintática (syntax_cli.rs) | 6 | 6 | 0 |
-| CLI integração de runtime (runtime_cli.rs) | 9 | 9 | 0 |
+| CLI integração runtime (runtime_cli.rs) | 9 | 9 | 0 |
+| CLI integração JSON (json_cli.rs) | 16 | 16 | 0 |
 | Core unitários | 124 | 124 | 0 |
-| **Total** | **156** | **156** | **0** |
+| **Total** | **174** | **174** | **0** |
 
-Ambiente observado nos registros do projeto: Windows x86_64 MSVC, PowerShell, Rust/Cargo 1.100.1 fixados.
+Ambiente observado: Windows x86_64 MSVC, PowerShell, Rust/Cargo 1.100.1 fixados.
 
-- `cargo fmt --all` e `cargo fmt --all -- --check`: aprovados.
-- `cargo check --workspace --locked`: aprovado.
-- `cargo test --workspace --locked --no-fail-fast`: 156/156 aprovados na revisão final.
-- `cargo clippy --workspace --all-targets --locked -- -D warnings`: aprovado sem avisos.
-- `cargo test --workspace --release --locked`: 156/156 aprovados.
-- `cargo build --workspace --release --locked`: aprovado.
-- Execução direta de `target/release/absoluta-cli.exe`: confirmada com o primeiro programa.
-- `git diff --check`: sem erros de whitespace nos arquivos rastreados; avisos de conversão LF/CRLF registrados. Novos arquivos precisam ser incluídos na verificação staged antes do commit.
-- Ainda não comprovados: `--offline` explícito, Linux/CI, fuzz dedicado, benchmarks e prova formal.
+Gates finais comprovados nos logs:
+- `cargo fmt --all -- --check`: aprovado.
+- `cargo test --workspace --locked --offline`: 174/174.
+- `cargo test --workspace --release --locked --offline`: 174/174.
+- `cargo clippy --workspace --all-targets --locked --offline -- -D warnings`: aprovado sem avisos.
+- `cargo build --workspace --release --locked --offline`: aprovado.
+- `cargo check --workspace --locked`: aprovado em checkpoint anterior, assim como test/build release e execução manual.
+- `git diff --cached --check`: aprovado antes do commit c890355.
+- `git status -sb`: main...origin/main; `git log -1 --oneline`: c890355 (HEAD -> main, origin/main). Sem alterações reportadas no working tree antes desta revisão documental.
+
+Não comprovados: CI Linux, fuzz dedicado, corpus formal independente, benchmarks, instalação sem Rust em ambiente limpo, auditoria integral de dependências/segredos e prova formal de segurança. Testes offline usam dependências já obtidas; os resultados nesta seção vêm dos logs do autor, não de execução independente.
 
 ## Decisões e ADRs
 
 - Dedicação variável, sem carga horária obrigatória; projeto pessoal de longo prazo.
 - Primeiro caso de automação: CSV com dados fictícios.
 - Arquitetura mestre 4.0, dois crates e separação Core/CLI preservadas.
-- Repositório local; nenhum release público comprovado.
+- Repositório GitHub criado e sincronizado; manter privado. Visibilidade a confirmar pelo autor. Abertura pública somente após F5, condicionada a licença, identidade, segurança e autorização do autor; nenhum release público.
 - E01: comandos sem parênteses aceitam expressões completas; chamadas regulares coexistem com interpretação única; sem keyword por verbo. ADR 0002 substitui o limite anterior a argumento atômico. A revisão sintática foi consolidada em F2.
 - E01: blocos de controle e funções delimitados por indentação e dois-pontos; else/else if alinhados. Chaves não delimitam blocos; schema literals de S3 não são blocos.
 - INDENT/DEDENT e regras exatas de layout só serão especificados/implementados em F4a.
 - Forma principal de função sem anotações obrigatórias aprovada; forma anotada continua opcional. Algoritmo de inferência de parâmetros, retorno e assinaturas S2 permanece em avaliação em F4a.
 - E02: tipagem estática forte com inferência local e sem coerção implícita aprovada e implementada para S1. `=` cria ou atualiza o mesmo slot; tipo fixado na primeira atribuição; sem `var`/`set` no núcleo inicial.
 - Funções internas ao módulo por padrão; modificador `pub` para exposição pública explícita. Implementação e regras detalhadas de visibilidade adiadas até a fase de módulos. Visibilidade não substitui o sistema de permissões.
-- CLI oferece `run FILE` e execução direta de `.abs`; comando oficial simplificado `absoluta` permanece proposta de distribuição futura.
+- CLI oferece `run FILE` e execução direta de `.abs`; comando oficial simplificado `absoluta` instalado localmente. Ícone do executável e suporte inicial do editor antecipados para F3.6, sem alterar o gate de tooling avançado.
 - Limites de runtime iniciais são configuráveis e deverão ser consolidados conforme o contrato da linguagem e os gates do projeto. Não são garantias formais de isolamento.
 
 ## Limitações e pendências
 
-- S1 executa programas sequenciais com variáveis, Int/Text/Bool, operações, comparações e `show`. Outros nomes de função reconhecidos sintaticamente são rejeitados enquanto não existirem no catálogo.
-- Indentação, controle de fluxo, funções do usuário, listas, argumentos nomeados, módulos, CSV, automação e capacidades externas ainda não implementados.
-- Recuperação do lexer interrompe no primeiro erro; recuperação do parser em grupos multilinha incompletos pode pular linhas. Nenhuma AST com erros é entregue para execução.
-- Resolução e verificação de tipos interrompem no primeiro erro semântico.
-- Diagnósticos humanos ainda não mostram trechos de código; posições usam percurso linear. Saída JSON e consolidação do contrato de diagnósticos pendentes (F3.5).
-- Saídas de ast/lowered são Debug de desenvolvimento, não API estável.
-- Limites de runtime são orçamentos lógicos e não equivalem a uma sandbox nem a uma medida exata de memória do processo. Falhas de host ainda classificadas como erro interno.
-- Validação Linux/CI, `--offline` explícito, fuzz dedicado e benchmarks pendentes; a matriz limitada não substitui esses testes.
-- Binário de desenvolvimento ainda denominado `absoluta-cli.exe`; distribuição pública e instalação definitiva pendentes.
-- Commit F3.1–F3.4 ainda não realizado/confirmado neste registro. F3 não encerrada integralmente.
+- S1 executa programas sequenciais com variáveis, Int/Text/Bool, operações, comparações e show. Outros nomes de função são rejeitados enquanto não existirem no catálogo.
+- Indentação, controle de fluxo, funções do usuário, listas, argumentos nomeados, módulos, CSV, ask, automação e capacidades externas ainda não implementados.
+- Lexer interrompe no primeiro erro; recuperação do parser em grupos multilinha incompletos pode pular linhas. Nenhuma AST com erros é entregue para execução. Resolver e checker interrompem no primeiro erro semântico.
+- Diagnósticos humanos não mostram trechos com caret, posições usam percurso linear. JSON v1 implementado, sem análise de efeitos; ast/lowered são Debug de desenvolvimento, não API estável.
+- Limites de runtime são orçamentos lógicos, não sandbox nem medida exata de memória do processo. Falhas de host ainda classificadas provisoriamente como internas; saída show não é sanitização de terminal.
+- Validação Linux/CI, fuzz dedicado, corpus formal independente, benchmarks, revisão de segurança/segredos/licenças e instalação em ambiente limpo sem Rust permanecem pendentes. A lista de arquivos rastreados foi conferida, não todo o conteúdo/histórico.
+- Visualização do ícone .abs após recarregar editor/explorador não confirmada; nenhuma distribuição pública.
+- Privacidade do remoto a confirmar pelo autor. Atualização documental final ainda a commitar; nenhum hash futuro presumido.
 
-## Próxima tarefa única
+## Próxima tarefa única — início da próxima sessão
 
-Consolidar o checkpoint F3.1–F3.4 no Git:
-
-1. Adicionar explicitamente os arquivos de implementação, novos testes, fixtures, exemplo e `docs/STATE.md`.
-2. Conferir `git diff --cached --check`, `git diff --cached --stat` e `git status --short`, incluindo arquivos novos.
-3. Criar o commit `feat(core): implement S1 semantic analysis and execution` e confirmar o hash com `git log -1 --oneline`.
-4. Confirmar o estado do working tree. Registrar o hash do checkpoint no próximo update documental, sem inventar hash futuro.
+F4a, primeira subetapa: especificar as regras de layout da linguagem S2 antes de editar lexer/parser. Manter indentação e dois-pontos aprovados (sem chaves de bloco), decidir regras de espaços/tabs, linhas vazias/comentários, grupos multilinha, INDENT/DEDENT, dedent inválido, EOF e profundidade/limites. Definir exemplos válidos/inválidos e invariantes de spans; revisar ADRs 0001/0002 e regras de S2 do master. Só depois implementar em pequenos checkpoints com regressão integral S1 (174 testes de baseline). Não começar F4 hoje; primeiro versionar docs, verificar git status e push para main.
 
 ## Próximas tarefas dependentes
 
-1. F3.5 — diagnósticos estruturados (JSON), contrato de apresentação, separação stdout/stderr e testes de integração, conforme plano mestre.
-2. F3.6 — conformidade e gates finais S1; validação de debug/release após alterações, revisão de limites e pendências aplicáveis.
-3. F4a — especificação e implementação de layout (INDENT/DEDENT), controle de fluxo e funções da fatia S2, respeitando as decisões E01/E02 e os gates de arquitetura.
+1. F4a — layout/INDENT/DEDENT, controle if/else if/else e operações booleanas; definir escopo e atribuição antes de executar.
+2. F4a — listas homogêneas, for, funções sem anotações obrigatórias com opção de tipagem explícita; decidir inferência de assinaturas e retorno.
+3. F4b — efeitos e capacidades, policy, FakeHost/dry-run, segurança de filesystem conforme gates; F4c/d dados e primeiro caso CSV fictício; F5 IA explícita.
+4. Entrada interativa `ask` — decisão aprovada, implementação pendente em subgate a definir: Text por padrão, command e regular equivalentes, RuntimeHost, limites de entrada/EOF, conversões explícitas, check não solicita entrada. Não antecipar a implementação nem inventar regras não aprovadas.
 
-- Entrada interativa por meio da função nativa `ask`.
-- Formas command e regular semanticamente equivalentes.
-- Retorno do tipo Text por padrão.
-- Implementação futura por meio do RuntimeHost.
-- Limites de entrada e tratamento de EOF obrigatórios.
-- Conversões explícitas de tipos.
-- O comando check não solicita entrada.
-- Decisão aprovada pelo autor em 20/12/2026.
-- Implementação ainda pendente.
+F4 ainda não iniciada. Retomar com o plano mestre baseline 4.0, este STATE, ADRs existentes e o código de main; atualizar contagens e hashes apenas após evidência.
 
 ## Autoria
 
