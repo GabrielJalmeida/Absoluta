@@ -239,6 +239,16 @@ Consolidar o checkpoint F3.1–F3.4 no Git:
 2. F3.6 — conformidade e gates finais S1; validação de debug/release após alterações, revisão de limites e pendências aplicáveis.
 3. F4a — especificação e implementação de layout (INDENT/DEDENT), controle de fluxo e funções da fatia S2, respeitando as decisões E01/E02 e os gates de arquitetura.
 
+- Entrada interativa por meio da função nativa `ask`.
+- Formas command e regular semanticamente equivalentes.
+- Retorno do tipo Text por padrão.
+- Implementação futura por meio do RuntimeHost.
+- Limites de entrada e tratamento de EOF obrigatórios.
+- Conversões explícitas de tipos.
+- O comando check não solicita entrada.
+- Decisão aprovada pelo autor em 20/12/2026.
+- Implementação ainda pendente.
+
 ## Autoria
 
 Gabriel José de Almeida, autor e responsável pelo projeto, com assistência de IA. Implementação e validações locais registradas nos logs e capturas compartilhados. Atualização do estado baseada exclusivamente nas evidências confirmadas até este checkpoint.

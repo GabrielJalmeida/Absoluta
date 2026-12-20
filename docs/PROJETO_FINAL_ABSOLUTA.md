@@ -1,12 +1,21 @@
 # ABSOLUTA — PROJETO FINAL
 ## Especificação mestre de produto, linguagem e engenharia de software
 
-**Versão documental:** baseline 4.0 — consolidação original com atualização do checkpoint F2\
+**Versão documental:** baseline 4.0 — consolidação original com atualização do checkpoint F3 (S1 executável)\
 **Data:** 19/12/2026 (baseline); atualização de checkpoint: 20/12/2026\
 **Autor e autoridade de decisão:** Gabriel José de Almeida\
 **Natureza:** linguagem autoral implementada em Rust, orientada a intenções, automação e dados, com IA explícita.\
-**Estado atual:** F0/F1 concluídas; F2 revisada (98 testes debug aprovados em Windows após simplificação da superfície; release anterior de 92 testes aprovado). E01 decidido; E02 escolhido para S1. Encerramento da F2 depende somente da validação release da revisão e commit. F3 não iniciada; nenhum programa .abs executado. Consultar STATE.md. Auditorias da consolidação original são históricas.
+**Estado atual:** F0/F1/F2 concluídas (último commit confirmado: b606b43). F3.1–F3.4 verificadas: S1 executa arquivos .abs reais, inclusive o primeiro Hello World de 20/12/2026. 156 testes aprovados em debug e release, build release e Clippy aprovados no Windows x86_64 MSVC. Commit F3 ainda não confirmado. F3.5 (diagnósticos JSON e reconciliação dos códigos de saída) e F3.6 (conformidade final) pendentes. Spec 0.1-draft mantida. Consultar docs/STATE.md; auditorias da consolidação original são históricas.
 **Horizonte estratégico:** 2026–2029 (indicativo, não promessa).
+- Entrada interativa por meio da função nativa `ask`.
+- Formas command e regular semanticamente equivalentes.
+- Retorno do tipo Text por padrão.
+- Implementação futura por meio do RuntimeHost.
+- Limites de entrada e tratamento de EOF obrigatórios.
+- Conversões explícitas de tipos.
+- O comando check não solicita entrada.
+- Decisão aprovada pelo autor em 20/12/2026.
+- Implementação ainda pendente.
 
 > Código quando há certeza. IA quando há interpretação. Absoluta para unir os dois.\
 > Expressar a intenção. Manter o controle.
@@ -126,6 +135,56 @@ Segundo M1 §§2.5,8.1,40, em 17/12/2026 Gabriel criou F:\Projects\absoluta; a s
 
 Naquele checkpoint, não comprovados: leitura de .abs, lexer/parser/AST, type checker, evaluator, runtime, testes da linguagem, fmt/clippy, CI, Git/remoto, toolchain/edition/MSRV efetivos, benchmark, licença. O arquivo não inclui repo; verificar em F0. O scaffold histórico tem Number(f64), Text, Bool, None e outras decisões provisórias; não utilizar como implementação oficial.
 
+## 2.5 Checkpoint operacional — 20/12/2026
+
+Evidência: logs do PowerShell, resultados Cargo e capturas de tela compartilhados por Gabriel. Não se trata de execução independente deste documento sobre o repositório local. A baseline 4.0, a spec 0.1-draft e o roadmap F0–F8 permanecem; esta atualização registra fatos, decisões aprovadas e discrepâncias ainda abertas.
+
+| Marco | Evidência confirmada |
+|---|---|
+| F0 | be15af1 — workspace, Git, toolchain fixada, Rust/Cargo 1.100.1, Edition 2024, resolver 3 |
+| F1.1 | 3e1ce66 — CLI help/version, argumentos e streams |
+| F1.2 | 736427d — carregamento real de .abs, limite 1 MiB |
+| F1.3/F1.4 | bac1949 — SourceFile, Span, diagnósticos e integração; 29 testes |
+| F2.1 | 154b099 — lexer e inspeção de tokens; 43 testes |
+| F2 completa | b606b43 — parser, AST, lowering, integração, ADR 0001/0002; 98 testes debug/release |
+| F3.1 | resolver e catálogo; 107 testes |
+| F3.2 | tipos e checker; 125 testes ao final |
+| F3.3 | valores, interpretador e host fake; 147 testes ao final |
+| F3.4 | CLI check semântico, run explícito/direto; 156 testes debug/release; execução release comprovada |
+
+F3.1–F3.4 aguardam confirmação de commit; não atribuir hash futuro nem presumir working tree limpo. O marco operacional S1 foi alcançado, mas não a conformidade integral de F3 ou um release público. F3.5 e F3.6 são próximos gates; F4 ainda não iniciada. O projeto é de longo prazo, com dedicação variável, sem horas semanais impostas. O primeiro caso de automação (F4c) utilizará CSV com dados fictícios.
+
+### Primeiro programa executado
+
+Arquivo: examples/core/first_program.abs.
+
+~~~abs
+show "Hello, World!"
+show "Minha primeira linguagem de programação"
+
+total = 10 + 5 * 2
+show total
+
+total = total + 10
+show total
+
+show "Absoluta" == "Absoluta"
+~~~
+
+Saída observada em terminal:
+
+~~~text
+Hello, World!
+Minha primeira linguagem de programação
+20
+30
+true
+~~~
+
+Comprovados: cargo run --quiet -p absoluta-cli -- run examples/core/first_program.abs; cargo run --quiet -p absoluta-cli -- examples/core/first_program.abs; execução direta de target/release/absoluta-cli.exe. A análise check da CLI agora resolve nomes e tipos sem emitir saída do programa (Check OK). S1 não exige var/set ou anotação de tipos.
+
+Limitações: S2+ não implementados; somente show no catálogo; sem capacidades externas, CSV, IA, browser, módulos, sandbox, flags de autorização, release público, instalador ou nome de executável definitivo. JSON diagnostics ainda pendente. A divergência entre código de saída implementado e contrato-alvo está registrada em §7.2.
+
 # 3. Visão de produto
 
 | Complexidade | Exemplo | Resposta |
@@ -207,6 +266,8 @@ Identidade visual: A geométrico entre barras |A|, convergência interna, grafit
 | RF19 | Recuperação | Estado conhecido/incerto; sem retry destrutivo | F4b+ |
 | RF20 | Dados e segredos | Entrada não confiável não vira autoridade; logs/envio negados | F4b/F5 |
 
+**Evidência S1 no checkpoint F3:** RF01–04 têm implementação e testes locais correspondentes; RF14 apresenta códigos estruturados, spans, stderr e status, mas permanece parcial (saída JSON e divergência de exit codes em §7.2). RF17 tem cobertura inicial via testes/fixtures, sem corpus completo formalizado. O executável release foi executado diretamente no ambiente de desenvolvimento, o que não comprova RF16 em instalação limpa sem Rust. Os demais requisitos continuam nos respectivos gates; o check semântico atual não implica dry-run/policy.
+
 ## 4.3 Não funcionais (metas, não resultados)
 
 - RNF01: Core não abre FS/sockets/processos; inspeção de dependências e host fake.
@@ -225,7 +286,7 @@ Identidade visual: A geométrico entre barras |A|, convergência interna, grafit
 ---
 # 5. Especificação da linguagem
 
-**Spec 0.1-draft** — regras normativas para o protótipo após F0; decisões posteriores registradas em §18/ADR. A sintaxe S1 está implementada; a semântica/execução ainda não. Demais recursos continuam propostos. Subconjuntos S1/S2 definidos abaixo; exemplos de S3/S4 são contratos-alvo, nunca execução comprovada. Não implementar extensões sem autorização de gate.
+**Spec 0.1-draft** — regras normativas para o protótipo, com decisões posteriores registradas em §18/ADR. A fatia S1 foi implementada e executada: sintaxe, lowering, resolução, verificação estática, valores e interpretador. F3 ainda requer conformidade final (ver §§7.2 e 14). S2+ continuam propostos, não recursos comprovados. Não implementar extensões sem autorização de gate.
 
 ## 5.1 Duas camadas, uma semântica
 
@@ -361,6 +422,8 @@ Regras:
 - Erro no frontend impede qualquer execução, inclusive show. Erro runtime encerra de forma controlada; stdout emitido anteriormente e efeitos já confirmados não são revertidos. Não fingir rollback. Falha recuperável de adapter é Result interno com código; política default fail-fast. Fallback específico é decisão explícita. Sem exceções ocultas, try/?/match do usuário deferidos.
 - Determinismo vale para execução pura e replay compatível, mesmas entradas e mesma política/limites. Timeout de parede, fs e IA real são fontes externas variáveis; não garantir mesmas respostas. Nenhum acesso a tempo/random por acidente.
 
+**Implementado no S1:** Int (i64 checked), Text (UTF-8), Bool e Unit, tipo fixado pela primeira atribuição; Unit não pode ser associado a variável ou impresso. show recebe exatamente um Int/Text/Bool; Float, condições, and/or/not, listas e funções são futuros. Divisão trunca a zero, resto tem sinal do dividendo; MIN / -1 e MIN % -1 geram overflow diagnosticado. Igualdade/desigualdade entre tipos compatíveis; comparação relacional somente Int; Text + Text concatena. A interface atual usa valores owned e slots, sem coerção implícita. Falhas semânticas impedem execução; falha de runtime encerra o programa sem desfazer stdout prévio. A saída do host atual preserva texto UTF-8 e LF; sanitização de controles perigosos de terminal ainda NÃO foi comprovada, permanecendo requisito de apresentação/segurança. Visibilidade futura de módulos: funções internas por padrão, pub fn para exposição explícita; detalhes e implementação somente no gate de módulos, independentemente das permissões de efeitos.
+
 ## 5.5 Exemplos-alvo e diagnóstico
 
 ~~~abs
@@ -387,6 +450,8 @@ show resultado
 
 Esperado 42. Forma avançada equivalente a testar em F4a: fn dobro(n: Int) -> Int: com o mesmo corpo indentado. As regras de inferência e os diagnósticos para tipos ambíguos ainda não estão implementados. Não adicionar aliases prematuramente.
 
+Corpus-alvo de conformidade (nomes de fixtures e códigos como contratos pretendidos, não inventário de arquivos atuais; os exits 2/3 abaixo são os da spec, não os da implementação semântica/runtime atual; ver §7.2):
+
 | Fixture | Conteúdo principal | Resultado |
 |---|---|---|
 | hello.abs | nome = "Gabriel"; show nome | Gabriel LF |
@@ -410,6 +475,8 @@ Esperado 42. Forma avançada equivalente a testar em F4a: fn dobro(n: Int) -> In
 | ai_invalid.abs (S4) | fake devolve categoria fora da lista | ABS-EXT-005 ou fallback explícito registrado |
 
 A sintaxe de integração ilustrada em §§8–10 só vira normativa quando sua assinatura e fixture forem aprovadas. A comparação de E01 deve preservar o nível simples, não transformar a língua em lista de atalhos incompatíveis.
+
+O primeiro programa real está registrado em §2.5. Os testes locais de runtime exercitam execução direta/regular, erros semânticos antes de stdout, cálculo, divisão por zero, overflow e limites; os arquivos runtime_*.abs em crates/absoluta-cli/tests/fixtures não devem ser confundidos com o corpus normativo completo sugerido acima.
 
 # 6. Arquitetura e contratos internos
 
@@ -474,15 +541,48 @@ Setas omitidas para diagnósticos comuns; todos os estágios usam diag/source po
 
 ## 6.3 Organização incremental
 
-Atual (declarada):
+Atual (estrutura de implementação observada nos checkpoints F0–F3; não inventário de todos os arquivos):
 ~~~text
 F:\Projects\absoluta/
   Cargo.toml
-  crates/absoluta-core/Cargo.toml
-  crates/absoluta-core/src/lib.rs
-  crates/absoluta-cli/Cargo.toml
-  crates/absoluta-cli/src/main.rs
+  Cargo.lock
+  rust-toolchain.toml
+  .gitignore
+  README.md
+  crates/
+    absoluta-core/
+      Cargo.toml
+      src/
+        lib.rs
+        source.rs
+        diag.rs
+        token.rs
+        lexer.rs
+        syntax.rs
+        parser.rs
+        lower.rs
+        intent.rs
+        resolve.rs
+        types.rs
+        checker.rs
+        value.rs
+        interpreter.rs
+    absoluta-cli/
+      Cargo.toml
+      src/main.rs
+      src/load.rs
+      tests/cli.rs
+      tests/syntax_cli.rs
+      tests/runtime_cli.rs
+      tests/fixtures/
+  examples/core/hello.abs
+  examples/core/first_program.abs
+  docs/PROJETO_FINAL_ABSOLUTA.md
+  docs/STATE.md
+  docs/adr/
 ~~~
+
+RuntimeHost reside no interpretador atual; StdoutHost na CLI; host fake/spy em testes. Não criar host.rs/eval.rs separados apenas para coincidir com o desenho conceitual.
 
 Destino gradual, não criar arquivos vazios:
 ~~~text
@@ -503,12 +603,13 @@ absoluta/
       parser.rs
       lower.rs        # normalização
       resolve.rs      # símbolos e slots
-      types.rs        # inferência e checked program
+      types.rs        # tipos e regras de operadores
+      checker.rs      # inferência local e checked program
       effects.rs      # requisitos e targets
       intent.rs       # catálogo de assinaturas
       value.rs
-      eval.rs
-      host.rs         # port(s), política/budgets
+      interpreter.rs  # avaliação checked; RuntimeHost inicial
+      host.rs         # extração futura, se necessária
       stdlib/         # utilidades puras ao nascerem
     absoluta-cli/src/
       main.rs
@@ -532,7 +633,7 @@ absoluta/
     manifests/
     fixtures/
   docs/
-    PROJETO_FINAL.md  # snapshot aprovado
+    PROJETO_FINAL_ABSOLUTA.md # documento mestre
     STATE.md          # estado vivo
     adr/
     CHANGELOG.md
@@ -554,15 +655,17 @@ Separar crates só se dependência pesada/compilação, consumidor real (LSP/emb
 | parser | tokens → AST + diagnósticos | precedência, recuperação, limite de nesting; AST parcial não executável |
 | lower | AST → normal form | formas equivalentes têm mesma estrutura semântica/spans, não tipa antes da resolução |
 | resolve | normal form + catálogo → símbolos/slots e diagnósticos | nome definido antes do uso, criação/atualização de slot, builtins protegidos, chamada válida, escopo |
-| types | resolved → CheckedProgram ou diag | tipos compatíveis, checked marker privado; efeitos e argumentos inferidos |
+| types/checker | resolved → CheckedProgram ou diag | tipos compatíveis, checked marker privado; efeitos inferidos em gate futuro |
 | effects | checked nodes → CapabilityRequirement[] | marca alvos Known, Dynamic, Conditional; união conservadora; não execução |
 | value | primitivas/coleções → operações verificadas | sem implicit cast, checked arithmetic, ownership interno |
-| eval | CheckedProgram + mutable host + Limits → RunOutcome | apenas checked, step budget, erro propagado, ordem |
-| host | EffectRequest + contexto → EffectOutcome | autorização concreta e quota, redaction, nada de ambient I/O no eval |
+| interpreter | CheckedProgram + mutable host + RuntimeLimits | apenas checked, step budget, erro propagado, ordem |
+| host (port) | saída S1; EffectRequest + contexto futuro → EffectOutcome | autorização concreta e quota em F4b+, redaction, nada de ambient I/O no eval |
 | CLI | args/source/config → report/streams/exit | contract §7, erros antes do motor, resource cleanup |
 | adapter | request autorizado → dados tipados ou erro estruturado | validar input/output, cancelamento/timeout, estado incerto explícito |
 
 Fachada inicial: analyze(SourceFile, Limits) → Analysis { diagnostics, requirements, checked: Option<CheckedProgram> }; run(&CheckedProgram, &mut RuntimeHost, Limits) → RunReport. O primeiro analyze pode ser fonte→lexer→parser até implementar as fases; não chamar de checked antes de resolver/types. A criação de CheckedProgram não é pública. Se houver qualquer erro, checked=None e run impossível por API. Host inicial só emit_output, serviço explícito; novas ports quando tiverem caso real. Não criar ClockPort/ProcessPort antecipadamente. Sugestão de contratos (pseudocódigo Rust deliberadamente incompleto):
+
+No checkpoint real, a sequência é fonte → parse_program_report → lower_program → resolve_program → check_program → run_program. CheckedProgram tem campos privados. O interpretador recebe CheckedProgram, RuntimeHost e RuntimeLimits, retorna sucesso ou Diagnostic; RuntimeHost possui emit_output, sem serviço externo. A API unificada analyze/RunReport, EffectRequest, requirements e fields de diagnóstico abaixo continuam desenhos conceituais, não assinaturas prometidas da versão atual.
 
 ~~~text
 Span { file_id, start_byte, end_byte }
@@ -587,22 +690,29 @@ VM de stack seria compacta, melhora instrumentação e pode acelerar CPU-bound, 
 
 ## 7.1 Contrato de processo
 
-Binário canônico planejado: absoluta (nome do package absoluta-cli permanece; configurar target bin quando necessário). No checkpoint F2 estão verificados: --help, --version, source FILE, tokens FILE, ast FILE, lowered FILE e check FILE **somente sintático**. Os quatro comandos de inspeção são de desenvolvimento; a representação Debug não é contrato estável. run, check semântico, flags de política e JSON abaixo são contratos futuros, não recursos disponíveis.
+Binário canônico planejado: absoluta (package atual absoluta-cli; executável Windows absoluta-cli.exe). Verificados em F3: --help, --version, source FILE, tokens FILE, ast FILE, lowered FILE, check FILE semântico e run FILE, inclusive execução direta FILE.abs. Os quatro comandos de inspeção são de desenvolvimento; a representação Debug não é contrato estável. JSON, opções de política e instalação em PATH são futuras.
 
 ~~~powershell
-# Desenvolvimento — verificado no checkpoint F2:
+# Desenvolvimento — inspeções F1/F2 preservadas
+cargo run -p absoluta-cli -- source examples/core/hello.abs
 cargo run -p absoluta-cli -- tokens examples/core/hello.abs
 cargo run -p absoluta-cli -- ast examples/core/hello.abs
 cargo run -p absoluta-cli -- lowered examples/core/hello.abs
-cargo run -p absoluta-cli -- check examples/core/hello.abs
-# F3, alvo futuro (ainda não executável):
-cargo run -p absoluta-cli -- run examples/core/hello.abs
 
-# Interface de release, alvo futuro:
+# Execução S1 comprovada (F3)
+cargo run --quiet -p absoluta-cli -- check examples/core/first_program.abs
+cargo run --quiet -p absoluta-cli -- run examples/core/first_program.abs
+cargo run --quiet -p absoluta-cli -- examples/core/first_program.abs
+cargo build --workspace --release --locked
+.\target\release\absoluta-cli.exe examples/core/first_program.abs
+
+# Interface de distribuição, alvo futuro, não instalada
 absoluta --help
 absoluta --version
+absoluta hello.abs
 absoluta check examples/core/hello.abs
 absoluta run examples/core/hello.abs
+# Recursos de análise estruturada/policy em gates posteriores
 absoluta check examples/data/clientes.abs --format json
 absoluta run examples/data/clientes.abs --allow-read "entrada" --allow-write "saida"
 absoluta run examples/data/clientes.abs --dry-run
@@ -612,19 +722,19 @@ absoluta run examples/data/clientes.abs --dry-run
 |---|---|---|
 | --help / --version | Sem source, informam opções existentes; versões reais de toolchain/spec suportada, nunca inventadas | F1 |
 | source/tokens/ast/lowered FILE | Inspeção de fonte, tokens, AST original e normalizada; sem execução, interfaces de desenvolvimento | F1/F2 |
-| check FILE (F2) | Somente parse/diagnósticos; resultado `Syntax OK (syntax only)`; sem resolver nomes, tipos ou executar | F2 |
-| check FILE (F3) | Read/parse/resolve/types; diagnostics e requisitos potenciais, nenhum efeito do programa; sem buscar providers ou dados | F3 |
-| run FILE | Mesmo frontend, falha antes do primeiro efeito se erro; policy resolve, budgets, execução | F3 |
+| check FILE (F2, histórico) | Somente parse/diagnósticos; resultado Syntax OK (syntax only); substituído em F3 | F2 |
+| check FILE (atual) | Read/parse/lower/resolve/check; Check OK quando válido; sem executar; requirements em F4b | F3.4 |
+| run FILE / FILE.abs (atual) | Mesmo frontend; erro antes da execução se inválido; interpretador e budgets; policy externa em F4b | F3.4 |
 | --allow-read DIR, --allow-write DIR | Grants por execução e raiz explícita, repetíveis; não incluem delete/overwrite | F4b |
 | --allow-ai PROVIDER | Autoriza chamadas a provider configurado explicitamente junto com quotas e política de fluxo; não concede internet genérica | F5 |
 | --policy FILE | Política externa explicitamente selecionada; não carregar implicitamente de projeto não confiável | F4b |
 | --dry-run | Simulação estrita por fixture/host, sem I/O de dados, quota consumida só simulada; se dado desconhecido, estado incomplete | F4b |
-| --format human/json | Para diagnóstico/relatório, não muda semântica da saída do programa | F3 |
+| --format human/json | Para diagnóstico/relatório, não muda semântica de show; ainda pendente | F3.5 |
 | explain FILE | Inspeção de intents e efeitos semelhante a check, sem execução; opcional se check já suficiente | F6a |
 | test | Test runner conformance offline; inicialmente cargo test --workspace | F6a |
 | fmt / doctor / lsp | Só após spec estável, consumidores e utilidade comprovada; não comandos fictícios | F6a+ |
 
-CLI path recebido via std::env::args_os() (suportar paths do SO) ou biblioteca avaliada, sem interpretar shell. Primeiro argumento após subcomando é arquivo; resto flags; desconhecida, inválida ou duplicada quando singular → ABS-CLI-001. CLI resolve caminho da fonte a partir do cwd da invocação; paths usados pelo script são relativos à pasta da fonte (raiz de projeto definida no F4b), não cwd incidental. Grants de DIR explicitamente relatados como resolvidos a partir dessa raiz; no MVP proibir caminhos absolutos no script, glob, UNC/device path e traversal. CLI pode receber path absoluto da fonte. Acesso ao source autorizado por invocação, não dá acesso a demais arquivos. Não executar código via extensão errada; no protótipo aceitar exclusivamente .abs, diagnosticando outra extensão; checar colisão antes do Alpha.
+CLI path recebido via std::env::args_os() (suportar paths do SO) ou biblioteca avaliada, sem interpretar shell. Primeiro argumento após subcomando é arquivo, ou caminho .abs direto para executar; flags de análise/policy serão adicionadas nos respectivos gates; desconhecida, inválida ou duplicada quando singular → ABS-CLI-001. CLI resolve caminho da fonte a partir do cwd da invocação; paths usados pelo script são relativos à pasta da fonte (raiz de projeto definida no F4b), não cwd incidental. Grants de DIR explicitamente relatados como resolvidos a partir dessa raiz; no MVP proibir caminhos absolutos no script, glob, UNC/device path e traversal. CLI pode receber path absoluto da fonte. Acesso ao source autorizado por invocação, não dá acesso a demais arquivos. Não executar código via extensão errada; no protótipo aceitar exclusivamente .abs, diagnosticando outra extensão; checar colisão antes do Alpha.
 
 - stdout no run: saída do programa (show), não logs, não banners. No check: relatório de análise, nenhum output do programa.
 - stderr: diagnostics, erros/avisos/progresso da CLI. No dry-run: relatório de ações simuladas e status em stdout, saída show do programa simulada representada dentro do relatório, sem misturar streams. Sem logs brutos por padrão.
@@ -632,6 +742,8 @@ CLI path recebido via std::env::args_os() (suportar paths do SO) ou biblioteca a
 - Ordens estáveis de diagnostics (arquivo, byte inicial, código), sem backtrace Rust por erro de usuário. Mensagens humanas podem mudar; código e schema versionados.
 - No CI, não solicitar stdin nem prompt; negar capacidades ausentes. Prompt opcional futuro só em TTY e com alvo/escopo claro. Programa não pode chamar prompt privilegiado para se autorizar.
 - Cancelar com Ctrl+C: token cooperativo nos pontos de checagem, cleanup dos adapters; quando operação remota pode ter sido efetivada, registrar estado incerto. Processo da CLI acompanha status; não prometer cancelamento instantâneo de biblioteca bloqueante.
+
+**Estado observado:** stderr humano com código, mensagem e posição quando disponível; check imprime Check OK, não stdout do programa; run imprime somente a saída do programa. Ainda não há JSON, requisitos de efeitos, trechos visuais com caret, cancelamento cooperativo especificado, dry-run ou flags de política. A ordenação/estabilidade do schema e a sanitização do renderer serão verificadas nos gates correspondentes.
 
 ## 7.2 Exit codes (contrato a validar em CLI test)
 
@@ -646,6 +758,21 @@ CLI path recebido via std::env::args_os() (suportar paths do SO) ou biblioteca a
 | 6 | Execução/efeito incerto, dry-run incompleto ou cancelamento controlado; status distingue cada caso |
 
 Se múltiplos diagnósticos no frontend, escolher categoria de estágio mais cedo. Sinal de morte abrupta do processo pelo OS pode gerar código externo; não prometemos capturar toda falha fatal.
+
+### 7.2.1 Divergência de conformidade identificada em F3
+
+O quadro normativo acima foi preservado. A implementação atual, conforme os testes CLI de F3, diferencia os estágios de outro modo:
+
+| Exit observado | Significado atual | Contrato-alvo acima |
+|---|---|---|
+| 0 | sucesso | 0 |
+| 1 | uso ou falha de fonte | 1 |
+| 2 | erro léxico/sintático | 2 |
+| 3 | erro semântico (nome, tipo, assinatura) | 2 |
+| 4 | erro runtime | 3 |
+| 5 | erro interno/infraestrutura (inclui falha de host de saída atual) | 5 para erro interno; revisar classificação de host |
+
+**Pendência explícita de F3.5/F3.6:** os códigos 3/4 divergentes não constituem aprovação de mudança da spec. O código 4 está reservado no plano para falhas de autorização/política; o 6 também não tem comportamento implementado. Recomendação técnica, sujeita à revisão de Gabriel: alinhar CLI e testes ao contrato original (semântica → 2, runtime → 3) antes do congelamento, preservando 4 para capacidades. Alternativa: aprovar formalmente nova tabela via ADR, atualizar spec, fixtures, documentação e testes juntos. Não mudar a numeração em silêncio. Os códigos ABS-* e os exit codes são conceitos distintos.
 
 ## 7.3 Taxonomia mínima de erros
 
@@ -677,6 +804,8 @@ error[ABS-TYPE-001]: '+' exige operandos de tipos compatíveis
   = ajuda: use uma conversão explícita quando a biblioteca oferecer uma
 ~~~
 Não fingir que função de conversão não implementada já existe. Diagnostics JSON: code, severity, message, file, span {start_byte,end_byte}, line/column derivados, notes, help; schema_version. Limitar total de mensagens, avisar truncamento. Bug interno não deve expor caminho/credencial.
+
+Em F3 estão exercitados ABS-CLI-001, ABS-SRC-001/002/003, ABS-PAR-001, ABS-NAME-001/002, ABS-TYPE-001/004, ABS-RUN-001/002/003 e ABS-INT-001; as demais reservas não equivalem a implementações. Auditar correspondência exata dos códigos léxicos e mensagens contra diag.rs e fixtures durante F3.5, sem renumerar silenciosamente. Atualmente lexer, resolver e checker encerram no primeiro erro de seu estágio; parser pode acumular até 32 diagnósticos. Trechos do código e JSON acima são alvos, não saída comprovada.
 
 # 8. Capacidades e dados
 
@@ -917,7 +1046,9 @@ Modelo de taint interno será prototipado E10 antes de IA; avaliar wrappers vs m
 
 ## 11.4 Limites de execução e observabilidade
 
-Parâmetros candidatos a validar em E05/E06: fonte 1 MiB, 200k tokens, 128 níveis de expressões/blocos, 100k steps por script padrão, saída 1 MiB, entrada CSV 10 MiB, 10k linhas, 128 colunas, campo máximo 64 KiB; quotas IA por run 100 chamadas e bytes/tokens/custo explícitos, deadline por request. Ajustar após medição sob teto de política e testes adversariais. O workload de 10k linhas pode precisar de mais steps; benchmark deve fixar limites declarados e contar loops/transformações de biblioteca. Setar tetos absolutos testados para proteger parser/adapter; sem “infinito” concedido por flags. Quotas de custo estimadas antes de request e reconcile uso observado; se preço desconhecido, negar cloud até configurar. Sem orçamento global implícito.
+Parâmetros candidatos a validar em E05/E06: fonte 1 MiB, 200k tokens, 128 níveis de expressões/blocos, 100k steps por script padrão (candidato histórico, não valor S1), saída 1 MiB, entrada CSV 10 MiB, 10k linhas, 128 colunas, campo máximo 64 KiB; quotas IA por run 100 chamadas e bytes/tokens/custo explícitos, deadline por request. Ajustar após medição sob teto de política e testes adversariais. O workload de 10k linhas pode precisar de mais steps; benchmark deve fixar limites declarados e contar loops/transformações de biblioteca. Setar tetos absolutos testados para proteger parser/adapter; sem “infinito” concedido por flags. Quotas de custo estimadas antes de request e reconcile uso observado; se preço desconhecido, negar cloud até configurar. Sem orçamento global implícito.
+
+**Defaults efetivos S1, verificados:** fonte 1 MiB; 200.000 tokens incluindo EOF; profundidade de expressão 128; até 32 diagnósticos sintáticos; RuntimeLimits com 500.000 passos lógicos, 1 MiB por valor de texto, 8 MiB de orçamento cumulativo conservador para materialização/cópia/concatenação de textos e 1 MiB de saída total incluindo LF. Limites de execução configuráveis internamente; não constituem cota exata de memória do processo, deadline de parede ou sandbox. Consolidar valores com medição nos gates aplicáveis; quotas de dados/IA e flags de política ainda são futuras.
 
 Eventos sugeridos: schema_version, run_id, effect_id, timestamp host, stage, kind, target_sanitized, provenance_category, policy_decision, outcome, duration, rows_count, limited error_code, usage when known. Não incluir payload bruto, prompt/token, caminho de usuário completo se não indispensável. Logs com rotação/limites e ACL; habilitar diagnóstico de modo opt-in; log escrito por host, não script. Audit completeness criticamente distinta de logs humanos. Nunca afirmar que execução auditada implica correta.
 
@@ -1006,6 +1137,19 @@ tests/conformance/
   expected/hello.stdout
 ~~~
 Manifest candidato: id, since_spec, source, args, host_mode, fixtures, expected_exit, stdout fixture, expected_codes, expected_requirement, effects attempted/committed, expected_artifact hash ou conteúdo, platform constraint explícita. Casos de previsão/execução mantidos separados; não atualizar snapshot sem verificar que alteração corresponde à spec. Todo exemplo normativo de §5/8/9 vira fixture quando seu gate chega. Testes com datas, random, rede: host fake injetado, seeds e relógio fixados. O stdout em check tem relatório diferente de run; testes devem distinguir.
+
+### Evidência de qualidade — checkpoint F3 (20/12/2026)
+
+| Conjunto | Debug | Release |
+|---|---:|---:|
+| CLI unitários | 5 | 5 |
+| CLI integração básica | 12 | 12 |
+| CLI integração sintática | 6 | 6 |
+| CLI integração runtime | 9 | 9 |
+| Core unitários | 124 | 124 |
+| Total | 156 | 156 |
+
+Zero falhas reportadas em ambos. Ambiente: Windows x86_64 MSVC, PowerShell, Rust/Cargo 1.100.1. Comandos comprovados: cargo fmt --all; cargo fmt --all -- --check; cargo check --workspace --locked; cargo test --workspace --locked --no-fail-fast; cargo clippy --workspace --all-targets --locked -- -D warnings; cargo test --workspace --release --locked; cargo build --workspace --release --locked. Execução real direta do binário release comprovada. A matriz de 1.728 combinações do parser e golden tests permanecem na suíte. Sem confirmação de Linux/CI, --offline explícito, fuzz dedicado, benchmark ou instalação em máquina sem Rust. Suite aprovada não significa que a divergência de exit codes, a conformidade completa, segurança multiplataforma ou ausência de bugs estejam resolvidas. Corpus formal e gates adicionais continuam planejados.
 
 CI mínima após F0 (Windows + Linux quando runner disponível):
 ~~~powershell
@@ -1115,13 +1259,13 @@ Se pasta não existe/versão mudou, parar e registrar evidência; solicitar path
 
 ## F2 — Prototipagem e frontend
 
-**Checkpoint 20/12/2026 (evidência local): implementação técnica VERIFICADA; encerramento formal pendente.**
+**Checkpoint 20/12/2026: CONCLUÍDA, commit b606b43.**
 - F2.1: lexer S1 e comando tokens FILE (43 testes no checkpoint intermediário; commit 154b099).
 - AST de superfície, parser de expressões/instruções, precedência, grupos, chamadas command/regular, recuperação limitada; normalização sem tipos em lower.rs.
 - CLI ast/lowered/check (syntax only), sem executar programas; dois erros de sintaxe observados em 1:8 e 2:13, exit 2.
-- 98 testes em debug após revisão aprovada: 5 CLI unitários, 18 CLI integração, 75 Core. Cargo fmt/check/test/clippy aprovados em Windows x86_64 MSVC; golden tokens e AST com spans, matriz determinística de 1.728 combinações sem falha observada, expressões completas em comandos (binária, agrupada, unária, chamada aninhada), subtração em atribuição e equivalência no lowering. Release anterior de 92 testes e build aprovado; repetir release após revisão antes do commit. Não equivale a fuzz completo ou validação multiplataforma.
+- 98 testes em debug e release após revisão aprovada: 5 CLI unitários, 18 CLI integração, 75 Core. Cargo fmt/check/test/clippy aprovados em Windows x86_64 MSVC; golden tokens e AST com spans, matriz determinística de 1.728 combinações sem falha observada, expressões completas em comandos (binária, agrupada, unária, chamada aninhada), subtração em atribuição e equivalência no lowering. Release da revisão de 98 testes e build aprovados antes do commit. Não equivale a fuzz completo ou validação multiplataforma.
 - Fonte de até 1 MiB, até 200.000 tokens (incluindo EOF), profundidade de expressão 128, até 32 diagnósticos sintáticos. Lexer interrompe no primeiro erro; recuperação multilinha é conservadora e pode pular linhas quando delimitadores estão incompletos. Relatório com diagnóstico não fornece AST executável.
-- E01: autor revisou os exemplos e aprovou simplificação de comandos, atribuições e funções na sessão de 20/12/2026 (ADR 0002 complementa/supera a parte correspondente de ADR 0001); opções nomeadas e demais exemplos S2+ permanecem em papel. E02: tipagem forte estática de inferência local escolhida para S1, a validar em F3. Encerramento depende do release da revisão e commit. Marco S1 exige execução real, ainda não atingido.
+- E01: autor revisou os exemplos e aprovou simplificação de comandos, atribuições e funções na sessão de 20/12/2026 (ADR 0002 complementa/supera a parte correspondente de ADR 0001); opções nomeadas e demais exemplos S2+ permanecem em papel. E02: tipagem forte estática de inferência local escolhida e tecnicamente validada em S1 na F3. O marco S1 executável veio depois de F2, conforme §2.5.
 
 **Entradas:** F1 e E01 decidido. **Conhecimentos:** scanner/token, enum/match, recursão, precedência, Pratt/recursive descent, AST e testes. Sem IO/IA.
 1. Lexer minimal: tokens IDENT INT STRING BOOL, operadores + - * / % == etc. necessários S1, comentários, NL, spans/EOF. Casos válidos e lexer regressão; não suportar features só por lista.
@@ -1135,16 +1279,18 @@ Arquivos token.rs, lexer.rs, syntax.rs, parser.rs, lower.rs, testes por módulo,
 
 **Entradas:** F2, E02 escolhido. **Conhecimentos:** escopo/symbol table, inferência local, enum Value, Result, traits e injeção, checked arithmetic.
 
-| Etapa | Atividade | Arquivos | Testes/aceite |
-|---|---|---|---|
-| 3.1 | Resolver sequencial de nomes/slots e builtins; reusar slot em reatribuição e bloquear nome ausente/conflito com builtin | resolve.rs, intent.rs | bad_name, reassignment, bad_self_reference, bad_builtin_assignment, no host |
-| 3.2 | Types de S1, unary/binary, atribuições do mesmo tipo, checked program privado, diagnósticos | types.rs | "10"+5, inválida assinatura, condições quando liberadas |
-| 3.3 | Values owned e eval de Int/Bool/Text; checked op | value.rs, eval.rs | precedência, overflow, divisão 0, min/max em debug/release |
-| 3.4 | RuntimeHost minimal emit_output, FakeHost; contador/limit | host.rs, CLI host mínimo | fake recebe saída; check zero calls; limit error |
-| 3.5 | CLI run/check íntegros, stdout/stderr/exit e JSON diagnostics | CLI main/render, tests | hello.abs real roda, check válido sem saída do programa, inválidos exit 1/2/3 e códigos |
-| 3.6 | Release dev privada mínima e review | conformance + STATE/ADR | clean build e walkthrough por Gabriel |
+**Checkpoint atual:** F3.1–F3.4 verificadas, commit pendente de confirmação; F3.5/F3.6 abertas. A divisão operacional abaixo registra o trabalho efetivamente realizado: no plano histórico host estava em 3.4 e run/check em 3.5; o interpretador/host e a ligação CLI foram concluídos juntos no checkpoint F3.3/F3.4. Isso não dispensa JSON nem conformidade previstos originalmente.
 
-Ação 3.5 é primeira vez que arquivo real efetivamente executa. **Gate:** RF01–04 e 14 verificadas, testes de conformidade S1 negativos e válidos, análise sem efeitos, docs sincronizadas. **Riscos:** código Rust gerado sem entender, avaliar antes de type check, overflow debug/release. **Próximo:** S2 incremental. Não adicionar fs/provider.
+| Etapa | Atividade | Arquivos | Estado, testes e aceite |
+|---|---|---|---|
+| 3.1 | Resolver sequencial de nomes/slots e builtins, RHS antes da criação, reuso de slot, bloqueio de nome ausente/conflito | resolve.rs, intent.rs | CONCLUÍDA — 107 testes; catálogo inicial show |
+| 3.2 | Tipos S1, inferência local e checker; atribuições do mesmo tipo, checked program privado, assinatura | types.rs, checker.rs | CONCLUÍDA — 125 testes; verificações antes de host |
+| 3.3 | Values owned, operações checked, interpretador e RuntimeHost/fake, budgets | value.rs, interpreter.rs | CONCLUÍDA — 147 testes; Hello World no Core |
+| 3.4 | CLI run/check semânticos, execução direta, StdoutHost e integração | main.rs, runtime_cli.rs, fixtures | VERIFICADA — 156 testes debug/release; primeiro programa real e binário release comprovados |
+| 3.5 | Diagnósticos JSON, contrato humano/JSON, stdout/stderr e reconciliação de exits e códigos ABS-* | diag.rs, CLI main/render conforme necessário, tests | PENDENTE — definir schema/versionamento; testar positivos/negativos, check sem efeito, run com stdout separado; resolver §7.2, revisar tratamento de falha de host e controles de saída |
+| 3.6 | Conformidade S1, review e release dev privada mínima | fixtures/conformance + STATE/ADR/master | PENDENTE — gates completos, build clean/locked, testes debug/release, revisão explícita de limitações e walkthrough por Gabriel |
+
+O primeiro .abs real executou em 20/12/2026; ver §2.5. **Gate F3:** RF01–04 verificadas; RF14 parcial e obrigatória no fechamento; testes de conformidade S1 negativos e válidos, análise sem efeitos, contrato de exit codes resolvido, documentação e implementação sincronizadas, commit confirmado. **Próxima ação:** consolidar checkpoint atual no Git, depois F3.5; só avançar à S2 após F3.6. **Riscos:** código Rust gerado sem entender, avaliar antes do checker, overflow debug/release, discrepância entre spec e testes. Não adicionar FS/provider agora.
 
 ## F4 — Desenvolvimento incremental de valor, subgates obrigatórios
 
@@ -1251,7 +1397,7 @@ A antiga ordem de browser antes de IA e permissões depois de automação é sub
 
 ## 15.1 Fonte de verdade operacional (sem criar burocracia artificial)
 
-Inicialmente manter um único snapshot PROJETO_FINAL.md aprovado, STATE.md e ADRs somente quando uma decisão relevante existir. O snapshot contém spec, arquitetura, threat model e roadmap; docs específicos só quando tamanho/edição independente justificar. Se separar, criar ponteiro no master para a seção/arquivo canônico e não duplicar o texto. Em nova conversa, fornecer snapshot + STATE e diffs/ADRs posteriores. Se conflitarem: estado é evidência do que existe, spec define comportamento pretendido; ADR aprovado posterior só prevalece se atualizar a spec no mesmo commit; caso contrário sinalizar discrepância e não improvisar.
+Inicialmente manter um único snapshot PROJETO_FINAL_ABSOLUTA.md aprovado, STATE.md e ADRs somente quando uma decisão relevante existir. O snapshot contém spec, arquitetura, threat model e roadmap; docs específicos só quando tamanho/edição independente justificar. Se separar, criar ponteiro no master para a seção/arquivo canônico e não duplicar o texto. Em nova conversa, fornecer snapshot + STATE e diffs/ADRs posteriores. Se conflitarem: estado é evidência do que existe, spec define comportamento pretendido; ADR aprovado posterior só prevalece se atualizar a spec no mesmo commit; caso contrário sinalizar discrepância e não improvisar.
 
 | Artefato | Fonte de verdade | Atualização |
 |---|---|---|
@@ -1373,7 +1519,7 @@ Antes de 1.0, mudanças incompatíveis permitidas se deliberadas, changelog, exe
 
 ## 17.2 Roadmap indicativo 2026–2029
 
-2026: fundação e consolidação; primeiro slice conforme disponibilidade, não alegar conclusão. 2027: núcleo útil e MVP dados; IA fake/local na sequência após gates. 2028: maturidade, adapters, DX, beta, segurança e distribuição, conforme aprendizado. 2029: candidato 1.0 se evidências justificarem. Não estimar horas/datas finais sem capacidade/velocidade medidas. Recalcular cronograma a cada marco (horas efetivas, tarefas restantes, riscos); retirar recursos opcionais se cronograma inviável, nunca teste obrigatório. A construção por menor fatia é mais importante que anunciar “lançamento em 2029”.
+2026: fundação e frontend concluídos; primeira fatia S1 executável em 20/12/2026, fechamento de F3 pendente. 2027: núcleo útil e MVP dados; IA fake/local na sequência após gates. 2028: maturidade, adapters, DX, beta, segurança e distribuição, conforme aprendizado. 2029: candidato 1.0 se evidências justificarem. Não estimar horas/datas finais sem capacidade/velocidade medidas. Recalcular cronograma a cada marco (horas efetivas, tarefas restantes, riscos); retirar recursos opcionais se cronograma inviável, nunca teste obrigatório. A construção por menor fatia é mais importante que anunciar “lançamento em 2029”.
 
 ## 17.3 Plano de custo e sustentabilidade
 
@@ -1381,8 +1527,8 @@ Core offline, toolchain aberto, Git local/remoto privado disponível, editor gra
 
 ## 17.4 Autoria, privacidade e publicação
 
-- S0 pesquisa privada (atual): mostrar apenas a revisores confiáveis se Gabriel desejar. Git privado, tags, snapshots, hashes, ADRs; preservar contribuições, fontes e código gerado revisado. Não dizer que scaffold Muse é autoria manual. Não alegar titularidade jurídica automaticamente.
-- S1 demo privada: exige .abs real, caso significativo, testes e limitações (não greet). Validar com revisores confiáveis.
+- S0 pesquisa privada (histórico, fundação concluída): mostrar apenas a revisores confiáveis se Gabriel desejar. Git privado, tags, snapshots, hashes, ADRs; preservar contribuições, fontes e código gerado revisado. Não dizer que scaffold Muse é autoria manual. Não alegar titularidade jurídica automaticamente.
+- S1 demo privada: exige .abs real, caso significativo, testes e limitações (não greet). Validar com revisores confiáveis. A execução S1 e os testes foram comprovados; apresentação a revisores e release dev formal ainda não foram confirmadas.
 - S2 legal/identidade/prepublicação: confirmar licença e direitos das contribuições/deps, pesquisar disponibilidade do nome/marca/extension, revisar copyright notices e consentimentos; não automatizar licença MIT por padrão. Comparar MIT, Apache-2.0, MPL-2.0 e GPL conforme adoção, redistribuição, patentes, copyleft/embedding, compatibilidade e objetivo comercial. Decisão legal/registro de software ou de marca no Brasil (INPI) é separada, facultativa conforme estratégia e regras vigentes, exige verificação com profissional/fontes oficiais perto da publicação; não é custos obrigatórios de engenharia. Não se oferece aconselhamento jurídico. Não abrir código enquanto licença não escolhida, autorização de Gabriel não registrada e audit secret/PI incompleto. Repositório deve ficar privado; não mandar código a terceiros sem consentimento.
 - S3 reveal técnico: mostrar demo real, inputs/outputs, comparações justas, limitações, arquitetura, não “Python killer” ou “IA nunca falha”. Conteúdo educativo sobre escolhas de parser, IA explícita e testes de dados.
 - S4 comunidade: docs, issue tracker, CONTRIBUTING, SECURITY, release notes e transparência, se houver demanda; nenhum marketplace prematuro.
@@ -1401,8 +1547,8 @@ As decisões R e P são recomendações de engenharia, não aprovação presumid
 | 02 | Escopo R | Linguagem script/dados intencional, propósito geral longo prazo; 1.0 data+AI, browser condicional | plataforma universal/DSL config ou agente; S3/S4 demo |
 | 03 | Superfície A (S1) | Açúcar único command com expressão + chamada regular, lowering, catálogo futuro; = cria ou atualiza slot, sem var/set. Equivalência de expressões tecnicamente verificada. | ADR 0002 sucede a restrição atômica de ADR 0001; sem prosa livre ou parser por verbo. |
 | 04 | Blocos/comentários A (delimitação) | Indentação + dois-pontos para blocos; else/else if alinhados; NL/; e # em S1, ASCII identifiers, UTF-8 conteúdo | chaves para blocos rejeitadas; layout detalhado INDENT/DEDENT em F4a; ADR 0001. Chaves de schema não são blocos. |
-| 05 | Sistema de tipos A (S1) / P (algoritmo S2) | Estática forte, inferência local, sem coerção e tipo fixado na primeira atribuição; forma principal de função sem anotação obrigatória. | Validar E02 em F3; inferência de assinatura em F4a, sem dinâmica/gradual implícita. |
-| 06 | Int R / Float P | i64 checked, Float finito homogêneo, Text IDs | f64 único, wraparound; E03 |
+| 05 | Sistema de tipos A (S1) / P (algoritmo S2) | Estática forte, inferência local, sem coerção e tipo fixado na primeira atribuição; forma principal de função sem anotação obrigatória. | E02 implementado e tecnicamente validado para S1 em F3; inferência de assinatura em F4a, sem dinâmica/gradual implícita. |
+| 06 | Int R (implementado S1) / Float P | i64 checked, Float finito homogêneo, Text IDs | f64 único, wraparound; E03 |
 | 07 | Memória P | Valores não cíclicos com semântica por valor, owned/clones inicial; slots mutáveis via = sem aliases. | COW/GC/aliases prematuros; medir custo E04. |
 | 08 | Option/Result R | Internos, default fail-fast, null ausente | exceções ocultas e obrigar generics/try; recuperação programática E11 |
 | 09 | Parser P | Lexer manual + recursive descent/Pratt | geradores/libs só se complexity/testes inviáveis; E01 |
@@ -1417,7 +1563,7 @@ As decisões R e P são recomendações de engenharia, não aprovação presumid
 | 18 | Proveniência P | Secret opaco, UntrustedData e prevenção de fluxo | prometer taint perfeito; E10 |
 | 19 | Browser O | sidecar TS/Playwright candidato, RPC supervisionado | Rust-native/BiDi/CDP/API comparar; E08 |
 | 20 | Network O | HTTP limitado e SSRF, adapter só sob necessidade | shell/POST genérico; E09 |
-| 21 | Erros/CLI R | taxonomia ABS-STAGE-###, exit/streams | códigos históricos incompatíveis; testes CLI |
+| 21 | Erros/CLI R | taxonomia ABS-STAGE-###, exit/streams | códigos implementados divergentes do contrato-alvo; reconciliação obrigatória §7.2/F3.5 |
 | 22 | Tooling A/R/D | VS Code atual (A), TextMate primeiro (R), LSP/formatter depois (D) | IDE própria, REPL/debugger imediato; E11 |
 | 23 | Concorrência D | sync core; adapters internos podem I/O async condicional | async/await/actors; caso futuro |
 | 24 | Plugins D/X | terceiros não confiáveis fora até sandbox validada | processo por si seguro X; Wasm/WASI estudo |
@@ -1429,12 +1575,13 @@ As decisões R e P são recomendações de engenharia, não aprovação presumid
 | 30 | Agentes X (1.0) | IA não aciona tools arbitrárias | loop autônomo/linguagem natural X, RFC futuro de capacidade útil |
 | 31 | Arquivo .abs P | extensão usada nos protótipos, palavras inglesas | materializar extensão sem ver colisão; E12 |
 | 32 | Calendário R | roadmap 2026–29 indicativo e capacidade declarada | prazo como gate, escopo gigantesco |
+| 33 | Visibilidade de módulos A (diretriz) / D (implementação) | Funções internas ao módulo por padrão; pub fn expõe explicitamente. Reduz cerimônia sem expor tudo. | Não adotar prefixos como único controle; regras detalhadas e ADR do módulo futuro em E11. Não substitui capabilities. |
 
 ## 18.2 Experimentos e decisões bloqueantes
 
 Timeboxes são propostas por sessão, não estimativa definitiva de engenharia. Registrar hipótese, fixture, teste, resultado e aprovação; se falhar, alterar/repetir e não avançar. Não desenvolver dois produtos apenas para comparar.
 
-**E01 — decisão revista e aprovada (20/12/2026):** Gabriel questionou a restrição atômica, var/set e anotações obrigatórias nos exemplos; aprovou a proposta simplificada no diálogo. ADR 0002 registra decisão vigente e substitui as partes conflitantes de ADR 0001, mantendo indentação. Evidência técnica atual S1: 98 testes debug aprovados e equivalência de chamadas compostas. A revisão não prova implementação das opções, funções, listas ou schemas. Não se reivindica medição formal de UX nem aprovação individual de todos os recursos futuros. **E02:** escolha da tipagem estática forte com inferência local para S1 aprovada; mini checker, operações e diagnóstico a validar em F3. Inferência de funções S2 ainda requer desenho/experimentação.
+**E01 — decisão revista e aprovada (20/12/2026):** Gabriel questionou a restrição atômica, var/set e anotações obrigatórias; aprovou a proposta simplificada. ADR 0002 registra decisão vigente e substitui partes conflitantes de ADR 0001, mantendo indentação. Evidência: 98 testes em debug/release no encerramento F2 e 156 debug/release no checkpoint F3, com equivalência de chamadas e execução. Sem medição formal de UX; opções, funções, listas e schemas futuros não são implementações. **E02:** tipagem estática forte com inferência local aprovada, implementada e tecnicamente validada em S1 (resolver/checker, type change rejeitada, builtins protegidos, host sem saída em erro semântico); não se alega realização do estudo comparativo completo de ergonomia. Inferência de funções S2 ainda requer desenho/experimentação em F4a. A diretriz de visibilidade interna por padrão com pub explícito também foi aprovada pelo autor, para a fase futura de módulos.
 
 | ID | Questão e hipótese | Método/entregável objetivo | Critério a favor ou contra | Bloqueia |
 |---|---|---|---|---|
@@ -1451,7 +1598,7 @@ Timeboxes são propostas por sessão, não estimativa definitiva de engenharia. 
 | E11 | Precisa extrair crate, módulo local, erros avançados, LSP, async? | caso real com segundo consumidor/reuso, avaliar complexidade de interface, source identity, resolução import com cycles, lifecycle de recursos | nova fronteira justificada e testes/migração; senão manter módulos e sync | somente respectivo recurso |
 | E12 | Nome/extensão/licença e publicação? | verificação atual de nomes e marcas, revisão de deps/licenças, escolha de autor, disclosure e histórico | autorização explícita, sem segredo/licença incompatível, revisão legal quando necessário | publicação |
 
-Pendências de operação: confirmar estado do repositório/versão Git/toolchain/edition (F0), capacidade semanal e fixture inicial, aprovação geral e experimentos. Nenhum futuro incerto impede F1 se F0 aprovado. Todas as escolhas condicionais que afetam seu gate têm teste. Não impor VM, Decimal, módulos, browser, plugin ou modelo pago como dívida obrigatória.
+Pendências de operação: consolidar o commit F3.1–F3.4; terminar F3.5 JSON e resolver divergência de exits (§7.2), concluir F3.6; preparar decisões detalhadas de S2 no gate F4a. Dedicação semanal variável, sem carga obrigatória; CSV fictício aprovado como primeiro caso de dados. Todas as escolhas condicionais continuam vinculadas aos seus respectivos gates. Não impor VM, Decimal, módulos, browser, plugin ou modelo pago como dívida obrigatória.
 
 # 19. Referências técnicas
 
@@ -1529,7 +1676,7 @@ Todo gate requer critérios da seção §14 e DoD §13 satisfeitos. Testes nunca
 ### Prompt de abertura pronto (se desejar colar com o arquivo)
 
 ~~~text
-Você recebeu PROJETO_FINAL.md, a documentação mestre da linguagem Absoluta.
+Você recebeu PROJETO_FINAL_ABSOLUTA.md, a documentação mestre da linguagem Absoluta.
 Atue como meu arquiteto, engenheiro, tutor de Rust, revisor e pesquisador.
 Leia o documento e siga o PROTOCOLO DE INICIALIZAÇÃO DO PROJETO COM IA.
 O repositório oficial é F:\Projects\absoluta conforme checkpoint, confirme
@@ -1543,7 +1690,7 @@ Registre estado, decisões, comandos/testes reais e próximo passo.
 
 # 21. Auditoria final
 
-Auditoria histórica da consolidação original de 19/12/2026. Para evidências posteriores, consultar §14 (F2) e docs/STATE.md. Os checkboxes abaixo não são o estado operacional vigente.
+Auditoria histórica da consolidação original de 19/12/2026. Para evidências posteriores, consultar §2.5 e §14 (F2/F3) e docs/STATE.md. Os checkboxes abaixo não são o estado operacional vigente.
 
 ## 21.1 Checklist do documento
 
@@ -1579,4 +1726,4 @@ O projeto foi consolidado como **baseline definitiva proposta**, não código im
 
 ---
 
-Fim de PROJETO_FINAL.md — ABSOLUTA, baseline proposta 4.0.
+Fim de PROJETO_FINAL_ABSOLUTA.md — ABSOLUTA, baseline 4.0, checkpoint F3 de 20/12/2026.
