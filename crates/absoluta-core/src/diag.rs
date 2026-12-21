@@ -10,6 +10,7 @@ pub enum DiagnosticCode {
     InternalError,
     UnterminatedString,
     TokenLimit,
+    InvalidIndentation,
     UnexpectedSyntax,
     UndefinedName,
     NameConflict,
@@ -31,6 +32,7 @@ impl DiagnosticCode {
             Self::InternalError => "ABS-INT-001",
             Self::UnterminatedString => "ABS-LEX-001",
             Self::TokenLimit => "ABS-LEX-003",
+            Self::InvalidIndentation => "ABS-LEX-004",
             Self::UnexpectedSyntax => "ABS-PAR-001",
             Self::UndefinedName => "ABS-NAME-001",
             Self::NameConflict => "ABS-NAME-002",
@@ -121,5 +123,6 @@ mod tests {
         assert_eq!(DiagnosticCode::InvalidArgument.as_str(), "ABS-CLI-001");
 
         assert_eq!(DiagnosticCode::SourceUnavailable.as_str(), "ABS-SRC-001");
+        assert_eq!(DiagnosticCode::InvalidIndentation.as_str(), "ABS-LEX-004");
     }
 }

@@ -273,7 +273,7 @@ fn diagnostic_exit_code(code: DiagnosticCode) -> u8 {
         DiagnosticCode::ArithmeticOverflow
         | DiagnosticCode::DivisionByZero
         | DiagnosticCode::RuntimeLimit => 3,
-
+        DiagnosticCode::InvalidIndentation => 2,
         DiagnosticCode::InternalError => 5,
     }
 }

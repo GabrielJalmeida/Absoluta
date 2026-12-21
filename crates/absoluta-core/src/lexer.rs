@@ -3,21 +3,38 @@ use crate::source::{SourceFile, Span};
 use crate::token::{Token, TokenKind};
 
 const MAX_TOKENS: usize = 200_000;
+const INDENT_WIDTH: usize = 4;
+const MAX_BLOCK_DEPTH: usize = 128;
 
 pub fn lex(source: &SourceFile) -> Result<Vec<Token>, Diagnostic> {
     let text = source.text();
 
     let mut tokens = Vec::new();
-    let mut cursor = 0;
+    let mut cursor = if text.starts_with('\u{feff}') { 3 } else { 0 };
+    let mut at_line_start = true;
+    let mut indent_level = 0;
+    let mut paren_depth: usize = 0;
 
-    while let Some(character) = text.get(cursor..).and_then(|rest| rest.chars().next()) {
+    loop {
+        if at_line_start {
+            scan_line_indentation(
+                source,
+                &mut cursor,
+                &mut indent_level,
+                paren_depth,
+                &mut tokens,
+            )?;
+            at_line_start = false;
+        }
+
+        let Some(character) = text.get(cursor..).and_then(|rest| rest.chars().next()) else {
+            break;
+        };
         let start = cursor;
 
         cursor += character.len_utf8();
 
         let kind = match character {
-            '\u{feff}' if start == 0 => continue,
-
             ' ' | '\t' => continue,
 
             '\n' => TokenKind::Newline,
@@ -74,8 +91,16 @@ pub fn lex(source: &SourceFile) -> Result<Vec<Token>, Diagnostic> {
             '*' => TokenKind::Star,
             '/' => TokenKind::Slash,
             '%' => TokenKind::Percent,
-            '(' => TokenKind::LeftParen,
-            ')' => TokenKind::RightParen,
+            '(' => {
+                paren_depth += 1;
+                TokenKind::LeftParen
+            }
+            ')' => {
+                // The parser diagnoses unmatched closing parentheses.
+                paren_depth = paren_depth.saturating_sub(1);
+                TokenKind::RightParen
+            }
+            ':' => TokenKind::Colon,
             ';' => TokenKind::Semicolon,
             ',' => TokenKind::Comma,
 
@@ -113,24 +138,121 @@ pub fn lex(source: &SourceFile) -> Result<Vec<Token>, Diagnostic> {
         };
 
         let span = checked_span(source, start, cursor)?;
+        push_token(&mut tokens, kind, span)?;
 
-        if tokens.len() >= MAX_TOKENS - 1 {
-            return Err(Diagnostic::error(
-                DiagnosticCode::TokenLimit,
-                "token limit exceeded",
-                Some(span),
-            ));
+        if kind == TokenKind::Newline {
+            at_line_start = true;
         }
+    }
 
-        tokens.push(Token { kind, span });
+    let eof_span = checked_span(source, cursor, cursor)?;
+    while indent_level > 0 {
+        push_token(&mut tokens, TokenKind::Dedent, eof_span)?;
+        indent_level -= 1;
     }
 
     tokens.push(Token {
         kind: TokenKind::Eof,
-        span: checked_span(source, cursor, cursor)?,
+        span: eof_span,
     });
 
     Ok(tokens)
+}
+
+// Structural indentation is examined only at the beginning of a physical
+// line outside parentheses. Blank lines and comments never change the layout.
+fn scan_line_indentation(
+    source: &SourceFile,
+    cursor: &mut usize,
+    level: &mut usize,
+    paren_depth: usize,
+    tokens: &mut Vec<Token>,
+) -> Result<(), Diagnostic> {
+    let bytes = source.text().as_bytes();
+    let start = *cursor;
+    let mut first_tab = None;
+
+    while let Some(byte) = bytes.get(*cursor).copied() {
+        match byte {
+            b' ' => {}
+            b'\t' => {
+                if first_tab.is_none() {
+                    first_tab = Some(*cursor);
+                }
+            }
+            _ => break,
+        }
+        *cursor += 1;
+    }
+
+    let next = bytes.get(*cursor).copied();
+    let blank_or_comment = matches!(next, None | Some(b'\n' | b'#'))
+        || (next == Some(b'\r') && bytes.get(*cursor + 1) == Some(&b'\n'));
+
+    if paren_depth > 0 || blank_or_comment {
+        return Ok(());
+    }
+
+    if let Some(tab) = first_tab {
+        return Err(Diagnostic::error(
+            DiagnosticCode::InvalidIndentation,
+            "tabs are not allowed in structural indentation; use spaces",
+            Some(checked_span(source, tab, tab + 1)?),
+        ));
+    }
+
+    let width = *cursor - start;
+    if !width.is_multiple_of(INDENT_WIDTH) {
+        return Err(Diagnostic::error(
+            DiagnosticCode::InvalidIndentation,
+            "indentation must use four spaces per level",
+            Some(checked_span(source, start, *cursor)?),
+        ));
+    }
+
+    let next_level = width / INDENT_WIDTH;
+    if next_level > MAX_BLOCK_DEPTH {
+        return Err(Diagnostic::error(
+            DiagnosticCode::InvalidIndentation,
+            "block nesting limit exceeded",
+            Some(checked_span(source, start, *cursor)?),
+        ));
+    }
+
+    if next_level > *level {
+        if next_level != *level + 1 {
+            return Err(Diagnostic::error(
+                DiagnosticCode::InvalidIndentation,
+                "indentation may increase by only one level",
+                Some(checked_span(source, start, *cursor)?),
+            ));
+        }
+        let span = checked_span(source, start, *cursor)?;
+        push_token(tokens, TokenKind::Indent, span)?;
+        *level = next_level;
+    } else if next_level < *level {
+        // A dedent has no source characters. Anchor it at the next token.
+        let span = checked_span(source, *cursor, *cursor)?;
+        while *level > next_level {
+            push_token(tokens, TokenKind::Dedent, span)?;
+            *level -= 1;
+        }
+    }
+
+    Ok(())
+}
+
+fn push_token(tokens: &mut Vec<Token>, kind: TokenKind, span: Span) -> Result<(), Diagnostic> {
+    // Reserve a token for EOF, including when emitting virtual layout tokens.
+    if tokens.len() >= MAX_TOKENS - 1 {
+        return Err(Diagnostic::error(
+            DiagnosticCode::TokenLimit,
+            "token limit exceeded",
+            Some(span),
+        ));
+    }
+    tokens.push(Token { kind, span });
+    Ok(())
 }
 
 fn scan_string(source: &SourceFile, start: usize, cursor: &mut usize) -> Result<(), Diagnostic> {
@@ -350,5 +472,153 @@ mod tests {
         let error = lex(&invalid).unwrap_err();
 
         assert_eq!(error.code, DiagnosticCode::TokenLimit);
+    }
+
+    #[test]
+    fn emits_nested_layout_and_colons() {
+        use TokenKind::*;
+        let source = create_source("if true:\n    if false:\n        show 1\nshow 2");
+        let tokens = lex(&source).unwrap();
+        let kinds: Vec<_> = tokens.iter().map(|token| token.kind).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                Identifier, True, Colon, Newline, Indent, Identifier, False, Colon, Newline,
+                Indent, Identifier, Integer, Newline, Dedent, Dedent, Identifier, Integer, Eof,
+            ]
+        );
+        assert_eq!(source.slice(tokens[4].span), Some("    "));
+        assert_eq!(source.slice(tokens[9].span), Some("        "));
+        let final_show = tokens[15].span.start_byte();
+        for token in &tokens[13..15] {
+            assert_eq!(token.span.start_byte(), final_show);
+            assert_eq!(source.slice(token.span), Some(""));
+        }
+    }
+
+    #[test]
+    fn closes_blocks_at_eof() {
+        use TokenKind::*;
+        for text in ["if true:\n    show 1", "if true:\n    show 1\n"] {
+            let source = create_source(text);
+            let tokens = lex(&source).unwrap();
+            let tail = &tokens[tokens.len() - 2..];
+            assert_eq!(tail[0].kind, Dedent);
+            assert_eq!(tail[1].kind, Eof);
+            assert_eq!(tail[0].span, tail[1].span);
+            assert_eq!(source.slice(tail[0].span), Some(""));
+        }
+    }
+
+    #[test]
+    fn blank_lines_and_comments_do_not_change_layout() {
+        use TokenKind::*;
+        let source = create_source(
+            "if true:\n    show 1\n\t# comment\n        \n    # inner\n    show 2\nshow 3",
+        );
+        let tokens = lex(&source).unwrap();
+        let layout: Vec<_> = tokens
+            .iter()
+            .filter(|token| matches!(token.kind, Indent | Dedent))
+            .map(|token| token.kind)
+            .collect();
+        assert_eq!(layout, vec![Indent, Dedent]);
+        assert_eq!(
+            tokens.iter().filter(|token| token.kind == Newline).count(),
+            6
+        );
+    }
+
+    #[test]
+    fn ignores_alignment_inside_parentheses() {
+        use TokenKind::*;
+        let source = create_source("if true:\n    show (\n\t(1 +\n  2)\n)\n    show 3\nshow 4");
+        let tokens = lex(&source).unwrap();
+        let layout: Vec<_> = tokens
+            .iter()
+            .filter(|token| matches!(token.kind, Indent | Dedent))
+            .map(|token| token.kind)
+            .collect();
+        assert_eq!(layout, vec![Indent, Dedent]);
+        assert_eq!(
+            tokens.iter().filter(|token| token.kind == Newline).count(),
+            6
+        );
+    }
+
+    #[test]
+    fn rejects_indentation_tabs_and_reports_tab_span() {
+        let source = create_source("if true:\n  \tshow 1");
+        let error = lex(&source).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::InvalidIndentation);
+        assert_eq!(source.slice(error.primary_span.unwrap()), Some("\t"));
+    }
+
+    #[test]
+    fn rejects_partial_indentation_and_skipped_levels() {
+        for text in [
+            "if true:\n  show 1",
+            "if true:\n        show 1",
+            "if true:\n    if true:\n        show 1\n      show 2",
+        ] {
+            let source = create_source(text);
+            let error = lex(&source).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::InvalidIndentation);
+        }
+    }
+
+    #[test]
+    fn preserves_layout_offsets_with_bom_and_crlf() {
+        let source = create_source("\u{feff}if true:\r\n    show 1\r\nshow 2");
+        let tokens = lex(&source).unwrap();
+        assert_eq!(tokens[0].span.start_byte(), 3);
+        assert_eq!(tokens[3].kind, TokenKind::Newline);
+        assert_eq!(source.slice(tokens[3].span), Some("\r\n"));
+        assert_eq!(tokens[4].kind, TokenKind::Indent);
+        assert_eq!(tokens[4].span.start_byte(), 13);
+        assert_eq!(source.slice(tokens[4].span), Some("    "));
+        assert_eq!(tokens[8].kind, TokenKind::Dedent);
+        assert_eq!(tokens[8].span.start_byte(), tokens[9].span.start_byte());
+    }
+
+    #[test]
+    fn allows_whitespace_only_lines_and_eof() {
+        let source = create_source(" \t\r\n  # comment\n    ");
+        let tokens = lex(&source).unwrap();
+        let kinds: Vec<_> = tokens.iter().map(|token| token.kind).collect();
+        assert_eq!(
+            kinds,
+            vec![TokenKind::Newline, TokenKind::Newline, TokenKind::Eof]
+        );
+    }
+
+    #[test]
+    fn enforces_block_nesting_limit() {
+        let mut text = String::new();
+        for level in 1..=MAX_BLOCK_DEPTH {
+            text.push_str(&" ".repeat(level * INDENT_WIDTH));
+            text.push_str("a\n");
+        }
+        let source = create_source(&text);
+        let tokens = lex(&source).unwrap();
+        assert_eq!(
+            tokens
+                .iter()
+                .filter(|token| token.kind == TokenKind::Indent)
+                .count(),
+            MAX_BLOCK_DEPTH
+        );
+        text.push_str(&" ".repeat((MAX_BLOCK_DEPTH + 1) * INDENT_WIDTH));
+        text.push('a');
+        let error = lex(&create_source(&text)).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::InvalidIndentation);
+    }
+
+    #[test]
+    fn counts_virtual_layout_tokens_towards_token_limit() {
+        let valid = create_source(&format!("    {}", "+".repeat(MAX_TOKENS - 3)));
+        assert_eq!(lex(&valid).unwrap().len(), MAX_TOKENS);
+        let invalid = create_source(&format!("    {}", "+".repeat(MAX_TOKENS - 2)));
+        assert_eq!(lex(&invalid).unwrap_err().code, DiagnosticCode::TokenLimit);
     }
 }
