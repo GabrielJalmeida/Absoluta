@@ -1,15 +1,26 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use crate::diag::{Diagnostic, DiagnosticCode};
 use crate::intent::Builtin;
-use crate::lower::{LoweredExpr, LoweredExprKind, LoweredProgram, LoweredStmt, LoweredStmtKind};
+use crate::lower::{
+    LoweredExpr, LoweredExprKind, LoweredFunction, LoweredProgram, LoweredStmt, LoweredStmtKind,
+};
 use crate::source::Span;
-use crate::syntax::{BinaryOp, UnaryOp};
+use crate::syntax::{BinaryOp, ScalarType, TextPart, UnaryOp};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlotId(usize);
 
 impl SlotId {
+    pub fn index(self) -> usize {
+        self.0
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FunctionId(usize);
+
+impl FunctionId {
     pub fn index(self) -> usize {
         self.0
     }
@@ -23,8 +34,33 @@ pub enum AssignmentKind {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct ResolvedProgram {
+    // Executable top-level statements; declarations live separately.
     pub statements: Vec<ResolvedStmt>,
     pub slot_count: usize,
+    pub functions: Vec<ResolvedFunction>,
+    // Dependency order: all callees before their callers.
+    pub function_order: Vec<FunctionId>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ResolvedParameter {
+    pub name: String,
+    pub name_span: Span,
+    pub slot: SlotId,
+    pub annotation: Option<ScalarType>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ResolvedFunction {
+    pub id: FunctionId,
+    pub name: String,
+    pub name_span: Span,
+    pub parameters: Vec<ResolvedParameter>,
+    pub return_type: Option<ScalarType>,
+    pub body: Vec<ResolvedStmt>,
+    // Independent frame slot space: parameters occupy the first slots.
+    pub slot_count: usize,
+    pub span: Span,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -35,14 +71,43 @@ pub struct ResolvedStmt {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ResolvedStmtKind {
+    Ask {
+        annotation: Option<ScalarType>,
+        slot: SlotId,
+        action: AssignmentKind,
+        name_span: Span,
+        prompt: Option<Box<ResolvedExpr>>,
+    },
+    Return(Option<Box<ResolvedExpr>>),
+
     Assignment {
+        annotation: Option<ScalarType>,
         slot: SlotId,
         action: AssignmentKind,
         name_span: Span,
         value: ResolvedExpr,
     },
 
+    IndexAssignment {
+        slot: SlotId,
+        name_span: Span,
+        index: Box<ResolvedExpr>,
+        value: ResolvedExpr,
+    },
+
     Call(ResolvedExpr),
+
+    For {
+        slot: SlotId,
+        name_span: Span,
+        iterable: ResolvedExpr,
+        body: Vec<ResolvedStmt>,
+    },
+
+    If {
+        branches: Vec<(ResolvedExpr, Vec<ResolvedStmt>)>,
+        else_body: Option<Vec<ResolvedStmt>>,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -54,8 +119,15 @@ pub struct ResolvedExpr {
 #[derive(Debug, PartialEq, Eq)]
 pub enum ResolvedExprKind {
     Integer(String),
+    Float(String),
     Text(String),
+    Interpolated(Vec<TextPart<ResolvedExpr>>),
     Bool(bool),
+    List(Vec<ResolvedExpr>),
+    Index {
+        target: Box<ResolvedExpr>,
+        index: Box<ResolvedExpr>,
+    },
 
     Variable(SlotId),
 
@@ -74,60 +146,364 @@ pub enum ResolvedExprKind {
         callee: Builtin,
         args: Vec<ResolvedExpr>,
     },
+
+    FunctionCall {
+        callee: FunctionId,
+        args: Vec<ResolvedExpr>,
+    },
 }
 
-struct Resolver {
-    slots: HashMap<String, SlotId>,
+struct Resolver<'a> {
+    // Names are visible only within their lexical scope and its children.
+    scopes: Vec<HashMap<String, SlotId>>,
+    // IDs remain unique across all branches in this frame.
+    slot_count: usize,
+    functions: &'a HashMap<String, FunctionId>,
+    in_function: bool,
+    calls: Vec<(FunctionId, Span)>,
 }
 
 pub fn resolve_program(program: LoweredProgram) -> Result<ResolvedProgram, Diagnostic> {
-    let mut resolver = Resolver {
-        slots: HashMap::new(),
-    };
+    // Register every top-level function name before resolving any bodies.
+    // This permits forward calls without depending on execution order.
+    let mut names = HashMap::new();
+    for statement in &program.statements {
+        if let LoweredStmtKind::Function(function) = &statement.kind {
+            if Builtin::lookup(&function.name).is_some() || names.contains_key(&function.name) {
+                return Err(Diagnostic::error(
+                    DiagnosticCode::NameConflict,
+                    format!(
+                        "function '{}' conflicts with an existing callable",
+                        function.name
+                    ),
+                    Some(function.name_span),
+                ));
+            }
+            let id = FunctionId(names.len());
+            names.insert(function.name.clone(), id);
+        }
+    }
 
-    let statements = program
-        .statements
+    let mut resolver = Resolver::new(&names, false);
+    let mut functions = Vec::with_capacity(names.len());
+    let mut graph = Vec::with_capacity(names.len());
+    let mut statements = Vec::new();
+
+    for statement in program.statements {
+        match statement.kind {
+            LoweredStmtKind::Function(function) => {
+                let id = names.get(&function.name).copied().ok_or_else(|| {
+                    Diagnostic::error(
+                        DiagnosticCode::InternalError,
+                        "missing registered function",
+                        Some(function.name_span),
+                    )
+                })?;
+                let (function, calls) = resolve_function(*function, id, statement.span, &names)?;
+                functions.push(function);
+                graph.push(calls);
+            }
+            kind => statements.push(resolver.statement(LoweredStmt {
+                kind,
+                span: statement.span,
+            })?),
+        }
+    }
+
+    let function_order = dependency_order(&functions, &graph)?;
+
+    Ok(ResolvedProgram {
+        statements,
+        slot_count: resolver.slot_count,
+        functions,
+        function_order,
+    })
+}
+
+fn resolve_function(
+    function: LoweredFunction,
+    id: FunctionId,
+    span: Span,
+    names: &HashMap<String, FunctionId>,
+) -> Result<(ResolvedFunction, Vec<(FunctionId, Span)>), Diagnostic> {
+    // A fresh resolver creates a separate slot space. No top-level
+    // variables or variables from other function frames are captured.
+    let mut resolver = Resolver::new(names, true);
+    let mut parameters = Vec::with_capacity(function.parameters.len());
+
+    for parameter in function.parameters {
+        if resolver.lookup(&parameter.name).is_some() || resolver.is_callable_name(&parameter.name)
+        {
+            return Err(Diagnostic::error(
+                DiagnosticCode::NameConflict,
+                format!(
+                    "parameter '{}' conflicts with an existing name",
+                    parameter.name
+                ),
+                Some(parameter.name_span),
+            ));
+        }
+        let slot = SlotId(resolver.slot_count);
+        resolver.slot_count += 1;
+        resolver.scopes[0].insert(parameter.name.clone(), slot);
+        parameters.push(ResolvedParameter {
+            name: parameter.name,
+            name_span: parameter.name_span,
+            slot,
+            annotation: parameter.annotation,
+        });
+    }
+
+    let body = function
+        .body
         .into_iter()
         .map(|statement| resolver.statement(statement))
         .collect::<Result<Vec<_>, _>>()?;
 
-    Ok(ResolvedProgram {
-        statements,
-        slot_count: resolver.slots.len(),
-    })
+    Ok((
+        ResolvedFunction {
+            id,
+            name: function.name,
+            name_span: function.name_span,
+            parameters,
+            return_type: function.return_type,
+            body,
+            slot_count: resolver.slot_count,
+            span,
+        },
+        resolver.calls,
+    ))
 }
 
-impl Resolver {
+fn dependency_order(
+    functions: &[ResolvedFunction],
+    graph: &[Vec<(FunctionId, Span)>],
+) -> Result<Vec<FunctionId>, Diagnostic> {
+    // Kahn's algorithm with callee -> caller dependency edges. No Rust
+    // recursion is needed, even for long chains of function declarations.
+    let mut pending: Vec<usize> = graph.iter().map(Vec::len).collect();
+    let mut dependents = vec![Vec::new(); graph.len()];
+
+    for (caller, calls) in graph.iter().enumerate() {
+        for (callee, _) in calls {
+            dependents[callee.index()].push(FunctionId(caller));
+        }
+    }
+
+    let mut ready: VecDeque<_> = pending
+        .iter()
+        .enumerate()
+        .filter_map(|(index, count)| (*count == 0).then_some(FunctionId(index)))
+        .collect();
+
+    let mut order = Vec::with_capacity(graph.len());
+    while let Some(callee) = ready.pop_front() {
+        order.push(callee);
+        for caller in &dependents[callee.index()] {
+            pending[caller.index()] -= 1;
+            if pending[caller.index()] == 0 {
+                ready.push_back(*caller);
+            }
+        }
+    }
+
+    if order.len() != graph.len() {
+        // Walk remaining dependencies until a cycle edge is reached.
+        // This reports a call on a cycle, rather than a nonrecursive
+        // function which only happens to depend on the cycle.
+        let mut current = pending.iter().position(|count| *count > 0).ok_or_else(|| {
+            Diagnostic::error(
+                DiagnosticCode::InternalError,
+                "invalid function dependency graph",
+                None,
+            )
+        })?;
+        let mut visited = vec![false; graph.len()];
+        loop {
+            visited[current] = true;
+            let (callee, span) = graph[current]
+                .iter()
+                .copied()
+                .find(|(callee, _)| pending[callee.index()] > 0)
+                .ok_or_else(|| {
+                    Diagnostic::error(
+                        DiagnosticCode::InternalError,
+                        "invalid function dependency edge",
+                        None,
+                    )
+                })?;
+            if visited[callee.index()] {
+                return Err(Diagnostic::error(
+                    DiagnosticCode::UnsupportedFeature,
+                    format!(
+                        "recursive call to '{}' is not supported",
+                        functions[callee.index()].name
+                    ),
+                    Some(span),
+                ));
+            }
+            current = callee.index();
+        }
+    }
+
+    Ok(order)
+}
+
+impl<'a> Resolver<'a> {
+    fn new(functions: &'a HashMap<String, FunctionId>, in_function: bool) -> Self {
+        Self {
+            scopes: vec![HashMap::new()],
+            slot_count: 0,
+            functions,
+            in_function,
+            calls: Vec::new(),
+        }
+    }
+
+    fn is_callable_name(&self, name: &str) -> bool {
+        Builtin::lookup(name).is_some() || self.functions.contains_key(name)
+    }
+
+    fn protect_callable_name(&self, name: &str, span: Span) -> Result<(), Diagnostic> {
+        let kind = if Builtin::lookup(name).is_some() {
+            "builtin"
+        } else if self.functions.contains_key(name) {
+            "function"
+        } else {
+            return Ok(());
+        };
+
+        Err(Diagnostic::error(
+            DiagnosticCode::NameConflict,
+            format!("cannot assign to {kind} '{name}'"),
+            Some(span),
+        ))
+    }
+
+    fn lookup(&self, name: &str) -> Option<SlotId> {
+        self.scopes
+            .iter()
+            .rev()
+            .find_map(|scope| scope.get(name).copied())
+    }
+
+    fn block(&mut self, statements: Vec<LoweredStmt>) -> Result<Vec<ResolvedStmt>, Diagnostic> {
+        self.scopes.push(HashMap::new());
+
+        let result = statements
+            .into_iter()
+            .map(|statement| self.statement(statement))
+            .collect();
+
+        let _ = self.scopes.pop();
+
+        result
+    }
+
+    fn iteration_block(
+        &mut self,
+        name: String,
+        name_span: Span,
+        statements: Vec<LoweredStmt>,
+    ) -> Result<(SlotId, Vec<ResolvedStmt>), Diagnostic> {
+        // Iteration introduces a new local, without implicit shadowing.
+        if self.is_callable_name(&name) || self.lookup(&name).is_some() {
+            return Err(Diagnostic::error(
+                DiagnosticCode::NameConflict,
+                format!("iteration variable '{name}' conflicts with an existing name"),
+                Some(name_span),
+            ));
+        }
+
+        let slot = SlotId(self.slot_count);
+        self.slot_count += 1;
+        self.scopes.push(HashMap::from([(name, slot)]));
+        let result = statements
+            .into_iter()
+            .map(|statement| self.statement(statement))
+            .collect::<Result<Vec<_>, _>>();
+        let _ = self.scopes.pop();
+        Ok((slot, result?))
+    }
+
+    fn assignment_target(
+        &mut self,
+        name: String,
+        span: Span,
+    ) -> Result<(SlotId, AssignmentKind), Diagnostic> {
+        if let Some(slot) = self.lookup(&name) {
+            return Ok((slot, AssignmentKind::Update));
+        }
+        let slot = SlotId(self.slot_count);
+        let scope = self.scopes.last_mut().ok_or_else(|| {
+            Diagnostic::error(
+                DiagnosticCode::InternalError,
+                "missing variable scope",
+                Some(span),
+            )
+        })?;
+        scope.insert(name, slot);
+        self.slot_count += 1;
+        Ok((slot, AssignmentKind::Create))
+    }
+
     fn statement(&mut self, statement: LoweredStmt) -> Result<ResolvedStmt, Diagnostic> {
         let kind = match statement.kind {
+            LoweredStmtKind::Ask {
+                annotation,
+                name,
+                name_span,
+                prompt,
+            } => {
+                self.protect_callable_name(&name, name_span)?;
+                // Resolve the prompt before introducing a new variable.
+                let prompt = prompt
+                    .map(|value| self.expression(*value).map(Box::new))
+                    .transpose()?;
+                let (slot, action) = self.assignment_target(name, name_span)?;
+                ResolvedStmtKind::Ask {
+                    annotation,
+                    slot,
+                    action,
+                    name_span,
+                    prompt,
+                }
+            }
+            LoweredStmtKind::Function(_) => {
+                return Err(Diagnostic::error(
+                    DiagnosticCode::UnexpectedSyntax,
+                    "functions must be declared at the top level",
+                    Some(statement.span),
+                ));
+            }
+            LoweredStmtKind::Return(value) => {
+                if !self.in_function {
+                    return Err(Diagnostic::error(
+                        DiagnosticCode::UnexpectedSyntax,
+                        "'return' is only allowed inside a function",
+                        Some(statement.span),
+                    ));
+                }
+                ResolvedStmtKind::Return(
+                    value
+                        .map(|value| self.expression(*value).map(Box::new))
+                        .transpose()?,
+                )
+            }
             LoweredStmtKind::Binding {
+                annotation,
                 name,
                 name_span,
                 value,
             } => {
-                if Builtin::lookup(&name).is_some() {
-                    return Err(Diagnostic::error(
-                        DiagnosticCode::NameConflict,
-                        format!("cannot assign to builtin '{name}'"),
-                        Some(name_span),
-                    ));
-                }
+                self.protect_callable_name(&name, name_span)?;
 
                 let value = self.expression(value)?;
 
-                let (slot, action) = match self.slots.get(&name).copied() {
-                    Some(slot) => (slot, AssignmentKind::Update),
-
-                    None => {
-                        let slot = SlotId(self.slots.len());
-
-                        self.slots.insert(name, slot);
-
-                        (slot, AssignmentKind::Create)
-                    }
-                };
+                let (slot, action) = self.assignment_target(name, name_span)?;
 
                 ResolvedStmtKind::Assignment {
+                    annotation,
                     slot,
                     action,
                     name_span,
@@ -135,8 +511,66 @@ impl Resolver {
                 }
             }
 
+            LoweredStmtKind::IndexAssignment {
+                name,
+                name_span,
+                index,
+                value,
+            } => {
+                self.protect_callable_name(&name, name_span)?;
+                let slot = self.lookup(&name).ok_or_else(|| {
+                    Diagnostic::error(
+                        DiagnosticCode::UndefinedName,
+                        format!("undefined variable '{name}'"),
+                        Some(name_span),
+                    )
+                })?;
+
+                ResolvedStmtKind::IndexAssignment {
+                    slot,
+                    name_span,
+                    index: Box::new(self.expression(*index)?),
+                    value: self.expression(value)?,
+                }
+            }
+
             LoweredStmtKind::Call(expression) => {
                 ResolvedStmtKind::Call(self.expression(expression)?)
+            }
+
+            LoweredStmtKind::For {
+                name,
+                name_span,
+                iterable,
+                body,
+            } => {
+                let iterable = self.expression(iterable)?;
+                let (slot, body) = self.iteration_block(name, name_span, body)?;
+                ResolvedStmtKind::For {
+                    slot,
+                    name_span,
+                    iterable,
+                    body,
+                }
+            }
+
+            LoweredStmtKind::If {
+                branches,
+                else_body,
+            } => {
+                let mut resolved_branches = Vec::with_capacity(branches.len());
+
+                for (condition, body) in branches {
+                    // The condition is evaluated in the enclosing scope.
+                    let condition = self.expression(condition)?;
+                    let body = self.block(body)?;
+                    resolved_branches.push((condition, body));
+                }
+
+                ResolvedStmtKind::If {
+                    branches: resolved_branches,
+                    else_body: else_body.map(|body| self.block(body)).transpose()?,
+                }
             }
         };
 
@@ -146,18 +580,51 @@ impl Resolver {
         })
     }
 
-    fn expression(&self, expression: LoweredExpr) -> Result<ResolvedExpr, Diagnostic> {
+    fn expression(&mut self, expression: LoweredExpr) -> Result<ResolvedExpr, Diagnostic> {
         let LoweredExpr { kind, span } = expression;
 
         let kind = match kind {
             LoweredExprKind::Integer(value) => ResolvedExprKind::Integer(value),
+            LoweredExprKind::Float(value) => ResolvedExprKind::Float(value),
 
             LoweredExprKind::Text(value) => ResolvedExprKind::Text(value),
 
+            LoweredExprKind::Interpolated(parts) => {
+                let mut resolved = Vec::with_capacity(parts.len());
+                for part in parts {
+                    resolved.push(match part {
+                        TextPart::Literal(value) => TextPart::Literal(value),
+                        TextPart::Value(expression) => {
+                            TextPart::Value(self.expression(expression)?)
+                        }
+                    });
+                }
+                ResolvedExprKind::Interpolated(resolved)
+            }
+
             LoweredExprKind::Bool(value) => ResolvedExprKind::Bool(value),
 
+            LoweredExprKind::List(items) => ResolvedExprKind::List(
+                items
+                    .into_iter()
+                    .map(|item| self.expression(item))
+                    .collect::<Result<Vec<_>, _>>()?,
+            ),
+
+            LoweredExprKind::Index { target, index } => ResolvedExprKind::Index {
+                target: Box::new(self.expression(*target)?),
+                index: Box::new(self.expression(*index)?),
+            },
+
             LoweredExprKind::Name(name) => {
-                let slot = self.slots.get(&name).copied().ok_or_else(|| {
+                if self.functions.contains_key(&name) {
+                    return Err(Diagnostic::error(
+                        DiagnosticCode::InvalidSignature,
+                        format!("function '{name}' must be called; functions are not values"),
+                        Some(span),
+                    ));
+                }
+                let slot = self.lookup(&name).ok_or_else(|| {
                     Diagnostic::error(
                         DiagnosticCode::UndefinedName,
                         format!("undefined variable '{name}'"),
@@ -183,8 +650,10 @@ impl Resolver {
             },
 
             LoweredExprKind::Call { callee, args } => {
-                let builtin = Builtin::lookup(&callee).ok_or_else(|| {
-                    if self.slots.contains_key(&callee) {
+                let builtin = Builtin::lookup(&callee);
+                let function = self.functions.get(&callee).copied();
+                if builtin.is_none() && function.is_none() {
+                    let diagnostic = if self.lookup(&callee).is_some() {
                         Diagnostic::error(
                             DiagnosticCode::InvalidSignature,
                             format!("'{callee}' is not callable"),
@@ -196,17 +665,28 @@ impl Resolver {
                             format!("undefined function '{callee}'"),
                             Some(span),
                         )
-                    }
-                })?;
+                    };
+                    return Err(diagnostic);
+                }
 
                 let args = args
                     .into_iter()
                     .map(|argument| self.expression(argument))
                     .collect::<Result<Vec<_>, _>>()?;
 
-                ResolvedExprKind::Call {
-                    callee: builtin,
-                    args,
+                if let Some(callee) = builtin {
+                    ResolvedExprKind::Call { callee, args }
+                } else if let Some(callee) = function {
+                    if self.in_function {
+                        self.calls.push((callee, span));
+                    }
+                    ResolvedExprKind::FunctionCall { callee, args }
+                } else {
+                    return Err(Diagnostic::error(
+                        DiagnosticCode::InternalError,
+                        "missing resolved callable",
+                        Some(span),
+                    ));
                 }
             }
         };
@@ -345,5 +825,509 @@ mod tests {
     #[test]
     fn defers_types_and_arity_to_checker() {
         assert!(resolve("show()\nshow(1, 2)\nx = \"10\" + 5").is_ok());
+    }
+
+    #[test]
+    fn resolves_outer_updates_and_unique_branch_slots() {
+        let program = resolve(
+            "total = 10\nif (true):\n    total = total + 5\n    local = 1\nelse:\n    local = \"outro\"\nafter = 3",
+        )
+        .unwrap();
+
+        assert_eq!(program.slot_count, 4);
+
+        let ResolvedStmtKind::If {
+            branches,
+            else_body,
+        } = &program.statements[1].kind
+        else {
+            panic!("expected conditional");
+        };
+
+        assert!(matches!(
+            &branches[0].1[0].kind,
+            ResolvedStmtKind::Assignment {
+                slot: SlotId(0),
+                action: AssignmentKind::Update,
+                ..
+            }
+        ));
+
+        assert!(matches!(
+            &branches[0].1[1].kind,
+            ResolvedStmtKind::Assignment {
+                slot: SlotId(1),
+                action: AssignmentKind::Create,
+                ..
+            }
+        ));
+
+        assert!(matches!(
+            &else_body.as_ref().unwrap()[0].kind,
+            ResolvedStmtKind::Assignment {
+                slot: SlotId(2),
+                action: AssignmentKind::Create,
+                ..
+            }
+        ));
+
+        assert!(matches!(
+            &program.statements[2].kind,
+            ResolvedStmtKind::Assignment {
+                slot: SlotId(3),
+                action: AssignmentKind::Create,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn rejects_names_outside_their_branch() {
+        for text in [
+            "if (true):\n    x = 1\nshow x",
+            "if (true):\n    x = 1\nelse:\n    show x",
+            "if (true):\n    x = true\nelse if (x):\n    show 1",
+            "if (true):\n    x = 1\nelse:\n    x = 2\nshow x",
+            "if (true):\n    if (true):\n        x = 1\n    show x",
+        ] {
+            let error = resolve(text).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::UndefinedName, "{text}");
+        }
+    }
+
+    #[test]
+    fn allows_nested_access_and_rejects_undefined_names_in_unselected_branches() {
+        assert!(
+            resolve("if (true):\n    x = 1\n    if (true):\n        x = x + 1\n    show x").is_ok()
+        );
+        let error = resolve("if (false):\n    show unknown\nelse:\n    show 1").unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::UndefinedName);
+    }
+
+    #[test]
+    fn protects_builtin_names_in_blocks() {
+        let error = resolve("if (false):\n    show = 10").unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::NameConflict);
+    }
+
+    #[test]
+    fn resolves_iteration_bindings_and_protects_names() {
+        assert!(resolve("soma = 0\nfor n in [1, 2]:\n    soma = soma + n\nshow soma").is_ok());
+        assert!(resolve("for n in [1]:\n    show n\nfor n in [2]:\n    show n").is_ok());
+        for text in [
+            "n = 1\nfor n in [2]:\n    show n",
+            "for len in [1]:\n    show len",
+            "for n in [1]:\n    for n in [2]:\n        show n",
+            "len = 10",
+        ] {
+            let error = resolve(text).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::NameConflict, "{text}");
+        }
+    }
+
+    #[test]
+    fn iteration_names_and_body_locals_do_not_escape() {
+        for text in [
+            "for n in [n]:\n    show n",
+            "for n in [1]:\n    show n\nshow n",
+            "for n in [1]:\n    x = n\nshow x",
+        ] {
+            let error = resolve(text).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::UndefinedName, "{text}");
+        }
+        assert!(resolve("for n in [1]:\n    show n\nn = 2\nshow n").is_ok());
+    }
+
+    #[test]
+    fn resolves_interpolated_variable_to_existing_slot() {
+        let program = resolve("nome = \"Gabriel\"\nshow \"Olá {nome}\"").unwrap();
+        let ResolvedStmtKind::Call(call) = &program.statements[1].kind else {
+            panic!("expected call");
+        };
+        let ResolvedExprKind::Call { args, .. } = &call.kind else {
+            panic!("expected call expression");
+        };
+        let ResolvedExprKind::Interpolated(parts) = &args[0].kind else {
+            panic!("expected interpolated text");
+        };
+        let TextPart::Value(name) = &parts[1] else {
+            panic!("expected variable");
+        };
+        assert_eq!(name.kind, ResolvedExprKind::Variable(SlotId(0)));
+    }
+
+    #[test]
+    fn rejects_undefined_interpolation_names_even_in_unreachable_code() {
+        for text in [
+            "show \"{ausente}\"",
+            "if false:\n    show \"{ausente}\"",
+            "if true:\n    ausente = 10\nshow \"{ausente}\"",
+        ] {
+            let error = resolve(text).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::UndefinedName);
+            let span = error.primary_span.unwrap();
+            assert_eq!(&text[span.start_byte()..span.end_byte()], "ausente");
+        }
+    }
+
+    #[test]
+    fn resolves_indexed_assignment_without_creating_slots() {
+        let program =
+            resolve("numeros = [1, 2]\ni = 0\nif true:\n    numeros[i] = numeros[1]").unwrap();
+        assert_eq!(program.slot_count, 2);
+        let ResolvedStmtKind::If { branches, .. } = &program.statements[2].kind else {
+            panic!("expected conditional");
+        };
+        let ResolvedStmtKind::IndexAssignment {
+            slot, index, value, ..
+        } = &branches[0].1[0].kind
+        else {
+            panic!("expected indexed assignment");
+        };
+        assert_eq!(*slot, SlotId(0));
+        assert_eq!(index.kind, ResolvedExprKind::Variable(SlotId(1)));
+        let ResolvedExprKind::Index { target, .. } = &value.kind else {
+            panic!("expected indexed expression");
+        };
+        assert_eq!(target.kind, ResolvedExprKind::Variable(SlotId(0)));
+    }
+
+    #[test]
+    fn rejects_undefined_index_targets_and_expressions() {
+        for text in [
+            "numeros[0] = 1",
+            "show numeros[0]",
+            "numeros = [1]\nshow numeros[i]",
+            "numeros = [1]\nnumeros[i] = 2",
+            "numeros = [1]\nnumeros[0] = ausente",
+            "if true:\n    numeros = [1]\nnumeros[0] = 2",
+        ] {
+            assert_eq!(
+                resolve(text).unwrap_err().code,
+                DiagnosticCode::UndefinedName,
+                "{text}"
+            );
+        }
+        assert_eq!(
+            resolve("show[0] = 1").unwrap_err().code,
+            DiagnosticCode::NameConflict
+        );
+    }
+
+    #[test]
+    fn resolves_independent_function_frames_and_parameter_slots() {
+        let program = resolve(
+            "a = 10\nfn simples(a, b):\n    local = a * b\n    return local\nfn avancada(int a, int b) -> int:\n    local = a + b\n    local\nresultado = simples(a, 2)\nshow avancada(resultado, 3)",
+        ).unwrap();
+        assert_eq!(program.slot_count, 2);
+        assert_eq!(program.statements.len(), 3);
+        assert_eq!(program.functions.len(), 2);
+        assert_eq!(program.function_order, vec![FunctionId(0), FunctionId(1)]);
+
+        for (id, function) in program.functions.iter().enumerate() {
+            assert_eq!(function.id, FunctionId(id));
+            assert_eq!(function.parameters.len(), 2);
+            assert_eq!(function.parameters[0].slot, SlotId(0));
+            assert_eq!(function.parameters[1].slot, SlotId(1));
+            assert_eq!(function.slot_count, 3);
+            let ResolvedStmtKind::Assignment {
+                slot,
+                action,
+                value,
+                ..
+            } = &function.body[0].kind
+            else {
+                panic!("expected assignment");
+            };
+            assert_eq!(*slot, SlotId(2));
+            assert_eq!(*action, AssignmentKind::Create);
+            let ResolvedExprKind::Binary { left, right, .. } = &value.kind else {
+                panic!("expected binary expression");
+            };
+            assert_eq!(left.kind, ResolvedExprKind::Variable(SlotId(0)));
+            assert_eq!(right.kind, ResolvedExprKind::Variable(SlotId(1)));
+            let ResolvedStmtKind::Return(Some(value)) = &function.body[1].kind else {
+                panic!("expected return");
+            };
+            assert_eq!(value.kind, ResolvedExprKind::Variable(SlotId(2)));
+        }
+
+        assert_eq!(program.functions[0].parameters[0].annotation, None);
+        assert_eq!(
+            program.functions[1].parameters[0].annotation,
+            Some(ScalarType::Int)
+        );
+        assert_eq!(program.functions[1].return_type, Some(ScalarType::Int));
+
+        let ResolvedStmtKind::Assignment { value, .. } = &program.statements[1].kind else {
+            panic!("expected assignment");
+        };
+        let ResolvedExprKind::FunctionCall { callee, args } = &value.kind else {
+            panic!("expected function call");
+        };
+        assert_eq!(*callee, FunctionId(0));
+        assert_eq!(args[0].kind, ResolvedExprKind::Variable(SlotId(0)));
+
+        let ResolvedStmtKind::Call(call) = &program.statements[2].kind else {
+            panic!("expected call");
+        };
+        let ResolvedExprKind::Call { callee, args } = &call.kind else {
+            panic!("expected builtin show");
+        };
+        assert_eq!(*callee, Builtin::Show);
+        let ResolvedExprKind::FunctionCall { callee, args } = &args[0].kind else {
+            panic!("expected nested function call");
+        };
+        assert_eq!(*callee, FunctionId(1));
+        assert_eq!(args[0].kind, ResolvedExprKind::Variable(SlotId(1)));
+    }
+
+    #[test]
+    fn resolves_forward_calls_and_orders_callees_before_callers() {
+        let program = resolve(
+            "show primeiro(2)\nfn primeiro(n):\n    return ultimo(n) + ultimo(n)\nfn ultimo(n):\n    return n * 2",
+        ).unwrap();
+        assert_eq!(program.functions.len(), 2);
+        assert_eq!(program.function_order, vec![FunctionId(1), FunctionId(0)]);
+        let ResolvedStmtKind::Return(Some(value)) = &program.functions[0].body[0].kind else {
+            panic!("expected return");
+        };
+        let ResolvedExprKind::Binary { left, right, .. } = &value.kind else {
+            panic!("expected addition");
+        };
+        for expression in [left, right] {
+            let ResolvedExprKind::FunctionCall { callee, .. } = &expression.kind else {
+                panic!("expected call");
+            };
+            assert_eq!(*callee, FunctionId(1));
+        }
+    }
+
+    #[test]
+    fn resolves_nested_block_returns_and_parameter_updates() {
+        let program = resolve("fn alterar(n):\n    if true:\n        n = n + 1\n        local = n\n        return local\n    return n").unwrap();
+        let function = &program.functions[0];
+        assert_eq!(function.slot_count, 2);
+        let ResolvedStmtKind::If { branches, .. } = &function.body[0].kind else {
+            panic!("expected if");
+        };
+        assert!(matches!(
+            &branches[0].1[0].kind,
+            ResolvedStmtKind::Assignment {
+                slot: SlotId(0),
+                action: AssignmentKind::Update,
+                ..
+            }
+        ));
+        assert!(matches!(
+            &branches[0].1[1].kind,
+            ResolvedStmtKind::Assignment {
+                slot: SlotId(1),
+                action: AssignmentKind::Create,
+                ..
+            }
+        ));
+        let ResolvedStmtKind::Return(Some(value)) = &branches[0].1[2].kind else {
+            panic!("expected return");
+        };
+        assert_eq!(value.kind, ResolvedExprKind::Variable(SlotId(1)));
+    }
+
+    #[test]
+    fn resolves_unit_return_and_parameters_inside_interpolation() {
+        let program =
+            resolve("fn cumprimentar(nome):\n    show \"Oi {nome}\"\n    return").unwrap();
+        let function = &program.functions[0];
+        assert_eq!(function.slot_count, 1);
+        let ResolvedStmtKind::Call(call) = &function.body[0].kind else {
+            panic!("expected call");
+        };
+        let ResolvedExprKind::Call { args, .. } = &call.kind else {
+            panic!("expected builtin call");
+        };
+        let ResolvedExprKind::Interpolated(parts) = &args[0].kind else {
+            panic!("expected interpolation");
+        };
+        let TextPart::Value(value) = &parts[1] else {
+            panic!("expected variable");
+        };
+        assert_eq!(value.kind, ResolvedExprKind::Variable(SlotId(0)));
+        assert!(matches!(
+            &function.body[1].kind,
+            ResolvedStmtKind::Return(None)
+        ));
+    }
+
+    #[test]
+    fn rejects_function_name_conflicts_in_declarations_bindings_and_iterations() {
+        for source in [
+            "fn show():\n    return 1",
+            "fn f():\n    return 1\nfn f():\n    return 2",
+            "f = 1\nfn f():\n    return 2",
+            "fn f():\n    return 1\nf = 2",
+            "fn f():\n    return 1\nif true:\n    f = 2",
+            "fn f():\n    return 1\nfor f in [1]:\n    show f",
+            "fn f():\n    return 1\nf[0] = 2",
+            "fn f():\n    return 1\nfn g():\n    f = 1\n    return f",
+        ] {
+            let error = resolve(source).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::NameConflict, "{source}");
+            assert!(error.primary_span.is_some());
+        }
+    }
+
+    #[test]
+    fn rejects_duplicate_parameters_and_callable_parameter_names() {
+        for source in [
+            "fn f(a, a):\n    return a",
+            "fn f(int a, text a) -> int:\n    1",
+            "fn f(show):\n    return show",
+            "fn f(f):\n    return f",
+            "fn f(g):\n    return g\nfn g():\n    return 1",
+        ] {
+            assert_eq!(
+                resolve(source).unwrap_err().code,
+                DiagnosticCode::NameConflict,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_global_captures_and_locals_escaping_function_frames() {
+        for source in [
+            "global = 7\nfn f():\n    return global",
+            "fn f():\n    return global\nglobal = 7",
+            "fn f(n):\n    return n\nshow n",
+            "fn f():\n    local = 1\n    return local\nfn g():\n    return local",
+            "fn f():\n    if true:\n        tmp = 1\n    return tmp",
+        ] {
+            assert_eq!(
+                resolve(source).unwrap_err().code,
+                DiagnosticCode::UndefinedName,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_unknown_calls_and_first_class_functions_even_when_unused() {
+        assert_eq!(
+            resolve("fn f():\n    if false:\n        return desconhecido()\n    return 1")
+                .unwrap_err()
+                .code,
+            DiagnosticCode::UndefinedName,
+        );
+        for source in [
+            "fn f(n):\n    return n(1)",
+            "fn f():\n    return 1\nshow f",
+            "fn f():\n    return 1\nfn g():\n    return f",
+        ] {
+            assert_eq!(
+                resolve(source).unwrap_err().code,
+                DiagnosticCode::InvalidSignature,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_direct_and_indirect_recursion_in_all_branches() {
+        for source in [
+            "fn f(n):\n    return f(n)",
+            "fn f(n):\n    return g(n)\nfn g(n):\n    return f(n)",
+            "fn f(n):\n    if false:\n        return f(n)\n    return n",
+            "fn depender(n):\n    return b(n)\nfn a(n):\n    return b(n)\nfn b(n):\n    return a(n)",
+        ] {
+            let error = resolve(source).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::UnsupportedFeature, "{source}");
+            assert!(error.message.contains("recursive call"));
+            let span = error.primary_span.unwrap();
+            let call = &source[span.start_byte()..span.end_byte()];
+            assert!(matches!(call, "f(n)" | "g(n)" | "a(n)" | "b(n)"), "{call}");
+        }
+    }
+
+    #[test]
+    fn handles_long_acyclic_function_dependency_chains_iteratively() {
+        const LENGTH: usize = 512;
+        let mut source = String::new();
+        for n in 0..LENGTH - 1 {
+            source.push_str(&format!("fn f{n}(x):\n    return f{}(x)\n", n + 1));
+        }
+        source.push_str(&format!("fn f{}(x):\n    return x", LENGTH - 1));
+        let program = resolve(&source).unwrap();
+        assert_eq!(program.functions.len(), LENGTH);
+        assert_eq!(program.function_order.len(), LENGTH);
+        assert_eq!(
+            program.function_order.first(),
+            Some(&FunctionId(LENGTH - 1))
+        );
+        assert_eq!(program.function_order.last(), Some(&FunctionId(0)));
+    }
+
+    #[test]
+    fn user_call_arity_and_types_remain_checker_responsibility() {
+        assert!(resolve("fn f(int n) -> int:\n    n\nshow f()\nshow f(true, 2)").is_ok());
+    }
+
+    #[test]
+    fn resolves_float_literals_without_early_numeric_conversion() {
+        let program = resolve("float peso = 12.50\nshow peso").unwrap();
+        let ResolvedStmtKind::Assignment {
+            annotation, value, ..
+        } = &program.statements[0].kind
+        else {
+            panic!("expected assignment");
+        };
+        assert_eq!(*annotation, Some(ScalarType::Float));
+        assert_eq!(value.kind, ResolvedExprKind::Float("12.50".into()));
+    }
+
+    #[test]
+    fn resolves_ask_create_and_updates_using_the_same_slot() {
+        let program =
+            resolve("ask int idade\nask idade = \"Anterior: {idade}\"\nshow idade").unwrap();
+        assert_eq!(program.slot_count, 1);
+        assert!(matches!(
+            &program.statements[0].kind,
+            ResolvedStmtKind::Ask {
+                slot: SlotId(0),
+                action: AssignmentKind::Create,
+                ..
+            }
+        ));
+        assert!(matches!(
+            &program.statements[1].kind,
+            ResolvedStmtKind::Ask {
+                slot: SlotId(0),
+                action: AssignmentKind::Update,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn protects_ask_names_and_resolves_prompts_before_new_slots() {
+        for source in ["ask nome = \"{nome}\"", "if true:\n    ask nome\nshow nome"] {
+            assert_eq!(
+                resolve(source).unwrap_err().code,
+                DiagnosticCode::UndefinedName
+            );
+        }
+        for source in ["ask show", "fn ler():\n    return 1\nask ler", "ask len"] {
+            assert_eq!(
+                resolve(source).unwrap_err().code,
+                DiagnosticCode::NameConflict
+            );
+        }
+    }
+
+    #[test]
+    fn includes_calls_inside_ask_prompts_in_function_dependencies() {
+        let program = resolve("fn ler():\n    ask nome = mensagem()\n    return nome\nfn mensagem():\n    return \"Nome: \"").unwrap();
+        assert_eq!(program.function_order, vec![FunctionId(1), FunctionId(0)]);
+        let error = resolve("fn ler():\n    ask nome = ler()\n    return nome").unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::UnsupportedFeature);
     }
 }

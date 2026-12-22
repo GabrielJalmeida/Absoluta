@@ -1,0 +1,4 @@
+if true:
+    show "Dentro do bloco"
+
+show "Fora do bloco"

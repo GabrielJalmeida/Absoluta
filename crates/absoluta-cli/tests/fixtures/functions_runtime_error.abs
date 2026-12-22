@@ -1,0 +1,6 @@
+fn falha(n):
+    show "dentro"
+    return 10 / n
+show "antes"
+show falha(0)
+show "depois"

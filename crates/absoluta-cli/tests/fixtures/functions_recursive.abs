@@ -1,0 +1,5 @@
+fn primeiro(n):
+    return segundo(n)
+fn segundo(n):
+    return primeiro(n)
+show primeiro(1)

@@ -1,20 +1,68 @@
 use crate::diag::{Diagnostic, DiagnosticCode};
+use crate::float::FiniteFloat;
+use crate::infer::{Signature, infer_signatures};
 use crate::intent::Builtin;
 use crate::resolve::{
-    AssignmentKind, ResolvedExpr, ResolvedExprKind, ResolvedProgram, ResolvedStmt,
+    AssignmentKind, FunctionId, ResolvedExpr, ResolvedExprKind, ResolvedProgram, ResolvedStmt,
     ResolvedStmtKind, SlotId,
 };
 use crate::source::Span;
-use crate::syntax::{BinaryOp, UnaryOp};
+use crate::syntax::{BinaryOp, ScalarType, TextPart, UnaryOp};
 use crate::types::Type;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct CheckedProgram {
     statements: Vec<CheckedStmt>,
     slot_types: Vec<Type>,
+    functions: Vec<CheckedFunction>,
 }
 
 impl CheckedProgram {
+    pub fn statements(&self) -> &[CheckedStmt] {
+        &self.statements
+    }
+
+    pub fn slot_types(&self) -> &[Type] {
+        &self.slot_types
+    }
+
+    pub fn functions(&self) -> &[CheckedFunction] {
+        &self.functions
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct CheckedFunction {
+    id: FunctionId,
+    name: String,
+    span: Span,
+    parameter_types: Vec<Type>,
+    return_type: Type,
+    statements: Vec<CheckedStmt>,
+    slot_types: Vec<Type>,
+}
+
+impl CheckedFunction {
+    pub fn id(&self) -> FunctionId {
+        self.id
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn span(&self) -> Span {
+        self.span
+    }
+
+    pub fn parameter_types(&self) -> &[Type] {
+        &self.parameter_types
+    }
+
+    pub fn return_type(&self) -> Type {
+        self.return_type
+    }
+
     pub fn statements(&self) -> &[CheckedStmt] {
         &self.statements
     }
@@ -32,6 +80,15 @@ pub struct CheckedStmt {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CheckedStmtKind {
+    Ask {
+        slot: SlotId,
+        action: AssignmentKind,
+        name_span: Span,
+        input_type: ScalarType,
+        prompt: Option<Box<CheckedExpr>>,
+    },
+    Return(Option<Box<CheckedExpr>>),
+
     Assignment {
         slot: SlotId,
         action: AssignmentKind,
@@ -39,7 +96,26 @@ pub enum CheckedStmtKind {
         value: CheckedExpr,
     },
 
+    IndexAssignment {
+        slot: SlotId,
+        name_span: Span,
+        index: Box<CheckedExpr>,
+        value: CheckedExpr,
+    },
+
     Call(CheckedExpr),
+
+    For {
+        slot: SlotId,
+        name_span: Span,
+        iterable: CheckedExpr,
+        body: Vec<CheckedStmt>,
+    },
+
+    If {
+        branches: Vec<(CheckedExpr, Vec<CheckedStmt>)>,
+        else_body: Option<Vec<CheckedStmt>>,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -52,8 +128,15 @@ pub struct CheckedExpr {
 #[derive(Debug, PartialEq, Eq)]
 pub enum CheckedExprKind {
     Integer(i64),
+    Float(FiniteFloat),
     Text(String),
+    Interpolated(Vec<TextPart<CheckedExpr>>),
     Bool(bool),
+    List(Vec<CheckedExpr>),
+    Index {
+        target: Box<CheckedExpr>,
+        index: Box<CheckedExpr>,
+    },
     Variable(SlotId),
 
     Unary {
@@ -71,22 +154,56 @@ pub enum CheckedExprKind {
         callee: Builtin,
         args: Vec<CheckedExpr>,
     },
+    FunctionCall {
+        callee: FunctionId,
+        args: Vec<CheckedExpr>,
+    },
 }
 
-struct TypeChecker {
+struct TypeChecker<'a> {
     slot_types: Vec<Type>,
+    signatures: &'a [Signature],
+    return_type: Option<Type>,
 }
 
 pub fn check_program(program: ResolvedProgram) -> Result<CheckedProgram, Diagnostic> {
+    let signatures = infer_signatures(&program)?;
+    let mut functions = Vec::with_capacity(program.functions.len());
+
+    for function in program.functions {
+        let signature = signatures.get(function.id.index()).ok_or_else(|| {
+            internal_error("missing function signature", Some(function.name_span))
+        })?;
+        let mut checker = TypeChecker {
+            slot_types: signature.parameters.clone(),
+            signatures: &signatures,
+            return_type: Some(signature.result),
+        };
+        let statements = checker.block(function.body)?;
+        if checker.slot_types.len() != function.slot_count {
+            return Err(internal_error(
+                "inconsistent function slot count",
+                Some(function.span),
+            ));
+        }
+        functions.push(CheckedFunction {
+            id: function.id,
+            name: function.name,
+            span: function.span,
+            parameter_types: signature.parameters.clone(),
+            return_type: signature.result,
+            statements,
+            slot_types: checker.slot_types,
+        });
+    }
+
     let mut checker = TypeChecker {
         slot_types: Vec::new(),
+        signatures: &signatures,
+        return_type: None,
     };
 
-    let statements = program
-        .statements
-        .into_iter()
-        .map(|statement| checker.statement(statement))
-        .collect::<Result<Vec<_>, _>>()?;
+    let statements = checker.block(program.statements)?;
 
     if checker.slot_types.len() != program.slot_count {
         return Err(internal_error("inconsistent slot count", None));
@@ -95,19 +212,114 @@ pub fn check_program(program: ResolvedProgram) -> Result<CheckedProgram, Diagnos
     Ok(CheckedProgram {
         statements,
         slot_types: checker.slot_types,
+        functions,
     })
 }
 
-impl TypeChecker {
+impl TypeChecker<'_> {
     fn statement(&mut self, statement: ResolvedStmt) -> Result<CheckedStmt, Diagnostic> {
         let kind = match statement.kind {
+            ResolvedStmtKind::Ask {
+                annotation,
+                slot,
+                action,
+                name_span,
+                prompt,
+            } => {
+                let prompt = prompt
+                    .map(|value| self.expression(*value).map(Box::new))
+                    .transpose()?;
+                if let Some(value) = &prompt
+                    && value.ty != Type::Text
+                {
+                    return Err(type_error("ask prompt must be Text", value.span));
+                }
+                let input_type = match action {
+                    AssignmentKind::Create => {
+                        let ty = annotation.unwrap_or(ScalarType::Text);
+                        if slot.index() != self.slot_types.len() {
+                            return Err(internal_error(
+                                "invalid input slot creation",
+                                Some(name_span),
+                            ));
+                        }
+                        self.slot_types.push(Type::from_scalar(ty));
+                        ty
+                    }
+                    AssignmentKind::Update => {
+                        let existing =
+                            self.slot_type(slot, name_span)?
+                                .as_scalar()
+                                .ok_or_else(|| {
+                                    type_error("ask requires a scalar variable", name_span)
+                                })?;
+                        if annotation.is_some_and(|ty| ty != existing) {
+                            return Err(type_error(
+                                "input annotation cannot change the variable type",
+                                name_span,
+                            ));
+                        }
+                        existing
+                    }
+                };
+                CheckedStmtKind::Ask {
+                    slot,
+                    action,
+                    name_span,
+                    input_type,
+                    prompt,
+                }
+            }
+            ResolvedStmtKind::Return(value) => {
+                let expected = self.return_type.ok_or_else(|| {
+                    internal_error("return outside function", Some(statement.span))
+                })?;
+                let value = value
+                    .map(|value| {
+                        self.expression_with_list_context(*value, expected.list_element())
+                            .map(Box::new)
+                    })
+                    .transpose()?;
+                let actual = value.as_ref().map_or(Type::Unit, |value| value.ty);
+                if actual != expected || (value.is_some() && actual == Type::Unit) {
+                    return Err(type_error(
+                        format!(
+                            "function returns {}, expected {}",
+                            actual.as_str(),
+                            expected.as_str()
+                        ),
+                        statement.span,
+                    ));
+                }
+                CheckedStmtKind::Return(value)
+            }
             ResolvedStmtKind::Assignment {
+                annotation,
                 slot,
                 action,
                 name_span,
                 value,
             } => {
-                let value = self.expression(value)?;
+                let existing_type = match action {
+                    AssignmentKind::Create => None,
+                    AssignmentKind::Update => Some(self.slot_type(slot, name_span)?),
+                };
+                let context = existing_type.and_then(Type::list_element).or(annotation);
+                let value = self.expression_with_list_context(value, context)?;
+
+                if let Some(expected) = annotation
+                    && value.ty.as_scalar() != Some(expected)
+                    && value.ty.list_element() != Some(expected)
+                {
+                    return Err(type_error(
+                        format!(
+                            "type annotation {} does not match {}",
+                            Type::from_scalar(expected).as_str(),
+                            value.ty.as_str()
+                        ),
+                        value.span,
+                    ));
+                }
 
                 if value.ty == Type::Unit {
                     return Err(type_error("cannot assign a Unit value", value.span));
@@ -146,10 +358,43 @@ impl TypeChecker {
                 }
             }
 
+            ResolvedStmtKind::IndexAssignment {
+                slot,
+                name_span,
+                index,
+                value,
+            } => {
+                let target_type = self.slot_type(slot, name_span)?;
+                let element = indexed_element_type(target_type, name_span)?;
+                let index = self.check_index(*index)?;
+                let value = self.expression(value)?;
+
+                if value.ty != element {
+                    return Err(type_error(
+                        format!(
+                            "cannot assign {} to list element of type {}",
+                            value.ty.as_str(),
+                            element.as_str()
+                        ),
+                        value.span,
+                    ));
+                }
+
+                CheckedStmtKind::IndexAssignment {
+                    slot,
+                    name_span,
+                    index: Box::new(index),
+                    value,
+                }
+            }
+
             ResolvedStmtKind::Call(expression) => {
                 let expression = self.expression(expression)?;
 
-                if !matches!(&expression.kind, CheckedExprKind::Call { .. }) {
+                if !matches!(
+                    &expression.kind,
+                    CheckedExprKind::Call { .. } | CheckedExprKind::FunctionCall { .. }
+                ) {
                     return Err(internal_error(
                         "expected call expression",
                         Some(expression.span),
@@ -157,6 +402,61 @@ impl TypeChecker {
                 }
 
                 CheckedStmtKind::Call(expression)
+            }
+
+            ResolvedStmtKind::For {
+                slot,
+                name_span,
+                iterable,
+                body,
+            } => {
+                let iterable = self.expression(iterable)?;
+                let element_type = iterable.ty.list_element().ok_or_else(|| {
+                    type_error(
+                        format!("for expects a list, got {}", iterable.ty.as_str()),
+                        iterable.span,
+                    )
+                })?;
+                if slot.index() != self.slot_types.len() {
+                    return Err(internal_error(
+                        "invalid iteration slot creation",
+                        Some(name_span),
+                    ));
+                }
+                self.slot_types.push(Type::from_scalar(element_type));
+                let body = self.block(body)?;
+                CheckedStmtKind::For {
+                    slot,
+                    name_span,
+                    iterable,
+                    body,
+                }
+            }
+
+            ResolvedStmtKind::If {
+                branches,
+                else_body,
+            } => {
+                let mut checked_branches = Vec::with_capacity(branches.len());
+
+                for (condition, body) in branches {
+                    let condition = self.expression(condition)?;
+
+                    if condition.ty != Type::Bool {
+                        return Err(type_error(
+                            format!("condition must be Bool, got {}", condition.ty.as_str()),
+                            condition.span,
+                        ));
+                    }
+
+                    let body = self.block(body)?;
+                    checked_branches.push((condition, body));
+                }
+
+                CheckedStmtKind::If {
+                    branches: checked_branches,
+                    else_body: else_body.map(|body| self.block(body)).transpose()?,
+                }
             }
         };
 
@@ -166,6 +466,15 @@ impl TypeChecker {
         })
     }
 
+    fn block(&mut self, statements: Vec<ResolvedStmt>) -> Result<Vec<CheckedStmt>, Diagnostic> {
+        // All branches are type-checked in source order. Slot IDs are unique
+        // across scopes, so the static slot table retains types of local slots.
+        statements
+            .into_iter()
+            .map(|statement| self.statement(statement))
+            .collect()
+    }
+
     fn slot_type(&self, slot: SlotId, span: Span) -> Result<Type, Diagnostic> {
         self.slot_types
             .get(slot.index())
@@ -173,7 +482,26 @@ impl TypeChecker {
             .ok_or_else(|| internal_error("invalid variable slot", Some(span)))
     }
 
+    fn check_index(&self, expression: ResolvedExpr) -> Result<CheckedExpr, Diagnostic> {
+        let index = self.expression(expression)?;
+        if index.ty != Type::Int {
+            return Err(type_error(
+                format!("list index must be Int, got {}", index.ty.as_str()),
+                index.span,
+            ));
+        }
+        Ok(index)
+    }
+
     fn expression(&self, expression: ResolvedExpr) -> Result<CheckedExpr, Diagnostic> {
+        self.expression_with_list_context(expression, None)
+    }
+
+    fn expression_with_list_context(
+        &self,
+        expression: ResolvedExpr,
+        list_context: Option<ScalarType>,
+    ) -> Result<CheckedExpr, Diagnostic> {
         let ResolvedExpr { kind, span } = expression;
 
         let (kind, ty) = match kind {
@@ -185,9 +513,85 @@ impl TypeChecker {
                 (CheckedExprKind::Integer(value), Type::Int)
             }
 
+            ResolvedExprKind::Float(digits) => {
+                let value = digits
+                    .parse::<f64>()
+                    .ok()
+                    .and_then(FiniteFloat::new)
+                    .ok_or_else(|| type_error("float literal must be finite and in range", span))?;
+                (CheckedExprKind::Float(value), Type::Float)
+            }
+
             ResolvedExprKind::Text(value) => (CheckedExprKind::Text(value), Type::Text),
 
+            ResolvedExprKind::Interpolated(parts) => {
+                let mut checked = Vec::with_capacity(parts.len());
+                for part in parts {
+                    checked.push(match part {
+                        TextPart::Literal(value) => TextPart::Literal(value),
+                        TextPart::Value(expression) => {
+                            let expression = self.expression(expression)?;
+                            if expression.ty.as_scalar().is_none() {
+                                return Err(type_error(
+                                    "interpolation requires Int, Float, Text or Bool",
+                                    expression.span,
+                                ));
+                            }
+                            TextPart::Value(expression)
+                        }
+                    });
+                }
+                (CheckedExprKind::Interpolated(checked), Type::Text)
+            }
+
             ResolvedExprKind::Bool(value) => (CheckedExprKind::Bool(value), Type::Bool),
+
+            ResolvedExprKind::List(items) => {
+                let mut checked_items = Vec::with_capacity(items.len());
+                let mut element_type = list_context;
+
+                for item in items {
+                    let item = self.expression(item)?;
+                    let element = item.ty.as_scalar().ok_or_else(|| {
+                        type_error("list elements must be Int, Float, Text or Bool", item.span)
+                    })?;
+                    if let Some(expected) = element_type
+                        && element != expected
+                    {
+                        return Err(type_error(
+                            format!(
+                                "list requires {} elements, got {}",
+                                Type::from_scalar(expected).as_str(),
+                                item.ty.as_str()
+                            ),
+                            item.span,
+                        ));
+                    }
+                    element_type = Some(element);
+                    checked_items.push(item);
+                }
+
+                let element_type = element_type
+                    .ok_or_else(|| type_error("empty list requires a known element type", span))?;
+
+                (
+                    CheckedExprKind::List(checked_items),
+                    Type::List(element_type),
+                )
+            }
+
+            ResolvedExprKind::Index { target, index } => {
+                let target = self.expression(*target)?;
+                let ty = indexed_element_type(target.ty, target.span)?;
+                let index = self.check_index(*index)?;
+                (
+                    CheckedExprKind::Index {
+                        target: Box::new(target),
+                        index: Box::new(index),
+                    },
+                    ty,
+                )
+            }
 
             ResolvedExprKind::Variable(slot) => {
                 let ty = self.slot_type(slot, span)?;
@@ -226,8 +630,23 @@ impl TypeChecker {
             }
 
             ResolvedExprKind::Binary { op, left, right } => {
-                let left = self.expression(*left)?;
-                let right = self.expression(*right)?;
+                let equality = matches!(op, BinaryOp::Equal | BinaryOp::NotEqual);
+                let (left, right) = if equality
+                    && matches!(&left.kind, ResolvedExprKind::List(items) if items.is_empty())
+                {
+                    let right = self.expression(*right)?;
+                    let left = self.expression_with_list_context(*left, right.ty.list_element())?;
+                    (left, right)
+                } else {
+                    let left = self.expression(*left)?;
+                    let context = if equality {
+                        left.ty.list_element()
+                    } else {
+                        None
+                    };
+                    let right = self.expression_with_list_context(*right, context)?;
+                    (left, right)
+                };
 
                 let ty = left.ty.binary_result(op, right.ty).ok_or_else(|| {
                     type_error(
@@ -250,6 +669,46 @@ impl TypeChecker {
                 )
             }
 
+            ResolvedExprKind::FunctionCall { callee, args } => {
+                let signature = self.signatures.get(callee.index()).ok_or_else(|| {
+                    internal_error("missing checked function signature", Some(span))
+                })?;
+                if args.len() != signature.parameters.len() {
+                    return Err(Diagnostic::error(
+                        DiagnosticCode::InvalidSignature,
+                        format!(
+                            "function expects {} arguments, got {}",
+                            signature.parameters.len(),
+                            args.len()
+                        ),
+                        Some(span),
+                    ));
+                }
+                let args = args
+                    .into_iter()
+                    .zip(&signature.parameters)
+                    .map(|(argument, expected)| {
+                        let argument =
+                            self.expression_with_list_context(argument, expected.list_element())?;
+                        if argument.ty != *expected {
+                            return Err(type_error(
+                                format!(
+                                    "function expects {}, got {}",
+                                    expected.as_str(),
+                                    argument.ty.as_str()
+                                ),
+                                argument.span,
+                            ));
+                        }
+                        Ok(argument)
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                (
+                    CheckedExprKind::FunctionCall { callee, args },
+                    signature.result,
+                )
+            }
+
             ResolvedExprKind::Call { callee, args } => {
                 let args = args
                     .into_iter()
@@ -269,12 +728,32 @@ impl TypeChecker {
                         if !argument.ty.is_printable() {
                             return Err(Diagnostic::error(
                                 DiagnosticCode::InvalidSignature,
-                                "show expects Int, Text or Bool",
+                                "show expects Int, Float, Text, Bool or a list",
                                 Some(argument.span),
                             ));
                         }
 
                         Type::Unit
+                    }
+
+                    Builtin::Len => {
+                        let [argument] = args.as_slice() else {
+                            return Err(Diagnostic::error(
+                                DiagnosticCode::InvalidSignature,
+                                "len expects exactly one argument",
+                                Some(span),
+                            ));
+                        };
+
+                        if argument.ty.list_element().is_none() {
+                            return Err(Diagnostic::error(
+                                DiagnosticCode::InvalidSignature,
+                                "len expects a list",
+                                Some(argument.span),
+                            ));
+                        }
+
+                        Type::Int
                     }
                 };
 
@@ -284,6 +763,15 @@ impl TypeChecker {
 
         Ok(CheckedExpr { kind, ty, span })
     }
+}
+
+fn indexed_element_type(ty: Type, span: Span) -> Result<Type, Diagnostic> {
+    ty.list_element().map(Type::from_scalar).ok_or_else(|| {
+        type_error(
+            format!("indexing requires a list, got {}", ty.as_str()),
+            span,
+        )
+    })
 }
 
 fn type_error(message: impl Into<String>, span: Span) -> Diagnostic {
@@ -434,5 +922,765 @@ mod tests {
         assert!(check("x = 10 / 0").is_ok());
 
         assert!(check("x = 9223372036854775807 + 1").is_ok());
+    }
+
+    #[test]
+    fn checks_boolean_conditions_and_types_in_all_branches() {
+        let program = check(
+            "total = 10\nif (total >= 10):\n    local = 1\nelse if (false):\n    local = true\nelse:\n    local = \"texto\"\nafter = 3",
+        )
+        .unwrap();
+        assert_eq!(
+            program.slot_types(),
+            &[Type::Int, Type::Int, Type::Bool, Type::Text, Type::Int]
+        );
+
+        let CheckedStmtKind::If {
+            branches,
+            else_body,
+        } = &program.statements()[1].kind
+        else {
+            panic!("expected checked conditional");
+        };
+        assert_eq!(branches.len(), 2);
+        assert!(
+            branches
+                .iter()
+                .all(|(condition, _)| condition.ty == Type::Bool)
+        );
+        assert!(else_body.is_some());
+    }
+
+    #[test]
+    fn rejects_non_boolean_conditions() {
+        for text in [
+            "if (1):\n    show 1",
+            "if (\"texto\"):\n    show 1",
+            "if (show(1)):\n    show 2",
+            "if (true):\n    show 1\nelse if (2):\n    show 2",
+        ] {
+            let error = check(text).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::TypeMismatch, "{text}");
+            assert!(error.message.contains("condition must be Bool"));
+        }
+    }
+
+    #[test]
+    fn rejects_type_errors_even_in_unselected_branches() {
+        for text in [
+            "x = 10\nif (false):\n    x = \"texto\"",
+            "if (true):\n    show 1\nelse:\n    x = true + 1",
+        ] {
+            let error = check(text).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::TypeMismatch);
+        }
+    }
+
+    #[test]
+    fn checks_logical_expressions_and_infers_boolean_bindings() {
+        let program =
+            check("a = true\nb = false\nc = a and not b\nd = a or b\nif c and d:\n    show c")
+                .unwrap();
+        assert_eq!(
+            program.slot_types(),
+            &[Type::Bool, Type::Bool, Type::Bool, Type::Bool]
+        );
+    }
+
+    #[test]
+    fn rejects_non_boolean_operands_even_when_runtime_would_skip_them() {
+        for text in [
+            "show false and 1",
+            "show true or \"texto\"",
+            "show 1 and true",
+            "show not 0",
+            "show not show(1)",
+            "show false and show(1)",
+        ] {
+            let error = check(text).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::TypeMismatch, "{text}");
+        }
+
+        let error = check("show true or inexistente").unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::UndefinedName);
+    }
+
+    #[test]
+    fn infers_homogeneous_list_types() {
+        let program =
+            check("ints = [1, 2 + 3]\ntexts = [\"a\", \"b\"]\nbools = [true, false]").unwrap();
+        assert_eq!(
+            program.slot_types(),
+            &[
+                Type::List(ScalarType::Int),
+                Type::List(ScalarType::Text),
+                Type::List(ScalarType::Bool),
+            ]
+        );
+    }
+
+    #[test]
+    fn accepts_explicit_scalar_and_list_types() {
+        let program = check(
+            "int idade = 25\ntext nome = \"Gabriel\"\nbool ativo = true\nint numeros = []\ntext nomes = []\nbool estados = []"
+        ).unwrap();
+        assert_eq!(
+            program.slot_types(),
+            &[
+                Type::Int,
+                Type::Text,
+                Type::Bool,
+                Type::List(ScalarType::Int),
+                Type::List(ScalarType::Text),
+                Type::List(ScalarType::Bool),
+            ]
+        );
+        assert!(
+            check("numeros = [1]\nnumeros = []\nshow numeros == []\nshow [] == numeros").is_ok()
+        );
+        assert!(check("numeros = [1]\nint copia = numeros").is_ok());
+    }
+
+    #[test]
+    fn rejects_incompatible_list_types() {
+        for text in [
+            "x = []",
+            "x = [1, \"2\"]",
+            "x = [[1], [2]]",
+            "x = [show(1)]",
+            "int x = [\"a\"]",
+            "text x = 1",
+            "x = [1]\nx = [false]",
+            "x = [1]\nx = 1",
+            "int x = []\ntext x = []",
+            "show [1] + [2]",
+            "show [1] < [2]",
+            "show [1] == [true]",
+            "show [] == []",
+        ] {
+            let error = check(text).unwrap_err();
+            assert_eq!(
+                error.code,
+                DiagnosticCode::TypeMismatch,
+                "{text}: {error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn accepts_display_of_list_values() {
+        for text in [
+            "show [1, 2]",
+            "show [true, false]",
+            "show [\"a\", \"b\"]",
+            "int numeros = []\nshow numeros",
+            "nomes = [\"Maria\"]\nshow(nomes)",
+        ] {
+            assert!(check(text).is_ok(), "{text}");
+        }
+    }
+
+    #[test]
+    fn rejects_display_of_untyped_empty_list() {
+        let error = check("show []").unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::TypeMismatch);
+    }
+
+    #[test]
+    fn resolves_names_inside_list_elements() {
+        assert!(check("x = 1\nnumeros = [x, x + 1]").is_ok());
+        let error = check("numeros = [missing]").unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::UndefinedName);
+    }
+
+    #[test]
+    fn infers_len_return_type_and_checks_signature() {
+        let program = check("numeros = [1, 2]\ntotal = len(numeros)\nshow len(numeros)").unwrap();
+        assert_eq!(
+            program.slot_types(),
+            &[Type::List(ScalarType::Int), Type::Int]
+        );
+        assert!(check("text nomes = []\nshow len(nomes)").is_ok());
+        for text in ["len()", "len(1)", "len(\"abc\")", "len([1], [2])"] {
+            let error = check(text).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::InvalidSignature, "{text}");
+        }
+        assert_eq!(
+            check("len([])").unwrap_err().code,
+            DiagnosticCode::TypeMismatch
+        );
+    }
+
+    #[test]
+    fn checks_iterables_and_iteration_element_types() {
+        let program = check("nomes = [\"a\", \"b\"]\nfor nome in nomes:\n    show nome").unwrap();
+        assert_eq!(
+            program.slot_types(),
+            &[Type::List(ScalarType::Text), Type::Text]
+        );
+        assert!(check("bool valores = []\nfor valor in valores:\n    show valor").is_ok());
+
+        for text in [
+            "for n in 1:\n    show n",
+            "for n in \"abc\":\n    show n",
+            "for n in []:\n    show n",
+            "for n in [1]:\n    n = \"a\"",
+            "text nomes = []\nfor nome in nomes:\n    invalid = nome + 1",
+        ] {
+            let error = check(text).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::TypeMismatch, "{text}");
+        }
+    }
+
+    #[test]
+    fn infers_interpolation_as_text_for_all_scalar_types() {
+        let program = check(
+            "nome = \"Gabriel\"\nidade = 14\nativo = true\nmensagem = \"{nome}: {idade}, {ativo}\"",
+        )
+        .unwrap();
+        assert_eq!(
+            program.slot_types(),
+            &[Type::Text, Type::Int, Type::Bool, Type::Text]
+        );
+    }
+
+    #[test]
+    fn rejects_list_interpolation_and_type_change() {
+        for text in ["numeros = [1, 2]\nshow \"{numeros}\"", "n = 1\nn = \"{n}\""] {
+            let error = check(text).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::TypeMismatch);
+        }
+    }
+
+    #[test]
+    fn infers_selected_element_scalar_types() {
+        let program = check("numeros = [1, 2]\nn = numeros[0]\nnomes = [\"Ana\"]\nnome = nomes[0]\nflags = [true]\nflag = flags[0]\nnumeros[1] = n + 2").unwrap();
+        assert_eq!(
+            program.slot_types(),
+            &[
+                Type::List(ScalarType::Int),
+                Type::Int,
+                Type::List(ScalarType::Text),
+                Type::Text,
+                Type::List(ScalarType::Bool),
+                Type::Bool,
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_index_types_targets_and_replacements() {
+        for source in [
+            "numeros = [1]\nshow numeros[true]",
+            "numeros = [1]\nshow numeros[\"0\"]",
+            "numeros = [1]\nnumeros[false] = 2",
+            "n = 1\nshow n[0]",
+            "n = \"abc\"\nshow n[0]",
+            "n = 1\nn[0] = 2",
+            "nomes = [\"Ana\"]\nnomes[0] = 1",
+            "numeros = [1]\nnumeros[0] = [2]",
+            "numeros = [1]\nnumeros[0] = show(1)",
+            "show [][0]",
+            "numeros = [1]\nif false:\n    numeros[0] = \"x\"",
+        ] {
+            assert_eq!(
+                check(source).unwrap_err().code,
+                DiagnosticCode::TypeMismatch,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn defers_index_bounds_to_execution() {
+        assert!(check("int numeros = []\nshow numeros[0]").is_ok());
+        assert!(check("numeros = [1]\nnumeros[-1] = 2").is_ok());
+    }
+    #[test]
+    fn checks_both_function_forms_before_runtime_support() {
+        for source in [
+            "fn dobro(n):\n    return n * 2",
+            "fn dobro(int n) -> int:\n    n * 2",
+            "show 1\nfn dobro(n):\n    return n * 2\nshow dobro(2)",
+        ] {
+            let program = check(source).unwrap();
+            assert_eq!(program.functions()[0].parameter_types(), &[Type::Int]);
+            assert_eq!(program.functions()[0].return_type(), Type::Int);
+        }
+    }
+
+    #[test]
+    fn infers_untyped_signature_from_operations_and_preserves_checked_frame() {
+        let program =
+            check("fn dobro(n):\n    local = n * 2\n    return local\nresultado = dobro(21)")
+                .unwrap();
+        let function = &program.functions()[0];
+        assert_eq!(function.name(), "dobro");
+        assert_eq!(function.id().index(), 0);
+        assert_eq!(function.parameter_types(), &[Type::Int]);
+        assert_eq!(function.return_type(), Type::Int);
+        assert_eq!(function.slot_types(), &[Type::Int, Type::Int]);
+        assert_eq!(program.slot_types(), &[Type::Int]);
+        let CheckedStmtKind::Return(Some(value)) = &function.statements()[1].kind else {
+            panic!("expected return");
+        };
+        assert_eq!(value.ty, Type::Int);
+        let CheckedStmtKind::Assignment { value, .. } = &program.statements()[0].kind else {
+            panic!("expected assignment");
+        };
+        let CheckedExprKind::FunctionCall { callee, args } = &value.kind else {
+            panic!("expected user function call");
+        };
+        assert_eq!(*callee, function.id());
+        assert_eq!(args[0].ty, Type::Int);
+        assert_eq!(value.ty, Type::Int);
+    }
+
+    #[test]
+    fn infers_overloaded_addition_from_call_sites_without_dynamic_typing() {
+        let program = check(
+            "fn juntar(a, b):\n    return a + b\nfn somar(a, b):\n    return a + b\nshow juntar(\"Olá \", \"Gabriel\")\nshow somar(1, 2)"
+        ).unwrap();
+        assert_eq!(
+            program.functions()[0].parameter_types(),
+            &[Type::Text, Type::Text]
+        );
+        assert_eq!(program.functions()[0].return_type(), Type::Text);
+        assert_eq!(
+            program.functions()[1].parameter_types(),
+            &[Type::Int, Type::Int]
+        );
+        assert_eq!(program.functions()[1].return_type(), Type::Int);
+    }
+
+    #[test]
+    fn infers_identity_and_boolean_result_from_context() {
+        let program =
+            check("fn identidade(x):\n    return x\nif identidade(true):\n    show 1").unwrap();
+        assert_eq!(program.functions()[0].parameter_types(), &[Type::Bool]);
+        assert_eq!(program.functions()[0].return_type(), Type::Bool);
+    }
+
+    #[test]
+    fn propagates_constraints_across_forward_calls_and_uninvoked_functions() {
+        let program =
+            check("fn dobro(n):\n    return identidade(n) * 2\nfn identidade(x):\n    return x")
+                .unwrap();
+        for function in program.functions() {
+            assert_eq!(function.parameter_types(), &[Type::Int]);
+            assert_eq!(function.return_type(), Type::Int);
+        }
+
+        let program =
+            check("fn dobro(int n) -> int:\n    identidade(n)\nfn identidade(x):\n    return x")
+                .unwrap();
+        assert_eq!(program.functions()[1].parameter_types(), &[Type::Int]);
+        assert_eq!(program.functions()[1].return_type(), Type::Int);
+    }
+
+    #[test]
+    fn rejects_monomorphic_argument_conflicts_even_in_unreachable_calls() {
+        for source in [
+            "fn identidade(x):\n    return x\nshow identidade(1)\nshow identidade(\"a\")",
+            "fn dobro(n):\n    return n * 2\nif false:\n    show dobro(true)",
+            "fn f(n):\n    return n\nfn g():\n    return f(true)\nshow f(1)",
+        ] {
+            assert_eq!(
+                check(source).unwrap_err().code,
+                DiagnosticCode::TypeMismatch,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_ambiguous_function_signatures_without_guessing_types() {
+        for source in [
+            "fn identidade(x):\n    return x",
+            "fn juntar(a, b):\n    return a + b",
+            "fn vazio():\n    return []",
+            "fn tamanho(itens):\n    return len(itens)",
+            "fn mostrar(nome):\n    show nome",
+        ] {
+            let error = check(source).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::TypeMismatch, "{source}");
+            assert!(error.message.contains("cannot infer"), "{error:?}");
+            assert!(error.primary_span.is_some());
+        }
+    }
+
+    #[test]
+    fn validates_arity_and_typed_function_contracts() {
+        for source in [
+            "fn dobro(n):\n    return n * 2\nshow dobro()",
+            "fn dobro(int n) -> int:\n    n * 2\nshow dobro(1, 2)",
+            "fn f():\n    return g(1)\nfn g():\n    return 1",
+        ] {
+            assert_eq!(
+                check(source).unwrap_err().code,
+                DiagnosticCode::InvalidSignature,
+                "{source}"
+            );
+        }
+        for source in [
+            "fn dobro(int n) -> int:\n    n * 2\nshow dobro(\"2\")",
+            "fn f(text n) -> int:\n    n",
+            "fn f(bool n) -> int:\n    n * 2",
+            "fn f(int n) -> int:\n    n = true\n    n",
+        ] {
+            assert_eq!(
+                check(source).unwrap_err().code,
+                DiagnosticCode::TypeMismatch,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn checks_return_paths_and_infers_consistent_branch_types() {
+        let program = check(
+            "fn escolher(cond):\n    if cond:\n        return 1\n    else if not cond:\n        return 2\n    else:\n        return 3"
+        ).unwrap();
+        assert_eq!(program.functions()[0].parameter_types(), &[Type::Bool]);
+        assert_eq!(program.functions()[0].return_type(), Type::Int);
+        let program =
+            check("fn escolher(cond):\n    if cond:\n        return 1\n    return 2").unwrap();
+        assert_eq!(program.functions()[0].return_type(), Type::Int);
+
+        for source in [
+            "fn f(cond):\n    if cond:\n        return 1",
+            "fn f():\n    for n in [1]:\n        return n",
+            "fn f(cond):\n    if cond:\n        return 1\n    else:\n        return true",
+            "fn f(cond):\n    if cond:\n        return\n    else:\n        return 1",
+            "fn f():\n    return 1\n    return true",
+        ] {
+            let error = check(source).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::TypeMismatch, "{source}");
+            assert!(error.primary_span.is_some());
+        }
+    }
+
+    #[test]
+    fn infers_unit_for_action_functions_and_bare_returns() {
+        let program = check(
+            "fn cumprimentar(nome):\n    show \"Olá {nome}\"\nfn sair():\n    return\ncumprimentar(\"Gabriel\")\nsair()"
+        ).unwrap();
+        assert_eq!(program.functions()[0].parameter_types(), &[Type::Text]);
+        assert_eq!(program.functions()[0].return_type(), Type::Unit);
+        assert_eq!(program.functions()[1].return_type(), Type::Unit);
+        assert!(matches!(
+            &program.functions()[1].statements()[0].kind,
+            CheckedStmtKind::Return(None)
+        ));
+
+        let program = check("fn f(cond):\n    if cond:\n        return\n    show 1").unwrap();
+        assert_eq!(program.functions()[0].return_type(), Type::Unit);
+        for source in [
+            "fn f():\n    show 1\nx = f()",
+            "fn f():\n    return show(1)",
+            "fn f():\n    return\nshow f()",
+        ] {
+            assert_eq!(
+                check(source).unwrap_err().code,
+                DiagnosticCode::TypeMismatch,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn infers_list_parameters_elements_and_returns() {
+        let program = check(
+            "fn primeiro(itens):\n    return itens[0]\nfn copiar(itens):\n    return itens\nshow primeiro([10, 20])\nnomes = copiar([\"Gabriel\"])"
+        ).unwrap();
+        assert_eq!(
+            program.functions()[0].parameter_types(),
+            &[Type::List(ScalarType::Int)]
+        );
+        assert_eq!(program.functions()[0].return_type(), Type::Int);
+        assert_eq!(
+            program.functions()[1].parameter_types(),
+            &[Type::List(ScalarType::Text)]
+        );
+        assert_eq!(
+            program.functions()[1].return_type(),
+            Type::List(ScalarType::Text)
+        );
+        assert_eq!(program.slot_types(), &[Type::List(ScalarType::Text)]);
+    }
+
+    #[test]
+    fn supports_known_list_context_for_empty_arguments_and_returns() {
+        let program = check(
+            "fn tamanho(itens):\n    return len(itens)\nshow tamanho([1])\nshow tamanho([])\nfn vazio():\n    return []\ntext nomes = vazio()"
+        ).unwrap();
+        assert_eq!(
+            program.functions()[0].parameter_types(),
+            &[Type::List(ScalarType::Int)]
+        );
+        assert_eq!(program.functions()[0].return_type(), Type::Int);
+        assert_eq!(
+            program.functions()[1].return_type(),
+            Type::List(ScalarType::Text)
+        );
+    }
+
+    #[test]
+    fn checks_for_and_index_assignments_inside_function_frames() {
+        let program = check(
+            "fn alterar(itens):\n    itens[0] = 9\n    for item in itens:\n        show item * 2\n    return itens"
+        ).unwrap();
+        let function = &program.functions()[0];
+        assert_eq!(function.parameter_types(), &[Type::List(ScalarType::Int)]);
+        assert_eq!(function.return_type(), Type::List(ScalarType::Int));
+        assert_eq!(
+            function.slot_types(),
+            &[Type::List(ScalarType::Int), Type::Int]
+        );
+        assert_eq!(
+            check("fn f(itens):\n    itens[0] = 1\n    return itens\nshow f([true])")
+                .unwrap_err()
+                .code,
+            DiagnosticCode::TypeMismatch
+        );
+    }
+
+    #[test]
+    fn checks_all_function_bodies_and_preserves_existing_scalar_rules() {
+        for source in [
+            "fn f():\n    x = 1\n    x = true\n    return x",
+            "fn f():\n    return 9223372036854775808",
+            "fn f():\n    if false:\n        show true * 1\n    return 1",
+            "fn f():\n    return 1\nitems = []\nitems = [1]",
+            "fn f():\n    return 1\nitems = [1, true]",
+            "fn f():\n    return 1\nshow 1 + \"1\"",
+        ] {
+            assert_eq!(
+                check(source).unwrap_err().code,
+                DiagnosticCode::TypeMismatch,
+                "{source}"
+            );
+        }
+        let program = check("fn minimo():\n    return -9223372036854775808").unwrap();
+        let CheckedStmtKind::Return(Some(value)) = &program.functions()[0].statements()[0].kind
+        else {
+            panic!("expected return");
+        };
+        assert_eq!(value.kind, CheckedExprKind::Integer(i64::MIN));
+    }
+
+    #[test]
+    fn propagates_long_signature_chains_without_recursive_graph_traversal() {
+        use std::fmt::Write;
+        const LENGTH: usize = 512;
+        let mut source = String::from("show f0(1)\n");
+        for n in 0..LENGTH - 1 {
+            writeln!(&mut source, "fn f{n}(x):\n    return f{}(x)", n + 1).unwrap();
+        }
+        write!(&mut source, "fn f{}(x):\n    return x", LENGTH - 1).unwrap();
+        let program = check(&source).unwrap();
+        assert_eq!(program.functions().len(), LENGTH);
+        for function in program.functions() {
+            assert_eq!(function.parameter_types(), &[Type::Int]);
+            assert_eq!(function.return_type(), Type::Int);
+        }
+    }
+
+    #[test]
+    fn checks_float_bindings_and_lists_without_type_changes() {
+        let program = check("float medida = 1.25\nmedida = medida + 0.75\nfloat medidas = []\nmedidas = [1.5, 2.0]\nmedidas[0] = 3.5\nresultado = medidas[0]\nshow \"Medida: {medida}\"").unwrap();
+        assert_eq!(
+            program.slot_types(),
+            &[Type::Float, Type::List(ScalarType::Float), Type::Float]
+        );
+        let CheckedStmtKind::Assignment { value, .. } = &program.statements()[0].kind else {
+            panic!("expected assignment");
+        };
+        assert_eq!(
+            value.kind,
+            CheckedExprKind::Float(FiniteFloat::new(1.25).unwrap())
+        );
+    }
+
+    #[test]
+    fn rejects_numeric_coercions_mixed_lists_conditions_and_float_indices() {
+        for source in [
+            "float x = 1",
+            "int x = 1.0",
+            "x = 1.5\nx = 1",
+            "show 1.0 + 1",
+            "show 2 * 1.5",
+            "show 1.0 == 1",
+            "show 2.0 < 3",
+            "show 2.5 and true",
+            "if 0.0:\n    show 1",
+            "x = [1.0, 2]",
+            "float x = [1]",
+            "x = [1.0]\nx[0] = 2",
+            "x = [1.0]\nshow x[0.0]",
+            "x = [1.0]\nx[0.0] = 2.0",
+            "show [1.0] == [1]",
+        ] {
+            assert_eq!(
+                check(source).unwrap_err().code,
+                DiagnosticCode::TypeMismatch,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn validates_float_literal_range_but_defers_arithmetic_failures() {
+        let too_large = format!("show {}.0", "9".repeat(309));
+        assert_eq!(
+            check(&too_large).unwrap_err().code,
+            DiagnosticCode::TypeMismatch
+        );
+        let large_finite = format!("show 1{}.0", "0".repeat(308));
+        assert!(check(&large_finite).is_ok());
+        assert!(check("show 10.0 / 0.0").is_ok());
+        assert!(check(&format!("show 1{}.0 * 10.0", "0".repeat(308))).is_ok());
+    }
+
+    #[test]
+    fn infers_float_signatures_from_literals_arguments_and_return_types() {
+        let program = check(
+            "fn dobro(n):\n    return n * 2.0\nfn negar(n):\n    return -n\nfn media(float a, float b) -> float:\n    (a + b) / 2.0\nfn comparar(a, b):\n    return a < b\nshow negar(1.25)\nshow comparar(1.0, 2.5)"
+        ).unwrap();
+        for function in &program.functions()[..3] {
+            assert!(
+                function
+                    .parameter_types()
+                    .iter()
+                    .all(|ty| *ty == Type::Float)
+            );
+            assert_eq!(function.return_type(), Type::Float);
+        }
+        assert_eq!(
+            program.functions()[3].parameter_types(),
+            &[Type::Float, Type::Float]
+        );
+        assert_eq!(program.functions()[3].return_type(), Type::Bool);
+        let program = check(
+            "fn calcular(float n) -> float:\n    identidade(n)\nfn identidade(x):\n    return x",
+        )
+        .unwrap();
+        assert_eq!(program.functions()[1].parameter_types(), &[Type::Float]);
+        assert_eq!(program.functions()[1].return_type(), Type::Float);
+    }
+
+    #[test]
+    fn does_not_guess_integer_or_float_for_unconstrained_numeric_functions() {
+        for source in [
+            "fn negar(n):\n    return -n",
+            "fn multiplicar(a, b):\n    return a * b",
+            "fn comparar(a, b):\n    return a > b",
+        ] {
+            let error = check(source).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::TypeMismatch);
+            assert!(error.message.contains("cannot infer"));
+        }
+        for source in [
+            "fn dobro(n):\n    return n * 2.0\nshow dobro(1)",
+            "fn dobro(float n) -> float:\n    n * 2",
+            "fn id(n):\n    return n\nshow id(1.0)\nshow id(1)",
+        ] {
+            assert_eq!(
+                check(source).unwrap_err().code,
+                DiagnosticCode::TypeMismatch
+            );
+        }
+    }
+
+    #[test]
+    fn infers_float_list_domains_across_iteration_and_index_assignment() {
+        let program = check(
+            "fn alterar(itens):\n    itens[0] = 2.5\n    for item in itens:\n        show item\n    return itens\nfloat lista = alterar([1.0])\nfn vazio():\n    return []\nfloat medidas = vazio()"
+        ).unwrap();
+        assert_eq!(
+            program.functions()[0].parameter_types(),
+            &[Type::List(ScalarType::Float)]
+        );
+        assert_eq!(
+            program.functions()[0].return_type(),
+            Type::List(ScalarType::Float)
+        );
+        assert_eq!(
+            program.functions()[0].slot_types(),
+            &[Type::List(ScalarType::Float), Type::Float]
+        );
+        assert_eq!(
+            program.functions()[1].return_type(),
+            Type::List(ScalarType::Float)
+        );
+        assert_eq!(
+            program.slot_types(),
+            &[Type::List(ScalarType::Float), Type::List(ScalarType::Float)]
+        );
+    }
+
+    #[test]
+    fn checks_ask_default_and_explicit_scalar_types_and_slot_updates() {
+        let program = check("ask nome\nask int idade\nask float altura\nask bool ativo\nask idade = \"Idade: \"\nask text nome\nask altura").unwrap();
+        assert_eq!(
+            program.slot_types(),
+            &[Type::Text, Type::Int, Type::Float, Type::Bool]
+        );
+        assert!(matches!(
+            &program.statements()[4].kind,
+            CheckedStmtKind::Ask {
+                action: AssignmentKind::Update,
+                input_type: ScalarType::Int,
+                ..
+            }
+        ));
+        assert!(matches!(
+            &program.statements()[6].kind,
+            CheckedStmtKind::Ask {
+                input_type: ScalarType::Float,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn rejects_non_text_prompts_and_incompatible_target_types() {
+        for source in [
+            "ask nome = 1",
+            "ask nome = true",
+            "ask nome = show(1)",
+            "ask nome = [\"texto\"]",
+            "x = [1]\nask x",
+            "x = [1]\nask int x",
+            "x = 1\nask text x",
+            "ask x\nx = 1",
+            "if false:\n    ask x = 1",
+        ] {
+            assert_eq!(
+                check(source).unwrap_err().code,
+                DiagnosticCode::TypeMismatch,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn infers_signatures_and_checks_prompt_calls_and_updated_parameters() {
+        let program = check("fn ler():\n    ask nome = mensagem()\n    return nome\nfn mensagem():\n    return \"Nome: \"\nfn atualizar(n):\n    ask n\n    return n\nshow atualizar(1.0)\nfn ano() -> int:\n    ask int valor\n    valor").unwrap();
+        assert_eq!(program.functions()[0].return_type(), Type::Text);
+        assert_eq!(program.functions()[1].return_type(), Type::Text);
+        assert_eq!(program.functions()[2].parameter_types(), &[Type::Float]);
+        assert_eq!(program.functions()[2].return_type(), Type::Float);
+        assert_eq!(program.functions()[3].return_type(), Type::Int);
+        assert_eq!(
+            check("fn f(n):\n    ask n\n    return n").unwrap_err().code,
+            DiagnosticCode::TypeMismatch
+        );
+        assert_eq!(
+            check("fn f() -> int:\n    ask nome\n    nome")
+                .unwrap_err()
+                .code,
+            DiagnosticCode::TypeMismatch
+        );
     }
 }

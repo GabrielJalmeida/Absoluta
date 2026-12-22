@@ -1,13 +1,87 @@
 use crate::diag::{Diagnostic, DiagnosticCode};
+use crate::float::FiniteFloat;
 use crate::source::Span;
-use crate::syntax::{BinaryOp, UnaryOp};
+use crate::syntax::{BinaryOp, ScalarType, UnaryOp};
 use crate::types::Type;
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ListValue {
+    element_type: ScalarType,
+    items: Vec<Value>,
+}
+
+impl ListValue {
+    pub(crate) fn new(
+        element_type: ScalarType,
+        items: Vec<Value>,
+        span: Span,
+    ) -> Result<Self, Diagnostic> {
+        if items
+            .iter()
+            .any(|item| item.ty() != Type::from_scalar(element_type))
+        {
+            return Err(invalid_operation(span));
+        }
+
+        Ok(Self {
+            element_type,
+            items,
+        })
+    }
+
+    pub fn element_type(&self) -> ScalarType {
+        self.element_type
+    }
+
+    pub fn items(&self) -> &[Value] {
+        &self.items
+    }
+
+    pub(crate) fn checked_position(&self, index: i64, span: Span) -> Result<usize, Diagnostic> {
+        usize::try_from(index)
+            .ok()
+            .filter(|position| *position < self.items.len())
+            .ok_or_else(|| {
+                Diagnostic::error(
+                    DiagnosticCode::IndexOutOfBounds,
+                    format!(
+                        "list index {index} out of bounds for length {}",
+                        self.items.len()
+                    ),
+                    Some(span),
+                )
+            })
+    }
+
+    pub(crate) fn replace(
+        &mut self,
+        position: usize,
+        value: Value,
+        span: Span,
+    ) -> Result<(), Diagnostic> {
+        if value.ty() != Type::from_scalar(self.element_type) {
+            return Err(invalid_operation(span));
+        }
+        let item = self
+            .items
+            .get_mut(position)
+            .ok_or_else(|| invalid_operation(span))?;
+        *item = value;
+        Ok(())
+    }
+
+    pub(crate) fn into_items(self) -> Vec<Value> {
+        self.items
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Value {
     Int(i64),
+    Float(FiniteFloat),
     Text(String),
     Bool(bool),
+    List(ListValue),
     Unit,
 }
 
@@ -15,9 +89,11 @@ impl Value {
     pub fn ty(&self) -> Type {
         match self {
             Self::Int(_) => Type::Int,
+            Self::Float(_) => Type::Float,
             Self::Text(_) => Type::Text,
             Self::Bool(_) => Type::Bool,
             Self::Unit => Type::Unit,
+            Self::List(list) => Type::List(list.element_type()),
         }
     }
 
@@ -27,6 +103,10 @@ impl Value {
                 .checked_neg()
                 .map(Self::Int)
                 .ok_or_else(|| overflow(span)),
+
+            (UnaryOp::Negate, Self::Float(value)) => checked_float(-value.get(), span),
+
+            (UnaryOp::Not, Self::Bool(value)) => Ok(Self::Bool(!value)),
 
             _ => Err(invalid_operation(span)),
         }
@@ -41,6 +121,9 @@ impl Value {
     ) -> Result<Self, Diagnostic> {
         match (op, self, right) {
             (op, Self::Int(left), Self::Int(right)) => Self::integer_binary(op, left, right, span),
+            (op, Self::Float(left), Self::Float(right)) => {
+                Self::float_binary(op, left.get(), right.get(), span)
+            }
 
             (BinaryOp::Add, Self::Text(mut left), Self::Text(right)) => {
                 let length = left.len().checked_add(right.len());
@@ -63,6 +146,24 @@ impl Value {
                 Ok(Self::Bool(left != right))
             }
 
+            (BinaryOp::Equal, Self::List(left), Self::List(right))
+                if left.element_type == right.element_type =>
+            {
+                Ok(Self::Bool(left == right))
+            }
+
+            (BinaryOp::NotEqual, Self::List(left), Self::List(right))
+                if left.element_type == right.element_type =>
+            {
+                Ok(Self::Bool(left != right))
+            }
+
+            // These operations receive already evaluated values. Lazy
+            // evaluation is handled by the interpreter, not by Value.
+            (BinaryOp::And, Self::Bool(left), Self::Bool(right)) => Ok(Self::Bool(left && right)),
+
+            (BinaryOp::Or, Self::Bool(left), Self::Bool(right)) => Ok(Self::Bool(left || right)),
+
             (BinaryOp::Equal, Self::Bool(left), Self::Bool(right)) => Ok(Self::Bool(left == right)),
 
             (BinaryOp::NotEqual, Self::Bool(left), Self::Bool(right)) => {
@@ -71,6 +172,31 @@ impl Value {
 
             _ => Err(invalid_operation(span)),
         }
+    }
+
+    fn float_binary(op: BinaryOp, left: f64, right: f64, span: Span) -> Result<Self, Diagnostic> {
+        if matches!(op, BinaryOp::Divide | BinaryOp::Remainder) && right == 0.0 {
+            return Err(Diagnostic::error(
+                DiagnosticCode::DivisionByZero,
+                "division or remainder by zero",
+                Some(span),
+            ));
+        }
+        let result = match op {
+            BinaryOp::Add => left + right,
+            BinaryOp::Subtract => left - right,
+            BinaryOp::Multiply => left * right,
+            BinaryOp::Divide => left / right,
+            BinaryOp::Remainder => left % right,
+            BinaryOp::Equal => return Ok(Self::Bool(left == right)),
+            BinaryOp::NotEqual => return Ok(Self::Bool(left != right)),
+            BinaryOp::Less => return Ok(Self::Bool(left < right)),
+            BinaryOp::LessEqual => return Ok(Self::Bool(left <= right)),
+            BinaryOp::Greater => return Ok(Self::Bool(left > right)),
+            BinaryOp::GreaterEqual => return Ok(Self::Bool(left >= right)),
+            BinaryOp::And | BinaryOp::Or => return Err(invalid_operation(span)),
+        };
+        checked_float(result, span)
     }
 
     fn integer_binary(op: BinaryOp, left: i64, right: i64, span: Span) -> Result<Self, Diagnostic> {
@@ -116,10 +242,24 @@ impl Value {
             BinaryOp::GreaterEqual => {
                 return Ok(Self::Bool(left >= right));
             }
+
+            BinaryOp::And | BinaryOp::Or => {
+                return Err(invalid_operation(span));
+            }
         };
 
         result.map(Self::Int).ok_or_else(|| overflow(span))
     }
+}
+
+fn checked_float(value: f64, span: Span) -> Result<Value, Diagnostic> {
+    FiniteFloat::new(value).map(Value::Float).ok_or_else(|| {
+        Diagnostic::error(
+            DiagnosticCode::ArithmeticOverflow,
+            "floating-point arithmetic produced a non-finite result",
+            Some(span),
+        )
+    })
 }
 
 fn overflow(span: Span) -> Diagnostic {
@@ -308,5 +448,161 @@ mod tests {
         let error = binary(Value::Int(10), BinaryOp::Add, Value::Bool(true)).unwrap_err();
 
         assert_eq!(error.code, DiagnosticCode::InternalError);
+    }
+
+    #[test]
+    fn evaluates_logical_truth_tables() {
+        for left in [false, true] {
+            assert_eq!(
+                Value::Bool(left).unary(UnaryOp::Not, span()).unwrap(),
+                Value::Bool(!left)
+            );
+            for right in [false, true] {
+                for (op, expected) in [
+                    (BinaryOp::And, left && right),
+                    (BinaryOp::Or, left || right),
+                ] {
+                    assert_eq!(
+                        binary(Value::Bool(left), op, Value::Bool(right)).unwrap(),
+                        Value::Bool(expected)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_non_boolean_runtime_logical_operations() {
+        for op in [BinaryOp::And, BinaryOp::Or] {
+            assert_eq!(
+                binary(Value::Int(1), op, Value::Int(0)).unwrap_err().code,
+                DiagnosticCode::InternalError
+            );
+            assert_eq!(
+                binary(Value::Bool(true), op, Value::Int(1))
+                    .unwrap_err()
+                    .code,
+                DiagnosticCode::InternalError
+            );
+        }
+        assert_eq!(
+            Value::Int(1).unary(UnaryOp::Not, span()).unwrap_err().code,
+            DiagnosticCode::InternalError
+        );
+    }
+
+    #[test]
+    fn validates_runtime_list_elements() {
+        assert!(ListValue::new(ScalarType::Int, vec![Value::Int(1)], span()).is_ok());
+        assert!(ListValue::new(ScalarType::Int, vec![Value::Bool(true)], span()).is_err());
+        let empty = ListValue::new(ScalarType::Text, Vec::new(), span()).unwrap();
+        assert_eq!(Value::List(empty).ty(), Type::List(ScalarType::Text));
+    }
+
+    #[test]
+    fn validates_list_positions_without_signed_index_wraparound() {
+        let list = ListValue::new(ScalarType::Int, vec![Value::Int(7)], span()).unwrap();
+        assert_eq!(list.checked_position(0, span()).unwrap(), 0);
+        for index in [-1, i64::MIN, 1, i64::MAX] {
+            let error = list.checked_position(index, span()).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::IndexOutOfBounds);
+        }
+    }
+
+    #[test]
+    fn replacing_an_element_preserves_list_type_length_and_order() {
+        let mut list =
+            ListValue::new(ScalarType::Int, vec![Value::Int(7), Value::Int(8)], span()).unwrap();
+        assert!(list.replace(0, Value::Bool(true), span()).is_err());
+        assert!(list.replace(2, Value::Int(9), span()).is_err());
+        assert_eq!(list.items(), &[Value::Int(7), Value::Int(8)]);
+        list.replace(1, Value::Int(9), span()).unwrap();
+        assert_eq!(list.element_type(), ScalarType::Int);
+        assert_eq!(list.items(), &[Value::Int(7), Value::Int(9)]);
+    }
+
+    #[test]
+    fn evaluates_checked_float_arithmetic_and_comparisons() {
+        let float = |value| Value::Float(FiniteFloat::new(value).unwrap());
+        for (a, op, b, expected) in [
+            (1.5, BinaryOp::Add, 2.0, 3.5),
+            (2.5, BinaryOp::Subtract, 1.0, 1.5),
+            (1.5, BinaryOp::Multiply, 2.0, 3.0),
+            (10.0, BinaryOp::Divide, 4.0, 2.5),
+            (-5.5, BinaryOp::Remainder, 2.0, -1.5),
+        ] {
+            assert_eq!(binary(float(a), op, float(b)).unwrap(), float(expected));
+        }
+        for (op, expected) in [
+            (BinaryOp::Equal, false),
+            (BinaryOp::NotEqual, true),
+            (BinaryOp::Less, true),
+            (BinaryOp::LessEqual, true),
+            (BinaryOp::Greater, false),
+            (BinaryOp::GreaterEqual, false),
+        ] {
+            assert_eq!(
+                binary(float(1.5), op, float(2.5)).unwrap(),
+                Value::Bool(expected)
+            );
+        }
+        assert_eq!(
+            float(1.5).unary(UnaryOp::Negate, span()).unwrap(),
+            float(-1.5)
+        );
+        assert_eq!(
+            binary(float(-0.0), BinaryOp::Equal, float(0.0)).unwrap(),
+            Value::Bool(true)
+        );
+        assert_eq!(
+            float(-0.0).unary(UnaryOp::Negate, span()).unwrap(),
+            float(0.0)
+        );
+    }
+
+    #[test]
+    fn rejects_float_overflow_and_signed_zero_division_and_remainder() {
+        let float = |value| Value::Float(FiniteFloat::new(value).unwrap());
+        for op in [BinaryOp::Divide, BinaryOp::Remainder] {
+            for zero in [0.0, -0.0] {
+                assert_eq!(
+                    binary(float(1.0), op, float(zero)).unwrap_err().code,
+                    DiagnosticCode::DivisionByZero
+                );
+            }
+        }
+        for (a, op, b) in [
+            (f64::MAX, BinaryOp::Add, f64::MAX),
+            (f64::MIN, BinaryOp::Subtract, f64::MAX),
+            (f64::MAX, BinaryOp::Multiply, 2.0),
+            (1.0, BinaryOp::Divide, f64::from_bits(1)),
+        ] {
+            assert_eq!(
+                binary(float(a), op, float(b)).unwrap_err().code,
+                DiagnosticCode::ArithmeticOverflow
+            );
+        }
+        assert_eq!(
+            binary(float(1.0), BinaryOp::Add, Value::Int(1))
+                .unwrap_err()
+                .code,
+            DiagnosticCode::InternalError
+        );
+        assert_eq!(
+            binary(float(f64::from_bits(1)), BinaryOp::Divide, float(2.0)).unwrap(),
+            float(0.0)
+        );
+    }
+
+    #[test]
+    fn validates_float_list_element_types_and_equality() {
+        let float = |x| Value::Float(FiniteFloat::new(x).unwrap());
+        let mut list =
+            ListValue::new(ScalarType::Float, vec![float(-0.0), float(2.5)], span()).unwrap();
+        let same = ListValue::new(ScalarType::Float, vec![float(0.0), float(2.5)], span()).unwrap();
+        assert_eq!(list, same);
+        assert!(list.replace(0, Value::Int(1), span()).is_err());
+        list.replace(0, float(1.25), span()).unwrap();
+        assert_eq!(list.items(), &[float(1.25), float(2.5)]);
     }
 }

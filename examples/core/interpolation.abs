@@ -1,0 +1,17 @@
+nome = "Gabriel"
+idade = 14
+
+if idade >= 18:
+    show "{nome} é Maior de idade"
+else if idade >= 16:
+    show "{nome} é Adolescente"
+else:
+    show "{nome} é Menor de idade"
+
+nomes = ["Gabriel", "Maria"]
+for pessoa in nomes:
+    show "Olá {pessoa}!"
+
+quantidade = len(nomes)
+show "Total: {quantidade}"
+show "{{texto entre chaves}}"

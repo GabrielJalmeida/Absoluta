@@ -1,0 +1,4 @@
+show "não deve executar"
+fn f(n):
+    return n + ausente
+show f(2)

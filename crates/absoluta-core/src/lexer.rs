@@ -13,7 +13,7 @@ pub fn lex(source: &SourceFile) -> Result<Vec<Token>, Diagnostic> {
     let mut cursor = if text.starts_with('\u{feff}') { 3 } else { 0 };
     let mut at_line_start = true;
     let mut indent_level = 0;
-    let mut paren_depth: usize = 0;
+    let mut group_depth: usize = 0;
 
     loop {
         if at_line_start {
@@ -21,7 +21,7 @@ pub fn lex(source: &SourceFile) -> Result<Vec<Token>, Diagnostic> {
                 source,
                 &mut cursor,
                 &mut indent_level,
-                paren_depth,
+                group_depth,
                 &mut tokens,
             )?;
             at_line_start = false;
@@ -87,18 +87,30 @@ pub fn lex(source: &SourceFile) -> Result<Vec<Token>, Diagnostic> {
             '<' => TokenKind::Less,
             '>' => TokenKind::Greater,
             '+' => TokenKind::Plus,
+            '-' if text.as_bytes().get(cursor) == Some(&b'>') => {
+                cursor += 1;
+                TokenKind::Arrow
+            }
             '-' => TokenKind::Minus,
             '*' => TokenKind::Star,
             '/' => TokenKind::Slash,
             '%' => TokenKind::Percent,
             '(' => {
-                paren_depth += 1;
+                group_depth += 1;
                 TokenKind::LeftParen
             }
             ')' => {
                 // The parser diagnoses unmatched closing parentheses.
-                paren_depth = paren_depth.saturating_sub(1);
+                group_depth = group_depth.saturating_sub(1);
                 TokenKind::RightParen
+            }
+            '[' => {
+                group_depth += 1;
+                TokenKind::LeftBracket
+            }
+            ']' => {
+                group_depth = group_depth.saturating_sub(1);
+                TokenKind::RightBracket
             }
             ':' => TokenKind::Colon,
             ';' => TokenKind::Semicolon,
@@ -109,7 +121,23 @@ pub fn lex(source: &SourceFile) -> Result<Vec<Token>, Diagnostic> {
                     cursor += 1;
                 }
 
-                TokenKind::Integer
+                // Decimal point belongs to this literal only when it
+                // has at least one ASCII digit on both sides. No exponent
+                // or locale-dependent separators in this first slice.
+                if text.as_bytes().get(cursor) == Some(&b'.')
+                    && text
+                        .as_bytes()
+                        .get(cursor + 1)
+                        .is_some_and(u8::is_ascii_digit)
+                {
+                    cursor += 1;
+                    while text.as_bytes().get(cursor).is_some_and(u8::is_ascii_digit) {
+                        cursor += 1;
+                    }
+                    TokenKind::Float
+                } else {
+                    TokenKind::Integer
+                }
             }
 
             'a'..='z' | 'A'..='Z' | '_' => {
@@ -124,6 +152,16 @@ pub fn lex(source: &SourceFile) -> Result<Vec<Token>, Diagnostic> {
                 match text.get(start..cursor) {
                     Some("true") => TokenKind::True,
                     Some("false") => TokenKind::False,
+                    Some("if") => TokenKind::If,
+                    Some("else") => TokenKind::Else,
+                    Some("for") => TokenKind::For,
+                    Some("in") => TokenKind::In,
+                    Some("and") => TokenKind::And,
+                    Some("or") => TokenKind::Or,
+                    Some("not") => TokenKind::Not,
+                    Some("fn") => TokenKind::Fn,
+                    Some("return") => TokenKind::Return,
+                    Some("ask") => TokenKind::Ask,
                     _ => TokenKind::Identifier,
                 }
             }
@@ -160,12 +198,12 @@ pub fn lex(source: &SourceFile) -> Result<Vec<Token>, Diagnostic> {
 }
 
 // Structural indentation is examined only at the beginning of a physical
-// line outside parentheses. Blank lines and comments never change the layout.
+// line outside parentheses and brackets. Blank lines and comments never change the layout.
 fn scan_line_indentation(
     source: &SourceFile,
     cursor: &mut usize,
     level: &mut usize,
-    paren_depth: usize,
+    group_depth: usize,
     tokens: &mut Vec<Token>,
 ) -> Result<(), Diagnostic> {
     let bytes = source.text().as_bytes();
@@ -189,7 +227,7 @@ fn scan_line_indentation(
     let blank_or_comment = matches!(next, None | Some(b'\n' | b'#'))
         || (next == Some(b'\r') && bytes.get(*cursor + 1) == Some(&b'\n'));
 
-    if paren_depth > 0 || blank_or_comment {
+    if group_depth > 0 || blank_or_comment {
         return Ok(());
     }
 
@@ -483,8 +521,8 @@ mod tests {
         assert_eq!(
             kinds,
             vec![
-                Identifier, True, Colon, Newline, Indent, Identifier, False, Colon, Newline,
-                Indent, Identifier, Integer, Newline, Dedent, Dedent, Identifier, Integer, Eof,
+                If, True, Colon, Newline, Indent, If, False, Colon, Newline, Indent, Identifier,
+                Integer, Newline, Dedent, Dedent, Identifier, Integer, Eof,
             ]
         );
         assert_eq!(source.slice(tokens[4].span), Some("    "));
@@ -620,5 +658,210 @@ mod tests {
         assert_eq!(lex(&valid).unwrap().len(), MAX_TOKENS);
         let invalid = create_source(&format!("    {}", "+".repeat(MAX_TOKENS - 2)));
         assert_eq!(lex(&invalid).unwrap_err().code, DiagnosticCode::TokenLimit);
+    }
+
+    #[test]
+    fn recognizes_conditional_keywords() {
+        let source = create_source("if else else if if_value else_value");
+
+        let tokens = lex(&source).unwrap();
+
+        let kinds: Vec<_> = tokens.iter().map(|token| token.kind).collect();
+
+        assert_eq!(
+            kinds,
+            vec![
+                TokenKind::If,
+                TokenKind::Else,
+                TokenKind::Else,
+                TokenKind::If,
+                TokenKind::Identifier,
+                TokenKind::Identifier,
+                TokenKind::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn recognizes_logical_keywords_without_reserving_prefixes() {
+        let source = create_source("and or not and_value order notice AND OR NOT");
+        let tokens = lex(&source).unwrap();
+        let kinds: Vec<_> = tokens.iter().map(|token| token.kind).collect();
+
+        assert_eq!(
+            kinds,
+            vec![
+                TokenKind::And,
+                TokenKind::Or,
+                TokenKind::Not,
+                TokenKind::Identifier,
+                TokenKind::Identifier,
+                TokenKind::Identifier,
+                TokenKind::Identifier,
+                TokenKind::Identifier,
+                TokenKind::Identifier,
+                TokenKind::Eof,
+            ]
+        );
+
+        assert_eq!(source.slice(tokens[0].span), Some("and"));
+        assert_eq!(source.slice(tokens[1].span), Some("or"));
+        assert_eq!(source.slice(tokens[2].span), Some("not"));
+    }
+
+    #[test]
+    fn tokenizes_multiline_list_without_layout_tokens() {
+        let source = create_source("int numeros = [\n   1,\n   2\n]");
+        let tokens = lex(&source).unwrap();
+        let kinds: Vec<_> = tokens.iter().map(|token| token.kind).collect();
+
+        assert_eq!(
+            kinds,
+            vec![
+                TokenKind::Identifier,
+                TokenKind::Identifier,
+                TokenKind::Assign,
+                TokenKind::LeftBracket,
+                TokenKind::Newline,
+                TokenKind::Integer,
+                TokenKind::Comma,
+                TokenKind::Newline,
+                TokenKind::Integer,
+                TokenKind::Newline,
+                TokenKind::RightBracket,
+                TokenKind::Eof,
+            ]
+        );
+        assert_eq!(source.slice(tokens[3].span), Some("["));
+        assert_eq!(source.slice(tokens[10].span), Some("]"));
+    }
+
+    #[test]
+    fn recognizes_iteration_keywords_only_as_whole_words() {
+        let source = create_source("for n in numeros forma inicio len");
+        let tokens = lex(&source).unwrap();
+        let kinds: Vec<_> = tokens.iter().map(|token| token.kind).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                TokenKind::For,
+                TokenKind::Identifier,
+                TokenKind::In,
+                TokenKind::Identifier,
+                TokenKind::Identifier,
+                TokenKind::Identifier,
+                TokenKind::Identifier,
+                TokenKind::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn tokenizes_function_headers_and_preserves_arrow_span() {
+        let source = create_source("fn multiplicar(int a, int b) -> int:\n    a * b");
+        let tokens = lex(&source).unwrap();
+        let kinds: Vec<_> = tokens.iter().map(|token| token.kind).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                TokenKind::Fn,
+                TokenKind::Identifier,
+                TokenKind::LeftParen,
+                TokenKind::Identifier,
+                TokenKind::Identifier,
+                TokenKind::Comma,
+                TokenKind::Identifier,
+                TokenKind::Identifier,
+                TokenKind::RightParen,
+                TokenKind::Arrow,
+                TokenKind::Identifier,
+                TokenKind::Colon,
+                TokenKind::Newline,
+                TokenKind::Indent,
+                TokenKind::Identifier,
+                TokenKind::Star,
+                TokenKind::Identifier,
+                TokenKind::Dedent,
+                TokenKind::Eof,
+            ]
+        );
+        assert_eq!(source.slice(tokens[9].span), Some("->"));
+    }
+
+    #[test]
+    fn recognizes_function_keywords_without_reserving_prefixes() {
+        let source = create_source("fn return fnx returns a-b a - > b");
+        let tokens = lex(&source).unwrap();
+        assert_eq!(
+            tokens.iter().map(|token| token.kind).collect::<Vec<_>>(),
+            vec![
+                TokenKind::Fn,
+                TokenKind::Return,
+                TokenKind::Identifier,
+                TokenKind::Identifier,
+                TokenKind::Identifier,
+                TokenKind::Minus,
+                TokenKind::Identifier,
+                TokenKind::Identifier,
+                TokenKind::Minus,
+                TokenKind::Greater,
+                TokenKind::Identifier,
+                TokenKind::Eof,
+            ]
+        );
+    }
+
+    #[test]
+    fn tokenizes_float_literals_and_preserves_decimal_spans() {
+        let source = create_source("\u{feff}x = -12.50 + 0.25\r\nshow 2");
+        let tokens = lex(&source).unwrap();
+        let kinds = tokens.iter().map(|token| token.kind).collect::<Vec<_>>();
+        assert_eq!(
+            kinds,
+            vec![
+                TokenKind::Identifier,
+                TokenKind::Assign,
+                TokenKind::Minus,
+                TokenKind::Float,
+                TokenKind::Plus,
+                TokenKind::Float,
+                TokenKind::Newline,
+                TokenKind::Identifier,
+                TokenKind::Integer,
+                TokenKind::Eof,
+            ]
+        );
+        assert_eq!(source.slice(tokens[3].span), Some("12.50"));
+        assert_eq!(source.slice(tokens[5].span), Some("0.25"));
+        assert_eq!(tokens[3].span.start_byte(), 8);
+        assert_eq!(tokens[3].span.end_byte(), 13);
+    }
+
+    #[test]
+    fn rejects_decimal_points_without_digits_on_both_sides() {
+        for text in ["show .5", "show 1.", "show 1.2.3", "show 1..2"] {
+            let error = lex(&create_source(text)).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::InvalidCharacter, "{text}");
+            assert!(error.primary_span.is_some());
+        }
+    }
+
+    #[test]
+    fn keeps_float_as_contextual_identifier_not_keyword() {
+        let tokens = lex(&create_source("float medidas = [1.0]")).unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::Identifier);
+        assert_eq!(tokens[4].kind, TokenKind::Float);
+    }
+
+    #[test]
+    fn recognizes_ask_only_as_a_whole_keyword() {
+        let source = create_source("ask nome\nask int age = \"Idade: \"\nasking = 1");
+        let tokens = lex(&source).unwrap();
+        assert_eq!(tokens[0].kind, TokenKind::Ask);
+        assert_eq!(source.slice(tokens[0].span), Some("ask"));
+        assert_eq!(tokens[3].kind, TokenKind::Ask);
+        assert_eq!(tokens[4].kind, TokenKind::Identifier);
+        assert_eq!(tokens[9].kind, TokenKind::Identifier);
+        assert_eq!(source.slice(tokens[9].span), Some("asking"));
     }
 }

@@ -1,0 +1,18 @@
+numeros = [10, 20, 30]
+copia = numeros
+show numeros == [10, 20, 30]
+show numeros == [30, 20, 10]
+
+numeros = []
+show numeros == []
+show copia == [10, 20, 30]
+
+text nomes = []
+nomes = ["Gabriel", "Maria"]
+show nomes == ["Gabriel", "Maria"]
+
+bool permissoes = []
+show permissoes == []
+
+int idade = 25
+show idade

@@ -1,0 +1,4 @@
+show "antes"
+ask int idade = "Idade: "
+show idade
+show "depois"

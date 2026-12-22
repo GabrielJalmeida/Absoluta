@@ -1,0 +1,6 @@
+numeros = [10, 20, 30]
+show numeros
+show ["Gabriel", "Maria"]
+show([true, false])
+text vazia = []
+show vazia

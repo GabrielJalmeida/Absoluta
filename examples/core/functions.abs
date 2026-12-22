@@ -1,0 +1,34 @@
+# Forma simples e forma avançada
+fn multiplicar(a, b):
+    return a * b
+
+fn multiplicar_tipado(int a, int b) -> int:
+    a * b
+
+show multiplicar(6, 7)
+show multiplicar_tipado(6, 7)
+
+# Função de ação, sem retorno de valor
+fn cumprimentar(nome):
+    show "Olá {nome}!"
+
+cumprimentar("Gabriel")
+
+# Retorno antecipado no bloco
+fn procurar(numeros):
+    for numero in numeros:
+        if numero > 1:
+            return numero
+    return 0
+
+show procurar([1, 3, 5])
+show procurar([])
+
+# Listas são passadas por valor
+fn alterar(numeros):
+    numeros[0] = 9
+    return numeros
+
+numeros = [1, 2, 3]
+show alterar(numeros)
+show numeros

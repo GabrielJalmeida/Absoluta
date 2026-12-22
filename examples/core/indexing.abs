@@ -1,0 +1,17 @@
+nomes = ["Gabriel", "Maria", "Pedro"]
+
+show nomes[0]
+show nomes[1]
+
+nomes[1] = "Ana"
+show nomes
+
+numeros = [10, 20, 30]
+indice = 2
+numeros[indice] = numeros[0] + numeros[1] * 2
+show numeros[indice]
+
+copia = nomes
+nomes[0] = "João"
+show copia
+show nomes

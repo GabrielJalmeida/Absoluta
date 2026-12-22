@@ -1,0 +1,24 @@
+idade = 25
+mensagem = "Menor de idade"
+
+if idade >= 18:
+    mensagem = "Maior de idade"
+else:
+    mensagem = "Menor de idade"
+
+show mensagem
+
+if false:
+    show "Não deve aparecer"
+else if idade == 25:
+    show "Idade: 25"
+else:
+    show "Outra idade"
+
+total = 10
+if true:
+    adicional = 5
+    if (adicional == 5):
+        total = total + adicional
+
+show total

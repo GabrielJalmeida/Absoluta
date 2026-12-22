@@ -1,13 +1,31 @@
 use crate::checker::{CheckedExpr, CheckedExprKind, CheckedProgram, CheckedStmt, CheckedStmtKind};
 use crate::diag::{Diagnostic, DiagnosticCode};
+use crate::input::{InputError, parse_input};
 use crate::intent::Builtin;
-use crate::resolve::{AssignmentKind, SlotId};
+use crate::resolve::{AssignmentKind, FunctionId, SlotId};
 use crate::source::Span;
-use crate::syntax::BinaryOp;
-use crate::value::Value;
+use crate::syntax::{BinaryOp, ScalarType, TextPart};
+use crate::types::Type;
+use crate::value::{ListValue, Value};
+
+// Hard ceilings protect the native evaluator stack even when the host
+// supplies unusually large limits. The descent budget is shared by
+// expressions, statements and every called function; individual AST
+// depth limits alone do not bound execution across a chain of calls.
+const MAX_CALL_DEPTH: usize = 32;
+const MAX_EVAL_DEPTH: usize = 136;
+const MAX_INPUT_BYTES: usize = 64 * 1024;
+const MAX_TOTAL_INPUT_BYTES: usize = 1024 * 1024;
 
 pub trait RuntimeHost {
     fn emit_output(&mut self, text: &str) -> Result<(), String>;
+
+    /// Return one line without LF/CRLF, None at EOF, or a typed failure.
+    /// Never materialize more than max_bytes bytes of line payload.
+    /// Hosts without input capability fail closed by default.
+    fn read_input(&mut self, _max_bytes: usize) -> Result<Option<Vec<u8>>, InputError> {
+        Err(InputError::Unavailable)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,6 +34,12 @@ pub struct RuntimeLimits {
     pub max_text_bytes: usize,
     pub max_total_text_bytes: usize,
     pub max_output_bytes: usize,
+    pub max_input_bytes: usize,
+    pub max_total_input_bytes: usize,
+    pub max_list_items: usize,
+    pub max_total_list_items: usize,
+    // Maximum simultaneously executing user-function bodies.
+    pub max_call_depth: usize,
 }
 
 impl Default for RuntimeLimits {
@@ -25,17 +49,32 @@ impl Default for RuntimeLimits {
             max_text_bytes: 1024 * 1024,
             max_total_text_bytes: 8 * 1024 * 1024,
             max_output_bytes: 1024 * 1024,
+            max_input_bytes: MAX_INPUT_BYTES,
+            max_total_input_bytes: MAX_TOTAL_INPUT_BYTES,
+            max_list_items: 10_000,
+            max_total_list_items: 100_000,
+            max_call_depth: MAX_CALL_DEPTH,
         }
     }
 }
 
+enum Flow {
+    Continue,
+    Return(Value),
+}
+
 struct Interpreter<'a, H: RuntimeHost> {
+    program: &'a CheckedProgram,
     host: &'a mut H,
-    slots: Vec<Value>,
+    // Only the currently executing frame is visible to expressions.
+    slots: Vec<Option<Value>>,
+    active_calls: usize,
     limits: RuntimeLimits,
     remaining_steps: usize,
     remaining_text_bytes: usize,
     remaining_output_bytes: usize,
+    remaining_input_bytes: usize,
+    remaining_list_items: usize,
 }
 
 pub fn run_program(
@@ -49,78 +88,338 @@ pub fn run_program(
         .try_reserve_exact(program.slot_types().len())
         .map_err(|_| limit_error("unable to allocate variable slots", None))?;
 
+    // A branch may not execute. Its reserved slots must remain uninitialized.
+    slots.resize_with(program.slot_types().len(), || None);
+
     let mut interpreter = Interpreter {
+        program,
         host,
         slots,
+        active_calls: 0,
         limits,
         remaining_steps: limits.max_steps,
         remaining_text_bytes: limits.max_total_text_bytes,
         remaining_output_bytes: limits.max_output_bytes,
+        remaining_input_bytes: limits.max_total_input_bytes.min(MAX_TOTAL_INPUT_BYTES),
+        remaining_list_items: limits.max_total_list_items,
     };
 
     for statement in program.statements() {
-        interpreter.statement(statement)?;
+        if matches!(interpreter.statement(statement, 0)?, Flow::Return(_)) {
+            return Err(internal_error("return outside function", statement.span));
+        }
     }
 
     Ok(())
 }
 
 impl<H: RuntimeHost> Interpreter<'_, H> {
-    fn statement(&mut self, statement: &CheckedStmt) -> Result<(), Diagnostic> {
+    fn statement(&mut self, statement: &CheckedStmt, depth: usize) -> Result<Flow, Diagnostic> {
+        let depth = descend(depth, statement.span)?;
         self.step(statement.span)?;
 
         match &statement.kind {
+            CheckedStmtKind::Ask {
+                slot,
+                action,
+                name_span,
+                input_type,
+                prompt,
+            } => {
+                if let Some(prompt) = prompt {
+                    let Value::Text(text) = self.expression(prompt, depth)? else {
+                        return Err(internal_error("invalid checked input prompt", prompt.span));
+                    };
+                    self.emit_prompt(&text, prompt.span)?;
+                }
+                let value = self.read_input(*input_type, *name_span)?;
+                self.store_slot(*slot, *action, *name_span, value)?;
+            }
+            CheckedStmtKind::Return(value) => {
+                if self.active_calls == 0 {
+                    return Err(internal_error(
+                        "return outside executing function",
+                        statement.span,
+                    ));
+                }
+                let value = match value {
+                    Some(value) => self.expression(value, depth)?,
+                    None => Value::Unit,
+                };
+                return Ok(Flow::Return(value));
+            }
             CheckedStmtKind::Assignment {
                 slot,
                 action,
                 name_span,
                 value,
             } => {
-                let value = self.expression(value)?;
+                let value = self.expression(value, depth)?;
 
-                if matches!(value, Value::Unit) {
-                    return Err(internal_error("cannot store Unit", *name_span));
-                }
+                self.store_slot(*slot, *action, *name_span, value)?;
+            }
 
-                match action {
-                    AssignmentKind::Create => {
-                        if slot.index() != self.slots.len() {
-                            return Err(internal_error("invalid slot creation", *name_span));
-                        }
+            CheckedStmtKind::IndexAssignment {
+                slot,
+                name_span,
+                index,
+                value,
+            } => {
+                self.step(*name_span)?;
+                let index_value = self.index_value(index, depth)?;
 
-                        self.slots.push(value);
-                    }
+                // Check the index before evaluating the replacement. No
+                // mutation occurs until both index and value are valid.
+                let position = {
+                    let Some(Value::List(list)) =
+                        self.slots.get(slot.index()).and_then(Option::as_ref)
+                    else {
+                        return Err(internal_error(
+                            "invalid indexed assignment target",
+                            *name_span,
+                        ));
+                    };
+                    list.checked_position(index_value, index.span)?
+                };
 
-                    AssignmentKind::Update => {
-                        let current = self
-                            .slots
-                            .get_mut(slot.index())
-                            .ok_or_else(|| internal_error("invalid slot update", *name_span))?;
-
-                        if current.ty() != value.ty() {
-                            return Err(internal_error("runtime slot type mismatch", *name_span));
-                        }
-
-                        *current = value;
-                    }
-                }
+                let value_span = value.span;
+                let value = self.expression(value, depth)?;
+                let Some(Value::List(list)) =
+                    self.slots.get_mut(slot.index()).and_then(Option::as_mut)
+                else {
+                    return Err(internal_error(
+                        "invalid indexed assignment target",
+                        *name_span,
+                    ));
+                };
+                list.replace(position, value, value_span)?;
             }
 
             CheckedStmtKind::Call(expression) => {
-                self.expression(expression)?;
+                self.expression(expression, depth)?;
+            }
+
+            CheckedStmtKind::For {
+                slot,
+                name_span,
+                iterable,
+                body,
+            } => {
+                // Evaluate once. Move elements from the owned list snapshot.
+                let Value::List(list) = self.expression(iterable, depth)? else {
+                    return Err(internal_error("invalid checked iterable", iterable.span));
+                };
+
+                for item in list.into_items() {
+                    self.step(statement.span)?;
+                    let current = self
+                        .slots
+                        .get_mut(slot.index())
+                        .ok_or_else(|| internal_error("invalid iteration slot", *name_span))?;
+                    if current.is_some() {
+                        return Err(internal_error(
+                            "iteration slot already initialized",
+                            *name_span,
+                        ));
+                    }
+                    *current = Some(item);
+
+                    // block() resets locals created in the body each time,
+                    // including when control returns from the function.
+                    let flow = self.block(body, depth)?;
+
+                    let current = self
+                        .slots
+                        .get_mut(slot.index())
+                        .ok_or_else(|| internal_error("invalid iteration slot", *name_span))?;
+                    *current = None;
+                    if matches!(&flow, Flow::Return(_)) {
+                        return Ok(flow);
+                    }
+                }
+            }
+
+            CheckedStmtKind::If {
+                branches,
+                else_body,
+            } => {
+                for (condition, body) in branches {
+                    match self.expression(condition, depth)? {
+                        Value::Bool(true) => {
+                            // Execute only the first selected branch.
+                            return self.block(body, depth);
+                        }
+
+                        Value::Bool(false) => {}
+
+                        _ => {
+                            return Err(internal_error(
+                                "conditional expression must be Bool",
+                                condition.span,
+                            ));
+                        }
+                    }
+                }
+
+                if let Some(body) = else_body {
+                    return self.block(body, depth);
+                }
             }
         }
 
+        Ok(Flow::Continue)
+    }
+
+    fn store_slot(
+        &mut self,
+        slot: SlotId,
+        action: AssignmentKind,
+        span: Span,
+        value: Value,
+    ) -> Result<(), Diagnostic> {
+        if matches!(value, Value::Unit) {
+            return Err(internal_error("cannot store Unit", span));
+        }
+        let current = self
+            .slots
+            .get_mut(slot.index())
+            .ok_or_else(|| internal_error("invalid variable slot", span))?;
+        match action {
+            AssignmentKind::Create if current.is_none() => {}
+            AssignmentKind::Update
+                if current.as_ref().is_some_and(|old| old.ty() == value.ty()) => {}
+            AssignmentKind::Create => return Err(internal_error("slot already initialized", span)),
+            AssignmentKind::Update => {
+                return Err(internal_error("invalid slot update or type mismatch", span));
+            }
+        }
+        *current = Some(value);
         Ok(())
     }
 
-    fn expression(&mut self, expression: &CheckedExpr) -> Result<Value, Diagnostic> {
+    fn emit_prompt(&mut self, text: &str, span: Span) -> Result<(), Diagnostic> {
+        charge(
+            &mut self.remaining_output_bytes,
+            text.len(),
+            "runtime output limit exceeded",
+            span,
+        )?;
+        self.host.emit_output(text).map_err(|message| {
+            Diagnostic::error(
+                DiagnosticCode::InternalError,
+                format!("output host failed: {message}"),
+                Some(span),
+            )
+        })
+    }
+
+    fn read_input(&mut self, ty: ScalarType, span: Span) -> Result<Value, Diagnostic> {
+        let mut limit = self
+            .limits
+            .max_input_bytes
+            .min(MAX_INPUT_BYTES)
+            .min(self.remaining_input_bytes);
+        if ty == ScalarType::Text {
+            // Limit the allocation itself, not just the resulting Value.
+            limit = limit
+                .min(self.limits.max_text_bytes)
+                .min(self.remaining_text_bytes);
+        }
+        let bytes = self
+            .host
+            .read_input(limit)
+            .map_err(|error| match error {
+                InputError::TooLarge => limit_error(
+                    "runtime input size or cumulative budget exceeded",
+                    Some(span),
+                ),
+                InputError::Unavailable | InputError::Io => Diagnostic::error(
+                    DiagnosticCode::InputUnavailable,
+                    "input host unavailable or read failed",
+                    Some(span),
+                ),
+            })?
+            .ok_or_else(|| {
+                Diagnostic::error(
+                    DiagnosticCode::EndOfInput,
+                    "end of input before a response",
+                    Some(span),
+                )
+            })?;
+
+        // Recheck the bound even for a custom or misbehaving host.
+        if bytes.len() > limit {
+            return Err(limit_error(
+                "runtime input size or cumulative budget exceeded",
+                Some(span),
+            ));
+        }
+        charge(
+            &mut self.remaining_input_bytes,
+            bytes.len(),
+            "runtime cumulative input budget exceeded",
+            span,
+        )?;
+        if ty == ScalarType::Text {
+            charge_text(
+                bytes.len(),
+                self.limits.max_text_bytes,
+                &mut self.remaining_text_bytes,
+                span,
+            )?;
+        }
+        parse_input(bytes, ty, span)
+    }
+
+    fn block(&mut self, statements: &[CheckedStmt], depth: usize) -> Result<Flow, Diagnostic> {
+        let mut flow = Flow::Continue;
+        let mut executed = statements.len();
+        for (index, statement) in statements.iter().enumerate() {
+            flow = self.statement(statement, depth)?;
+            if matches!(&flow, Flow::Return(_)) {
+                executed = index + 1;
+                break;
+            }
+        }
+
+        // Only variables created in the executed prefix of this block expire
+        // here. Never traverse a large unexecuted suffix just to clear slots.
+        // Updates to outer slots persist; nested blocks clean their own slots.
+        for statement in &statements[..executed] {
+            if let CheckedStmtKind::Assignment {
+                slot,
+                action: AssignmentKind::Create,
+                name_span,
+                ..
+            }
+            | CheckedStmtKind::Ask {
+                slot,
+                action: AssignmentKind::Create,
+                name_span,
+                ..
+            } = &statement.kind
+            {
+                let current = self
+                    .slots
+                    .get_mut(slot.index())
+                    .ok_or_else(|| internal_error("invalid block slot", *name_span))?;
+
+                *current = None;
+            }
+        }
+
+        Ok(flow)
+    }
+
+    fn expression(&mut self, expression: &CheckedExpr, depth: usize) -> Result<Value, Diagnostic> {
         let span = expression.span;
 
+        let depth = descend(depth, span)?;
         self.step(span)?;
 
         let result = match &expression.kind {
             CheckedExprKind::Integer(value) => Value::Int(*value),
+            CheckedExprKind::Float(value) => Value::Float(*value),
 
             CheckedExprKind::Text(value) => materialize_text(
                 value,
@@ -129,19 +428,63 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
                 span,
             )?,
 
+            CheckedExprKind::Interpolated(parts) => self.interpolate(parts, span, depth)?,
+
             CheckedExprKind::Bool(value) => Value::Bool(*value),
+
+            CheckedExprKind::List(items) => {
+                let Type::List(element_type) = expression.ty else {
+                    return Err(internal_error("invalid checked list type", span));
+                };
+                let mut values = allocate_list(
+                    items.len(),
+                    self.limits.max_list_items,
+                    &mut self.remaining_list_items,
+                    span,
+                )?;
+                for item in items {
+                    values.push(self.expression(item, depth)?);
+                }
+                Value::List(ListValue::new(element_type, values, span)?)
+            }
+
+            CheckedExprKind::Index { target, index } => self.read_index(target, index, depth)?,
 
             CheckedExprKind::Variable(slot) => self.read_slot(*slot, span)?,
 
             CheckedExprKind::Unary { op, operand } => {
-                let operand = self.expression(operand)?;
+                let operand = self.expression(operand, depth)?;
 
                 operand.unary(*op, span)?
             }
 
+            CheckedExprKind::Binary { op, left, right }
+                if matches!(*op, BinaryOp::And | BinaryOp::Or) =>
+            {
+                let Value::Bool(left_value) = self.expression(left, depth)? else {
+                    return Err(internal_error("logical operand must be Bool", left.span));
+                };
+
+                let short_circuit =
+                    (*op == BinaryOp::And && !left_value) || (*op == BinaryOp::Or && left_value);
+
+                if short_circuit {
+                    Value::Bool(left_value)
+                } else {
+                    // Only evaluate the right operand when it is needed.
+                    let right_value = self.expression(right, depth)?;
+                    Value::Bool(left_value).binary(
+                        *op,
+                        right_value,
+                        span,
+                        self.limits.max_text_bytes,
+                    )?
+                }
+            }
+
             CheckedExprKind::Binary { op, left, right } => {
-                let left = self.expression(left)?;
-                let right = self.expression(right)?;
+                let left = self.expression(left, depth)?;
+                let right = self.expression(right, depth)?;
 
                 if let (BinaryOp::Add, Value::Text(left_text), Value::Text(right_text)) =
                     (*op, &left, &right)
@@ -162,17 +505,37 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
                 left.binary(*op, right, span, self.limits.max_text_bytes)?
             }
 
+            CheckedExprKind::FunctionCall { callee, args } => {
+                self.function_call(*callee, args, span, depth)?
+            }
             CheckedExprKind::Call { callee, args } => match callee {
                 Builtin::Show => {
                     let [argument] = args.as_slice() else {
                         return Err(internal_error("invalid checked show signature", span));
                     };
 
-                    let value = self.expression(argument)?;
+                    let value = self.expression(argument, depth)?;
 
                     self.emit(value, span)?;
 
                     Value::Unit
+                }
+
+                Builtin::Len => {
+                    let [argument] = args.as_slice() else {
+                        return Err(internal_error("invalid checked len signature", span));
+                    };
+                    let Value::List(list) = self.expression(argument, depth)? else {
+                        return Err(internal_error("invalid checked len argument", span));
+                    };
+                    let length = i64::try_from(list.items().len()).map_err(|_| {
+                        Diagnostic::error(
+                            DiagnosticCode::ArithmeticOverflow,
+                            "list length exceeds Int range",
+                            Some(span),
+                        )
+                    })?;
+                    Value::Int(length)
                 }
             },
         };
@@ -184,14 +547,197 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
         Ok(result)
     }
 
+    fn function_call(
+        &mut self,
+        callee: FunctionId,
+        args: &[CheckedExpr],
+        span: Span,
+        depth: usize,
+    ) -> Result<Value, Diagnostic> {
+        // Copy only the immutable program reference, not the function
+        // body, so evaluation can borrow the interpreter mutably.
+        let program = self.program;
+        let function = program
+            .functions()
+            .get(callee.index())
+            .ok_or_else(|| internal_error("invalid function reference", span))?;
+
+        if function.id() != callee
+            || args.len() != function.parameter_types().len()
+            || args.len() > function.slot_types().len()
+        {
+            return Err(internal_error("invalid checked function signature", span));
+        }
+        if self.active_calls >= self.limits.max_call_depth.min(MAX_CALL_DEPTH) {
+            return Err(limit_error(
+                "runtime function call depth limit exceeded",
+                Some(span),
+            ));
+        }
+
+        // Account for the extra native frames used to enter/leave a call.
+        // The same evaluation descent budget applies to caller and callee.
+        let body_depth = descend(descend(depth, span)?, span)?;
+        let slot_count = function.slot_types().len();
+        // Clearing and reserving a large frame repeatedly is work even if
+        // most of its locals are never reached. Charge it before allocation.
+        charge(
+            &mut self.remaining_steps,
+            slot_count,
+            "runtime execution step limit exceeded while allocating function frame",
+            span,
+        )?;
+        let mut slots = Vec::new();
+        slots
+            .try_reserve_exact(slot_count)
+            .map_err(|_| limit_error("unable to allocate function frame", Some(span)))?;
+
+        // Evaluate arguments exactly once, left to right, in the caller.
+        // Move their owned values into slots; reads of existing Text/List
+        // values already charge their copies in expression()/read_slot().
+        for (index, (argument, expected)) in args.iter().zip(function.parameter_types()).enumerate()
+        {
+            let value = self.expression(argument, depth)?;
+            if value.ty() != *expected || function.slot_types().get(index) != Some(expected) {
+                return Err(internal_error(
+                    "invalid runtime argument type",
+                    argument.span,
+                ));
+            }
+            slots.push(Some(value));
+        }
+        slots.resize_with(slot_count, || None);
+
+        let caller_slots = std::mem::replace(&mut self.slots, slots);
+        self.active_calls += 1;
+        let flow = self.block(function.statements(), body_depth);
+        // Restore the caller on success or failure. All budgets and the
+        // output host remain shared; only variable slots are exchanged.
+        self.active_calls -= 1;
+        self.slots = caller_slots;
+
+        let value = match flow? {
+            Flow::Continue => Value::Unit,
+            Flow::Return(value) => value,
+        };
+        if value.ty() != function.return_type() {
+            return Err(internal_error("invalid runtime function return type", span));
+        }
+        Ok(value)
+    }
+
+    fn index_value(&mut self, index: &CheckedExpr, depth: usize) -> Result<i64, Diagnostic> {
+        let Value::Int(value) = self.expression(index, depth)? else {
+            return Err(internal_error("invalid checked index type", index.span));
+        };
+        Ok(value)
+    }
+
+    fn read_index(
+        &mut self,
+        target: &CheckedExpr,
+        index: &CheckedExpr,
+        depth: usize,
+    ) -> Result<Value, Diagnostic> {
+        if let CheckedExprKind::Variable(slot) = &target.kind {
+            // Direct indexing reads only the selected scalar, not a full
+            // copy of the list. A Text element still charges its copy.
+            self.step(target.span)?;
+            let numeric = self.index_value(index, depth)?;
+            let Some(Value::List(list)) = self.slots.get(slot.index()).and_then(Option::as_ref)
+            else {
+                return Err(internal_error("invalid indexed variable", target.span));
+            };
+            let position = list.checked_position(numeric, index.span)?;
+            let item = list
+                .items()
+                .get(position)
+                .ok_or_else(|| internal_error("invalid checked list position", index.span))?;
+            return match item {
+                Value::Int(value) => Ok(Value::Int(*value)),
+                Value::Float(value) => Ok(Value::Float(*value)),
+                Value::Bool(value) => Ok(Value::Bool(*value)),
+                Value::Text(value) => materialize_text(
+                    value,
+                    self.limits.max_text_bytes,
+                    &mut self.remaining_text_bytes,
+                    target.span,
+                ),
+                _ => Err(internal_error("invalid list element", target.span)),
+            };
+        }
+
+        // Temporary list values are evaluated normally; move the selected
+        // element out of the owned list, without creating another copy.
+        let Value::List(list) = self.expression(target, depth)? else {
+            return Err(internal_error(
+                "invalid checked indexed expression",
+                target.span,
+            ));
+        };
+        let numeric = self.index_value(index, depth)?;
+        let position = list.checked_position(numeric, index.span)?;
+        list.into_items()
+            .into_iter()
+            .nth(position)
+            .ok_or_else(|| internal_error("invalid checked list position", index.span))
+    }
+
+    fn interpolate(
+        &mut self,
+        parts: &[TextPart<CheckedExpr>],
+        span: Span,
+        depth: usize,
+    ) -> Result<Value, Diagnostic> {
+        let mut text = String::new();
+
+        for part in parts {
+            self.step(span)?;
+            match part {
+                TextPart::Literal(value) => append_interpolation(
+                    &mut text,
+                    value,
+                    self.limits.max_text_bytes,
+                    &mut self.remaining_text_bytes,
+                    span,
+                )?,
+                TextPart::Value(expression) => {
+                    let value = match self.expression(expression, depth)? {
+                        Value::Int(value) => value.to_string(),
+                        Value::Float(value) => value.to_string(),
+                        Value::Bool(value) => value.to_string(),
+                        Value::Text(value) => value,
+                        _ => {
+                            return Err(internal_error(
+                                "invalid interpolation value",
+                                expression.span,
+                            ));
+                        }
+                    };
+                    append_interpolation(
+                        &mut text,
+                        &value,
+                        self.limits.max_text_bytes,
+                        &mut self.remaining_text_bytes,
+                        expression.span,
+                    )?;
+                }
+            }
+        }
+
+        Ok(Value::Text(text))
+    }
+
     fn read_slot(&mut self, slot: SlotId, span: Span) -> Result<Value, Diagnostic> {
         let value = self
             .slots
             .get(slot.index())
-            .ok_or_else(|| internal_error("invalid runtime slot", span))?;
+            .and_then(Option::as_ref)
+            .ok_or_else(|| internal_error("uninitialized or invalid runtime slot", span))?;
 
         match value {
             Value::Int(value) => Ok(Value::Int(*value)),
+            Value::Float(value) => Ok(Value::Float(*value)),
 
             Value::Bool(value) => Ok(Value::Bool(*value)),
 
@@ -202,6 +748,42 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
                 span,
             ),
 
+            Value::List(list) => {
+                let mut items = allocate_list(
+                    list.items().len(),
+                    self.limits.max_list_items,
+                    &mut self.remaining_list_items,
+                    span,
+                )?;
+                charge(
+                    &mut self.remaining_steps,
+                    list.items().len(),
+                    "runtime execution step limit exceeded",
+                    span,
+                )?;
+
+                for item in list.items() {
+                    let copied = match item {
+                        Value::Int(value) => Value::Int(*value),
+                        Value::Float(value) => Value::Float(*value),
+                        Value::Bool(value) => Value::Bool(*value),
+                        Value::Text(value) => materialize_text(
+                            value,
+                            self.limits.max_text_bytes,
+                            &mut self.remaining_text_bytes,
+                            span,
+                        )?,
+                        _ => return Err(internal_error("invalid list element", span)),
+                    };
+                    items.push(copied);
+                }
+                Ok(Value::List(ListValue::new(
+                    list.element_type(),
+                    items,
+                    span,
+                )?))
+            }
+
             Value::Unit => Err(internal_error("invalid Unit variable", span)),
         }
     }
@@ -209,13 +791,31 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
     fn emit(&mut self, value: Value, span: Span) -> Result<(), Diagnostic> {
         let mut text = match value {
             Value::Int(value) => value.to_string(),
+            Value::Float(value) => value.to_string(),
 
             Value::Bool(value) => value.to_string(),
 
             Value::Text(value) => value,
 
+            Value::List(list) => {
+                // The evaluation already charged list materialization. Also
+                // charge the rendering traversal before building its buffer.
+                charge(
+                    &mut self.remaining_steps,
+                    list.items().len(),
+                    "runtime execution step limit exceeded",
+                    span,
+                )?;
+
+                let max_bytes = self
+                    .remaining_output_bytes
+                    .checked_sub(1)
+                    .ok_or_else(|| limit_error("runtime output limit exceeded", Some(span)))?;
+                render_list(&list, max_bytes, span)?
+            }
+
             Value::Unit => {
-                return Err(internal_error("cannot display Unit", span));
+                return Err(internal_error("cannot display non-printable value", span));
             }
         };
 
@@ -253,6 +853,166 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
             span,
         )
     }
+}
+
+// Each recursive entry consumes a unit of the same native descent
+// allowance. Unlike the cumulative step counter, depth unwinds naturally
+// with the Rust call stack and is passed by value to sibling expressions.
+fn descend(depth: usize, span: Span) -> Result<usize, Diagnostic> {
+    if depth >= MAX_EVAL_DEPTH {
+        Err(limit_error(
+            "runtime evaluation depth limit exceeded",
+            Some(span),
+        ))
+    } else {
+        Ok(depth + 1)
+    }
+}
+
+// Append only after checking the logical output budget. The caller reserves
+// one byte for LF and emits a complete line only after rendering succeeds.
+fn append_output(
+    output: &mut String,
+    chunk: &str,
+    max_bytes: usize,
+    span: Span,
+) -> Result<(), Diagnostic> {
+    if output
+        .len()
+        .checked_add(chunk.len())
+        .is_none_or(|len| len > max_bytes)
+    {
+        return Err(limit_error("runtime output limit exceeded", Some(span)));
+    }
+    output
+        .try_reserve(chunk.len())
+        .map_err(|_| limit_error("unable to allocate output", Some(span)))?;
+    output.push_str(chunk);
+    Ok(())
+}
+
+fn append_output_char(
+    output: &mut String,
+    character: char,
+    max_bytes: usize,
+    span: Span,
+) -> Result<(), Diagnostic> {
+    let mut bytes = [0; 4];
+    append_output(output, character.encode_utf8(&mut bytes), max_bytes, span)
+}
+
+fn render_list(list: &ListValue, max_bytes: usize, span: Span) -> Result<String, Diagnostic> {
+    let mut output = String::new();
+    append_output(&mut output, "[", max_bytes, span)?;
+
+    for (index, item) in list.items().iter().enumerate() {
+        if index != 0 {
+            append_output(&mut output, ", ", max_bytes, span)?;
+        }
+
+        match item {
+            Value::Int(value) => {
+                append_output(&mut output, &value.to_string(), max_bytes, span)?;
+            }
+            Value::Float(value) => {
+                append_output(&mut output, &value.to_string(), max_bytes, span)?;
+            }
+            Value::Bool(value) => {
+                append_output(
+                    &mut output,
+                    if *value { "true" } else { "false" },
+                    max_bytes,
+                    span,
+                )?;
+            }
+            Value::Text(value) => {
+                append_output(&mut output, "\"", max_bytes, span)?;
+                for character in value.chars() {
+                    let escaped = match character {
+                        '"' => Some(r#"\""#),
+                        '\\' => Some(r"\\"),
+                        '\n' => Some(r"\n"),
+                        '\r' => Some(r"\r"),
+                        '\t' => Some(r"\t"),
+                        _ => None,
+                    };
+                    if let Some(escaped) = escaped {
+                        append_output(&mut output, escaped, max_bytes, span)?;
+                    } else if character.is_control()
+                        || matches!(
+                            character,
+                            '\u{061c}' | '\u{200e}' | '\u{200f}'
+                                | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+                        )
+                    {
+                        // Do not emit terminal controls or bidi overrides
+                        // directly inside the textual representation.
+                        for escaped in character.escape_default() {
+                            append_output_char(&mut output, escaped, max_bytes, span)?;
+                        }
+                    } else {
+                        append_output_char(&mut output, character, max_bytes, span)?;
+                    }
+                }
+                append_output(&mut output, "\"", max_bytes, span)?;
+            }
+            _ => return Err(internal_error("invalid list element for display", span)),
+        }
+    }
+
+    append_output(&mut output, "]", max_bytes, span)?;
+    Ok(output)
+}
+
+fn allocate_list(
+    length: usize,
+    max_items: usize,
+    remaining: &mut usize,
+    span: Span,
+) -> Result<Vec<Value>, Diagnostic> {
+    if length > max_items {
+        return Err(limit_error("runtime list size limit exceeded", Some(span)));
+    }
+    charge(
+        remaining,
+        length,
+        "runtime cumulative list budget exceeded",
+        span,
+    )?;
+    let mut items = Vec::new();
+    items
+        .try_reserve_exact(length)
+        .map_err(|_| limit_error("unable to allocate list", Some(span)))?;
+    Ok(items)
+}
+
+fn append_interpolation(
+    output: &mut String,
+    chunk: &str,
+    max_bytes: usize,
+    remaining: &mut usize,
+    span: Span,
+) -> Result<(), Diagnostic> {
+    if output
+        .len()
+        .checked_add(chunk.len())
+        .is_none_or(|len| len > max_bytes)
+    {
+        return Err(limit_error("runtime text size limit exceeded", Some(span)));
+    }
+    // The inserted Text value has already been charged at evaluation;
+    // charge these bytes again for the distinct interpolated result.
+    charge(
+        remaining,
+        chunk.len(),
+        "runtime cumulative text budget exceeded",
+        span,
+    )?;
+    output
+        .try_reserve(chunk.len())
+        .map_err(|_| limit_error("unable to allocate text", Some(span)))?;
+    output.push_str(chunk);
+    Ok(())
 }
 
 fn materialize_text(
@@ -569,6 +1329,1321 @@ mod tests {
 
         assert_eq!(error.code, DiagnosticCode::TypeMismatch);
 
+        assert!(host.output.is_empty());
+    }
+
+    #[test]
+    fn executes_only_the_first_matching_conditional_branch() {
+        let mut host = SpyHost::default();
+        run(
+            "if (false):\n    show 10 / 0\nelse if (true):\n    show 2\nelse if (10 / 0 == 0):\n    show 3\nelse:\n    show 4\nshow 5",
+            &mut host,
+            RuntimeLimits::default(),
+        )
+        .unwrap();
+
+        assert_eq!(host.output, "2\n5\n");
+    }
+
+    #[test]
+    fn executes_else_and_skips_if_without_else() {
+        let mut host = SpyHost::default();
+        run(
+            "if (false):\n    show 1\nif (false):\n    show 2\nelse:\n    show 3",
+            &mut host,
+            RuntimeLimits::default(),
+        )
+        .unwrap();
+
+        assert_eq!(host.output, "3\n");
+    }
+
+    #[test]
+    fn updates_outer_slots_and_supports_nested_blocks() {
+        let mut host = SpyHost::default();
+        run(
+            "total = 10\nif (true):\n    local = 5\n    if (true):\n        total = total + local\n        local = local + 1\n    show local\nshow total",
+            &mut host,
+            RuntimeLimits::default(),
+        )
+        .unwrap();
+
+        assert_eq!(host.output, "6\n15\n");
+    }
+
+    #[test]
+    fn permits_sparse_slots_and_reusing_names_after_a_block() {
+        let mut host = SpyHost::default();
+        run(
+            "if (false):\n    local = 1\nelse:\n    local = \"texto\"\n    show local\nlocal = true\nshow local",
+            &mut host,
+            RuntimeLimits::default(),
+        )
+        .unwrap();
+
+        assert_eq!(host.output, "texto\ntrue\n");
+    }
+
+    #[test]
+    fn rejects_semantic_errors_in_any_branch_before_output() {
+        let mut host = SpyHost::default();
+        let error = run(
+            "show 1\nif (true):\n    show 2\nelse:\n    x = 10 + true",
+            &mut host,
+            RuntimeLimits::default(),
+        )
+        .unwrap_err();
+
+        assert_eq!(error.code, DiagnosticCode::TypeMismatch);
+        assert!(host.output.is_empty());
+    }
+
+    #[test]
+    fn reports_runtime_error_in_selected_branch() {
+        let mut host = SpyHost::default();
+        let error = run(
+            "if (true):\n    show 1\n    show 10 / 0\nelse:\n    show 2\nshow 3",
+            &mut host,
+            RuntimeLimits::default(),
+        )
+        .unwrap_err();
+
+        assert_eq!(error.code, DiagnosticCode::DivisionByZero);
+        assert_eq!(host.output, "1\n");
+    }
+
+    #[test]
+    fn counts_conditional_steps_without_charging_skipped_branch() {
+        let mut host = SpyHost::default();
+        let text = "if (false):\n    show 10 / 0\nelse:\n    show 1";
+
+        let limits = RuntimeLimits {
+            max_steps: 4,
+            ..RuntimeLimits::default()
+        };
+        let error = run(text, &mut host, limits).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert!(host.output.is_empty());
+
+        let limits = RuntimeLimits {
+            max_steps: 5,
+            ..RuntimeLimits::default()
+        };
+        run(text, &mut host, limits).unwrap();
+        assert_eq!(host.output, "1\n");
+    }
+
+    #[test]
+    fn executes_logical_expressions_and_precedence() {
+        let mut host = SpyHost::default();
+        run(
+            "show true and false\nshow false or true\nshow not false\nshow true or false and false\nshow not 1 == 2\nshow (true or false) and false\nshow not true and false",
+            &mut host,
+            RuntimeLimits::default(),
+        )
+        .unwrap();
+        assert_eq!(host.output, "false\ntrue\ntrue\ntrue\ntrue\nfalse\nfalse\n");
+    }
+
+    #[test]
+    fn skips_unneeded_right_operand_of_and_or() {
+        let mut host = SpyHost::default();
+        run(
+            "show false and (10 / 0 == 1)\nshow true or (10 / 0 == 1)\nif not false and true:\n    show \"ok\"",
+            &mut host,
+            RuntimeLimits::default(),
+        )
+        .unwrap();
+        assert_eq!(host.output, "false\ntrue\nok\n");
+    }
+
+    #[test]
+    fn evaluates_required_right_operand_of_and_or() {
+        for text in ["show true and (10 / 0 == 1)", "show false or (10 / 0 == 1)"] {
+            let mut host = SpyHost::default();
+            let error = run(text, &mut host, RuntimeLimits::default()).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::DivisionByZero);
+            assert!(host.output.is_empty());
+        }
+    }
+
+    #[test]
+    fn still_rejects_invalid_short_circuit_operands_before_output() {
+        for (text, code) in [
+            ("show 1\nshow false and 5", DiagnosticCode::TypeMismatch),
+            (
+                "show 1\nshow true or unknown",
+                DiagnosticCode::UndefinedName,
+            ),
+        ] {
+            let mut host = SpyHost::default();
+            let error = run(text, &mut host, RuntimeLimits::default()).unwrap_err();
+            assert_eq!(error.code, code);
+            assert!(host.output.is_empty());
+        }
+    }
+
+    #[test]
+    fn does_not_charge_step_limit_for_skipped_logical_operands() {
+        for (text, expected) in [
+            ("show false and true", "false\n"),
+            ("show true or false", "true\n"),
+        ] {
+            let mut host = SpyHost::default();
+            let limits = RuntimeLimits {
+                max_steps: 4,
+                ..RuntimeLimits::default()
+            };
+            run(text, &mut host, limits).unwrap();
+            assert_eq!(host.output, expected);
+        }
+
+        let mut host = SpyHost::default();
+        let limits = RuntimeLimits {
+            max_steps: 4,
+            ..RuntimeLimits::default()
+        };
+        let error = run("show true and false", &mut host, limits).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert!(host.output.is_empty());
+    }
+
+    #[test]
+    fn skips_text_materialization_for_unneeded_logical_operands() {
+        let mut host = SpyHost::default();
+        let limits = RuntimeLimits {
+            max_text_bytes: 1,
+            max_total_text_bytes: 1,
+            ..RuntimeLimits::default()
+        };
+        run("show true or (\"long\" == \"long\")", &mut host, limits).unwrap();
+        assert_eq!(host.output, "true\n");
+    }
+
+    #[test]
+    fn evaluates_list_equality_and_copies() {
+        let mut host = SpyHost::default();
+        run(
+            "numeros = [1, 2 + 1]\ncopia = numeros\nnumeros = []\nshow numeros == []\nshow [] == numeros\nshow copia == [1, 3]\nshow copia != [3, 1]\ntext nomes = []\nnomes = [\"Gabriel\"]\nshow nomes == [\"Gabriel\"]\nshow [true, false] == [true, false]",
+            &mut host,
+            RuntimeLimits::default(),
+        ).unwrap();
+        assert_eq!(host.output, "true\ntrue\ntrue\ntrue\ntrue\ntrue\n");
+    }
+
+    #[test]
+    fn enforces_per_list_item_limit() {
+        let mut host = SpyHost::default();
+        let limits = RuntimeLimits {
+            max_list_items: 2,
+            ..RuntimeLimits::default()
+        };
+        let error = run("x = [1, 2, 3]", &mut host, limits).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        run("x = [1, 2]", &mut host, limits).unwrap();
+    }
+
+    #[test]
+    fn charges_list_copies_to_cumulative_budget() {
+        let mut host = SpyHost::default();
+        let limits = RuntimeLimits {
+            max_total_list_items: 3,
+            ..RuntimeLimits::default()
+        };
+        let error = run("x = [1, 2]\ny = x", &mut host, limits).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        let limits = RuntimeLimits {
+            max_total_list_items: 4,
+            ..RuntimeLimits::default()
+        };
+        run("x = [1, 2]\ny = x", &mut host, limits).unwrap();
+    }
+
+    #[test]
+    fn charges_text_copies_inside_lists() {
+        let mut host = SpyHost::default();
+        let limits = RuntimeLimits {
+            max_total_text_bytes: 3,
+            ..RuntimeLimits::default()
+        };
+        let error = run("x = [\"ab\"]\ny = x", &mut host, limits).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+    }
+
+    #[test]
+    fn does_not_allocate_lists_in_skipped_expressions() {
+        let mut host = SpyHost::default();
+        let limits = RuntimeLimits {
+            max_list_items: 0,
+            max_total_list_items: 0,
+            ..RuntimeLimits::default()
+        };
+        run("show true or ([1] == [1])", &mut host, limits).unwrap();
+        assert_eq!(host.output, "true\n");
+    }
+
+    #[test]
+    fn displays_lists_of_each_scalar_type() {
+        let mut host = SpyHost::default();
+        run(
+            "numeros = [-10, 20]\nshow numeros\nshow [true, false]\nshow [\"Gabriel\", \"ação\"]\ntext vazia = []\nshow vazia",
+            &mut host,
+            RuntimeLimits::default(),
+        ).unwrap();
+        assert_eq!(
+            host.output,
+            "[-10, 20]\n[true, false]\n[\"Gabriel\", \"ação\"]\n[]\n"
+        );
+    }
+
+    #[test]
+    fn displays_list_text_with_escaped_quotes_and_controls() {
+        let mut host = SpyHost::default();
+        run(
+            r#"show ["a\nb", "a\"b", "a\\b", "\t\r"]"#,
+            &mut host,
+            RuntimeLimits::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            host.output,
+            concat!(r#"["a\nb", "a\"b", "a\\b", "\t\r"]"#, "\n")
+        );
+
+        let source = format!("show [\"{}\", \"{}\"]", '\u{1b}', '\u{202e}');
+        let mut host = SpyHost::default();
+        run(&source, &mut host, RuntimeLimits::default()).unwrap();
+        assert_eq!(host.output, concat!(r#"["\u{1b}", "\u{202e}"]"#, "\n"));
+    }
+
+    #[test]
+    fn list_output_budget_counts_utf8_and_line_feed_without_partial_output() {
+        let mut host = SpyHost::default();
+        let limits = RuntimeLimits {
+            max_output_bytes: 7,
+            ..RuntimeLimits::default()
+        };
+        run("show [\"é\"]", &mut host, limits).unwrap();
+        assert_eq!(host.output, "[\"é\"]\n");
+
+        let mut host = SpyHost::default();
+        let limits = RuntimeLimits {
+            max_output_bytes: 6,
+            ..RuntimeLimits::default()
+        };
+        let error = run("show [\"é\"]", &mut host, limits).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert!(host.output.is_empty());
+
+        let limits = RuntimeLimits {
+            max_output_bytes: 8,
+            ..RuntimeLimits::default()
+        };
+        let error = run("show 1\nshow [\"é\"]", &mut host, limits).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert_eq!(host.output, "1\n");
+    }
+
+    #[test]
+    fn list_output_budget_counts_escaped_bytes() {
+        let mut host = SpyHost::default();
+        let limits = RuntimeLimits {
+            max_output_bytes: 6,
+            ..RuntimeLimits::default()
+        };
+        let error = run(r#"show ["\n"]"#, &mut host, limits).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert!(host.output.is_empty());
+        let limits = RuntimeLimits {
+            max_output_bytes: 7,
+            ..RuntimeLimits::default()
+        };
+        run(r#"show ["\n"]"#, &mut host, limits).unwrap();
+        assert_eq!(host.output, concat!(r#"["\n"]"#, "\n"));
+    }
+
+    #[test]
+    fn charges_output_traversal_for_each_list_item() {
+        let mut host = SpyHost::default();
+        let limits = RuntimeLimits {
+            max_steps: 6,
+            ..RuntimeLimits::default()
+        };
+        let error = run("show [1, 2]", &mut host, limits).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert!(host.output.is_empty());
+        let limits = RuntimeLimits {
+            max_steps: 7,
+            ..RuntimeLimits::default()
+        };
+        run("show [1, 2]", &mut host, limits).unwrap();
+        assert_eq!(host.output, "[1, 2]\n");
+    }
+
+    #[test]
+    fn executes_len_and_iteration_in_insertion_order() {
+        let mut host = SpyHost::default();
+        run(
+            "numeros = [3, 1, 2]\nshow len(numeros)\nsoma = 0\nfor n in numeros:\n    show n\n    soma = soma + n\nshow soma\ntext nomes = []\nshow len(nomes)\nfor nome in nomes:\n    show nome",
+            &mut host,
+            RuntimeLimits::default(),
+        ).unwrap();
+        assert_eq!(host.output, "3\n3\n1\n2\n6\n0\n");
+    }
+
+    #[test]
+    fn iteration_evaluates_snapshot_once_and_uses_fresh_body_locals() {
+        let mut host = SpyHost::default();
+        run(
+            "numeros = [1, 2, 3]\nfor n in numeros:\n    dobro = n * 2\n    show dobro\n    numeros = [99]\n    n = n + 10\nshow numeros\nfor n in [4]:\n    show n",
+            &mut host,
+            RuntimeLimits::default(),
+        ).unwrap();
+        assert_eq!(host.output, "2\n4\n6\n[99]\n4\n");
+    }
+
+    #[test]
+    fn nested_iteration_resets_nested_block_slots() {
+        let mut host = SpyHost::default();
+        run(
+            "for n in [1, 2]:\n    for m in [3, 4]:\n        if m > 3:\n            produto = n * m\n            show produto\n        else:\n            produto = n * m\n            show produto\nshow 0",
+            &mut host,
+            RuntimeLimits::default(),
+        ).unwrap();
+        assert_eq!(host.output, "3\n4\n6\n8\n0\n");
+    }
+
+    #[test]
+    fn iterates_text_and_boolean_elements() {
+        let mut host = SpyHost::default();
+        run(
+            "for nome in [\"Gabriel\", \"Maria\"]:\n    show nome\nfor flag in [true, false]:\n    show flag",
+            &mut host,
+            RuntimeLimits::default(),
+        ).unwrap();
+        assert_eq!(host.output, "Gabriel\nMaria\ntrue\nfalse\n");
+    }
+
+    #[test]
+    fn charges_each_iteration_and_stops_at_runtime_limit() {
+        let mut host = SpyHost::default();
+        let limits = RuntimeLimits {
+            max_steps: 11,
+            ..RuntimeLimits::default()
+        };
+        let error = run("for n in [1, 2]:\n    show n", &mut host, limits).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert_eq!(host.output, "1\n");
+
+        let mut host = SpyHost::default();
+        let limits = RuntimeLimits {
+            max_steps: 12,
+            ..RuntimeLimits::default()
+        };
+        run("for n in [1, 2]:\n    show n", &mut host, limits).unwrap();
+        assert_eq!(host.output, "1\n2\n");
+    }
+
+    #[test]
+    fn rejects_invalid_loop_body_before_any_output_even_when_empty() {
+        let mut host = SpyHost::default();
+        let error = run(
+            "show 1\nint numeros = []\nfor n in numeros:\n    show n + \"x\"",
+            &mut host,
+            RuntimeLimits::default(),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::TypeMismatch);
+        assert!(host.output.is_empty());
+    }
+
+    #[test]
+    fn interpolates_values_in_conditionals_and_concatenation() {
+        let mut host = SpyHost::default();
+        run(
+            "nome = \"Gabriel\"\nidade = 14\nativo = true\nif idade >= 18:\n    show \"{nome} é Maior de idade\"\nelse if idade >= 16:\n    show \"{nome} é Adolescente\"\nelse:\n    show \"{nome} é Menor de idade\"\nmensagem = \"{nome}: {idade}, {ativo}\"\nshow mensagem + \"!\"",
+            &mut host,
+            RuntimeLimits::default(),
+        ).unwrap();
+        assert_eq!(
+            host.output,
+            "Gabriel é Menor de idade\nGabriel: 14, true!\n"
+        );
+    }
+
+    #[test]
+    fn interpolates_loop_variables_and_text_list_elements() {
+        let mut host = SpyHost::default();
+        run(
+            "nomes = [\"Gabriel\", \"Maria\"]\nfor nome in nomes:\n    show \"Olá {nome}!\"\n    frases = [\"{nome}\", \"Oi {nome}\"]\n    show frases",
+            &mut host,
+            RuntimeLimits::default(),
+        ).unwrap();
+        assert_eq!(
+            host.output,
+            "Olá Gabriel!\n[\"Gabriel\", \"Oi Gabriel\"]\nOlá Maria!\n[\"Maria\", \"Oi Maria\"]\n"
+        );
+    }
+
+    #[test]
+    fn interpolates_literal_braces_without_reinterpreting_values() {
+        let mut host = SpyHost::default();
+        run(
+            "nome = \"Gabriel\"\nshow \"{{{nome}}}\"\ntexto = \"{{perigo}}\"\nshow \"valor={texto}\"",
+            &mut host,
+            RuntimeLimits::default(),
+        ).unwrap();
+        assert_eq!(host.output, "{Gabriel}\nvalor={perigo}\n");
+    }
+
+    #[test]
+    fn enforces_interpolation_utf8_text_size_and_cumulative_budget() {
+        let source = "nome = \"é\"\nshow \"{nome}!\"";
+        let mut host = SpyHost::default();
+        let limits = RuntimeLimits {
+            max_text_bytes: 2,
+            ..RuntimeLimits::default()
+        };
+        let error = run(source, &mut host, limits).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert!(host.output.is_empty());
+
+        let limits = RuntimeLimits {
+            max_total_text_bytes: 6,
+            ..RuntimeLimits::default()
+        };
+        let error = run(source, &mut host, limits).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert!(host.output.is_empty());
+
+        let limits = RuntimeLimits {
+            max_text_bytes: 3,
+            max_total_text_bytes: 7,
+            ..RuntimeLimits::default()
+        };
+        run(source, &mut host, limits).unwrap();
+        assert_eq!(host.output, "é!\n");
+    }
+
+    #[test]
+    fn charges_interpolation_steps() {
+        let mut host = SpyHost::default();
+        let source = "n = 1\nshow \"{n}\"";
+        let limits = RuntimeLimits {
+            max_steps: 6,
+            ..RuntimeLimits::default()
+        };
+        let error = run(source, &mut host, limits).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert!(host.output.is_empty());
+
+        let limits = RuntimeLimits {
+            max_steps: 7,
+            ..RuntimeLimits::default()
+        };
+        run(source, &mut host, limits).unwrap();
+        assert_eq!(host.output, "1\n");
+    }
+
+    #[test]
+    fn reads_and_replaces_list_elements_of_each_type() {
+        let mut host = SpyHost::default();
+        run(
+            "nomes = [\"Gabriel\", \"Maria\", \"Pedro\"]\nshow nomes[0]\nshow nomes[1]\nnomes[1] = \"Ana\"\nshow nomes\nnumeros = [1, 2, 3]\ni = 1\nnumeros[i] = numeros[i] + 10\nshow numeros\nflags = [true, false]\nflags[1] = not flags[0]\nflags[0] = flags[1]\nshow flags",
+            &mut host, RuntimeLimits::default(),
+        ).unwrap();
+        assert_eq!(
+            host.output,
+            "Gabriel\nMaria\n[\"Gabriel\", \"Ana\", \"Pedro\"]\n[1, 12, 3]\n[false, false]\n"
+        );
+    }
+
+    #[test]
+    fn indexes_temporary_lists_and_computed_indexes() {
+        let mut host = SpyHost::default();
+        run(
+            "show [10, 20, 30][1 + 1]\nshow ([10, 20])[0]\nshow -[1, 2][1] * 3\nshow [true][0]",
+            &mut host,
+            RuntimeLimits::default(),
+        )
+        .unwrap();
+        assert_eq!(host.output, "30\n10\n-6\ntrue\n");
+    }
+
+    #[test]
+    fn indexed_updates_do_not_alias_copied_lists() {
+        let mut host = SpyHost::default();
+        run(
+            "nomes = [\"Ana\", \"Maria\"]\ncopia = nomes\nnome = nomes[0]\nnomes[0] = \"Gabriel\"\nshow copia\nshow nome\nshow nomes",
+            &mut host, RuntimeLimits::default(),
+        ).unwrap();
+        assert_eq!(
+            host.output,
+            "[\"Ana\", \"Maria\"]\nAna\n[\"Gabriel\", \"Maria\"]\n"
+        );
+    }
+
+    #[test]
+    fn indexed_updates_persist_across_blocks_and_keep_iteration_snapshot() {
+        let mut host = SpyHost::default();
+        run(
+            "numeros = [1, 2]\nfor n in numeros:\n    show n\n    numeros[1] = 9\n    locais = [n]\n    locais[0] = locais[0] + 1\n    show locais[0]\nif true:\n    numeros[0] = 7\nshow numeros",
+            &mut host, RuntimeLimits::default(),
+        ).unwrap();
+        assert_eq!(host.output, "1\n2\n2\n3\n[7, 9]\n");
+    }
+
+    #[test]
+    fn rejects_invalid_bounds_and_points_to_index_expression() {
+        for (source, bad_index) in [
+            ("numeros = [1]\nshow numeros[-1]", "-1"),
+            ("numeros = [1]\nshow numeros[1]", "1"),
+            ("int numeros = []\nshow numeros[0]", "0"),
+            (
+                "numeros = [1]\nnumeros[-9223372036854775808] = 2",
+                "-9223372036854775808",
+            ),
+            (
+                "numeros = [1]\nnumeros[9223372036854775807] = 2",
+                "9223372036854775807",
+            ),
+            ("show [1][2]", "2"),
+        ] {
+            let mut host = SpyHost::default();
+            let error = run(source, &mut host, RuntimeLimits::default()).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::IndexOutOfBounds, "{source}");
+            let span = error.primary_span.unwrap();
+            assert_eq!(&source[span.start_byte()..span.end_byte()], bad_index);
+            assert!(host.output.is_empty());
+        }
+    }
+
+    #[test]
+    fn validates_bounds_before_replacement_and_stops_execution() {
+        let mut host = SpyHost::default();
+        let error = run(
+            "numeros = [1]\nshow numeros[0]\nnumeros[1] = 1 / 0\nshow 2",
+            &mut host,
+            RuntimeLimits::default(),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::IndexOutOfBounds);
+        assert_eq!(host.output, "1\n");
+    }
+
+    #[test]
+    fn invalid_index_types_are_rejected_before_any_output() {
+        let mut host = SpyHost::default();
+        let error = run(
+            "show 1\nnumeros = [1]\nif false:\n    numeros[0] = \"x\"",
+            &mut host,
+            RuntimeLimits::default(),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::TypeMismatch);
+        assert!(host.output.is_empty());
+    }
+
+    #[test]
+    fn short_circuit_skips_runtime_bounds_checks() {
+        let mut host = SpyHost::default();
+        run(
+            "flags = [true]\nshow false and flags[10]\nshow true or flags[-1]\nif false:\n    flags[10] = false",
+            &mut host, RuntimeLimits::default(),
+        ).unwrap();
+        assert_eq!(host.output, "false\ntrue\n");
+    }
+
+    #[test]
+    fn direct_indexing_and_replacement_do_not_materialize_new_lists() {
+        let mut host = SpyHost::default();
+        let limits = RuntimeLimits {
+            max_list_items: 2,
+            max_total_list_items: 2,
+            ..RuntimeLimits::default()
+        };
+        run(
+            "numeros = [1, 2]\nnumeros[1] = numeros[0]\nshow numeros[1]",
+            &mut host,
+            limits,
+        )
+        .unwrap();
+        assert_eq!(host.output, "1\n");
+    }
+
+    #[test]
+    fn direct_text_indexing_charges_only_selected_text_copy() {
+        let source = "nomes = [\"é\", \"abc\"]\nshow nomes[0]";
+        let mut host = SpyHost::default();
+        let limits = RuntimeLimits {
+            max_total_text_bytes: 6,
+            ..RuntimeLimits::default()
+        };
+        assert_eq!(
+            run(source, &mut host, limits).unwrap_err().code,
+            DiagnosticCode::RuntimeLimit
+        );
+        assert!(host.output.is_empty());
+        let limits = RuntimeLimits {
+            max_total_text_bytes: 7,
+            ..RuntimeLimits::default()
+        };
+        run(source, &mut host, limits).unwrap();
+        assert_eq!(host.output, "é\n");
+    }
+
+    #[test]
+    fn charges_steps_for_indexed_assignment_and_access() {
+        let source = "numeros = [1]\nnumeros[0] = 2\nshow numeros[0]";
+        let mut host = SpyHost::default();
+        let limits = RuntimeLimits {
+            max_steps: 11,
+            ..RuntimeLimits::default()
+        };
+        let error = run(source, &mut host, limits).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert!(host.output.is_empty());
+
+        let limits = RuntimeLimits {
+            max_steps: 12,
+            ..RuntimeLimits::default()
+        };
+        run(source, &mut host, limits).unwrap();
+        assert_eq!(host.output, "2\n");
+    }
+
+    #[test]
+    fn executes_both_function_forms_and_command_style_calls() {
+        let mut host = SpyHost::default();
+        run(
+            "fn soma(a, b):\n    return a + b\nfn multiplicar(int a, int b) -> int:\n    a * b\nfn dobro(n):\n    return n * 2\nresultado = dobro 21\nshow resultado\nshow soma(10, 5)\nshow multiplicar(3, 4)",
+            &mut host, RuntimeLimits::default(),
+        ).unwrap();
+        assert_eq!(host.output, "42\n15\n12\n");
+    }
+
+    #[test]
+    fn declarations_do_not_execute_their_bodies() {
+        let mut host = SpyHost::default();
+        run(
+            "show 1\nfn nao_chamada():\n    show 999\nshow 2",
+            &mut host,
+            RuntimeLimits::default(),
+        )
+        .unwrap();
+        assert_eq!(host.output, "1\n2\n");
+    }
+
+    #[test]
+    fn executes_forward_calls_and_restores_caller_frames() {
+        let mut host = SpyHost::default();
+        run(
+            "x = 10\nshow calcular(x)\nfn calcular(x):\n    local = dobro(x)\n    x = x + 1\n    return local + x\nfn dobro(x):\n    local = x * 2\n    return local\nshow x\nshow calcular(3)\nshow x",
+            &mut host, RuntimeLimits::default(),
+        ).unwrap();
+        assert_eq!(host.output, "31\n10\n10\n10\n");
+    }
+
+    #[test]
+    fn evaluates_arguments_once_in_left_to_right_order_in_the_caller() {
+        let mut host = SpyHost::default();
+        run(
+            "fn registrar(n):\n    show n\n    return n\nfn juntar(a, b):\n    return a * 10 + b\nx = 2\nshow juntar(registrar(1), registrar(x))\nshow x",
+            &mut host, RuntimeLimits::default(),
+        ).unwrap();
+        assert_eq!(host.output, "1\n2\n12\n2\n");
+    }
+
+    #[test]
+    fn permits_nested_arguments_without_treating_them_as_recursive_bodies() {
+        let mut host = SpyHost::default();
+        let limits = RuntimeLimits {
+            max_call_depth: 1,
+            ..RuntimeLimits::default()
+        };
+        run(
+            "fn dobro(n):\n    return n * 2\nshow dobro(dobro(3))\nshow dobro(2)",
+            &mut host,
+            limits,
+        )
+        .unwrap();
+        assert_eq!(host.output, "12\n4\n");
+    }
+
+    #[test]
+    fn exits_actions_by_bare_return_or_fallthrough() {
+        let mut host = SpyHost::default();
+        run(
+            "fn cumprimentar(nome):\n    show \"Olá {nome}\"\nfn parar(cond):\n    if cond:\n        return\n    show \"continua\"\ncumprimentar(\"Gabriel\")\nparar(true)\nparar(false)\nshow \"fim\"",
+            &mut host, RuntimeLimits::default(),
+        ).unwrap();
+        assert_eq!(host.output, "Olá Gabriel\ncontinua\nfim\n");
+    }
+
+    #[test]
+    fn propagates_returns_through_nested_for_and_if_blocks() {
+        let mut host = SpyHost::default();
+        run(
+            "fn procurar(itens):\n    for n in itens:\n        local = n + 1\n        if n > 1:\n            return local\n        show n\n    return 0\nshow procurar([1, 3, 5])\nshow procurar([])\nshow procurar([4])",
+            &mut host, RuntimeLimits::default(),
+        ).unwrap();
+        assert_eq!(host.output, "1\n4\n0\n5\n");
+    }
+
+    #[test]
+    fn propagates_else_returns_and_skips_unreachable_statements() {
+        let mut host = SpyHost::default();
+        run(
+            "fn escolher(cond):\n    if cond:\n        return 1\n    else:\n        return 2\n    show \"não executar\"\nshow escolher(true)\nshow escolher(false)",
+            &mut host, RuntimeLimits::default(),
+        ).unwrap();
+        assert_eq!(host.output, "1\n2\n");
+    }
+
+    #[test]
+    fn passes_lists_by_value_and_moves_returns_without_aliasing_caller_slots() {
+        let mut host = SpyHost::default();
+        run(
+            "fn alterar(numeros):\n    numeros[0] = 9\n    return numeros\nlista = [1, 2]\nresultado = alterar(lista)\nshow resultado\nshow lista\nshow alterar(lista)[0]\nfn vazio():\n    return []\ntext nomes = vazio()\nshow nomes",
+            &mut host, RuntimeLimits::default(),
+        ).unwrap();
+        assert_eq!(host.output, "[9, 2]\n[1, 2]\n9\n[]\n");
+    }
+
+    #[test]
+    fn recreates_function_and_iteration_locals_across_calls() {
+        let mut host = SpyHost::default();
+        run(
+            "fn somar(itens):\n    total = 0\n    for n in itens:\n        local = n * 2\n        total = total + local\n    return total\nfor n in [1, 2]:\n    show somar([n, n])\nshow somar([5])",
+            &mut host, RuntimeLimits::default(),
+        ).unwrap();
+        assert_eq!(host.output, "4\n8\n10\n");
+    }
+
+    #[test]
+    fn skipped_logical_operands_do_not_execute_function_bodies() {
+        let mut host = SpyHost::default();
+        run(
+            "fn perigosa():\n    show \"não executar\"\n    return 1 / 0 == 0\nshow false and perigosa()\nshow true or perigosa()",
+            &mut host, RuntimeLimits { max_call_depth: 0, ..RuntimeLimits::default() },
+        ).unwrap();
+        assert_eq!(host.output, "false\ntrue\n");
+    }
+
+    #[test]
+    fn function_failure_preserves_body_span_and_stops_caller() {
+        let mut host = SpyHost::default();
+        let source = "fn falha(n):\n    show \"dentro\"\n    return 10 / n\nshow \"antes\"\nshow falha(0)\nshow \"depois\"";
+        let error = run(source, &mut host, RuntimeLimits::default()).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::DivisionByZero);
+        let span = error.primary_span.unwrap();
+        assert_eq!(&source[span.start_byte()..span.end_byte()], "10 / n");
+        assert_eq!(host.output, "antes\ndentro\n");
+    }
+
+    #[test]
+    fn checks_invalid_functions_before_any_host_output() {
+        let mut host = SpyHost::default();
+        let error = run(
+            "show 1\nfn dobro(n):\n    return n * 2\nshow dobro(true)",
+            &mut host,
+            RuntimeLimits::default(),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::TypeMismatch);
+        assert!(host.output.is_empty());
+    }
+
+    #[test]
+    fn charges_function_frame_slots_and_body_to_the_shared_step_budget() {
+        let source = "fn dobro(n):\n    return n * 2\nshow dobro(21)";
+        let mut host = SpyHost::default();
+        let error = run(
+            source,
+            &mut host,
+            RuntimeLimits {
+                max_steps: 8,
+                ..RuntimeLimits::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert!(host.output.is_empty());
+        run(
+            source,
+            &mut host,
+            RuntimeLimits {
+                max_steps: 9,
+                ..RuntimeLimits::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(host.output, "42\n");
+
+        let source = "fn f():\n    return 1\n    a = 2\n    b = 3\n    c = 4\n    d = 5\nshow f()";
+        let error = run(
+            source,
+            &mut SpyHost::default(),
+            RuntimeLimits {
+                max_steps: 5,
+                ..RuntimeLimits::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert!(error.message.contains("allocating function frame"));
+    }
+
+    #[test]
+    fn function_calls_share_cumulative_text_list_and_output_budgets() {
+        let mut host = SpyHost::default();
+        let source = "fn copiar(t):\n    return t\nshow copiar(\"ab\")";
+        let error = run(
+            source,
+            &mut host,
+            RuntimeLimits {
+                max_total_text_bytes: 3,
+                ..RuntimeLimits::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert!(host.output.is_empty());
+        run(
+            source,
+            &mut host,
+            RuntimeLimits {
+                max_total_text_bytes: 4,
+                ..RuntimeLimits::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(host.output, "ab\n");
+
+        let mut host = SpyHost::default();
+        let source = "fn copiar(itens):\n    return itens\nshow copiar([1, 2])";
+        let error = run(
+            source,
+            &mut host,
+            RuntimeLimits {
+                max_total_list_items: 3,
+                ..RuntimeLimits::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert!(host.output.is_empty());
+        run(
+            source,
+            &mut host,
+            RuntimeLimits {
+                max_total_list_items: 4,
+                ..RuntimeLimits::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(host.output, "[1, 2]\n");
+
+        let mut host = SpyHost::default();
+        let error = run(
+            "fn diga():\n    show \"ab\"\ndiga()\ndiga()",
+            &mut host,
+            RuntimeLimits {
+                max_output_bytes: 5,
+                ..RuntimeLimits::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert_eq!(host.output, "ab\n");
+    }
+
+    #[test]
+    fn enforces_configured_call_depth_and_resets_it_between_calls() {
+        let source = "fn externo(n):\n    return interno(n)\nfn interno(n):\n    return n * 2\nshow externo(3)\nshow externo(4)";
+        let mut host = SpyHost::default();
+        let error = run(
+            source,
+            &mut host,
+            RuntimeLimits {
+                max_call_depth: 1,
+                ..RuntimeLimits::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert!(error.message.contains("call depth"));
+        assert!(host.output.is_empty());
+        run(
+            source,
+            &mut host,
+            RuntimeLimits {
+                max_call_depth: 2,
+                ..RuntimeLimits::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(host.output, "6\n8\n");
+    }
+
+    #[test]
+    fn enforces_hard_call_depth_ceiling_even_if_host_requests_more() {
+        use std::fmt::Write;
+        fn chain(count: usize) -> String {
+            let mut source = String::from("show f0(1)\n");
+            for n in 0..count - 1 {
+                writeln!(&mut source, "fn f{n}(x):\n    return f{}(x)", n + 1).unwrap();
+            }
+            writeln!(&mut source, "fn f{}(x):\n    return x", count - 1).unwrap();
+            source
+        }
+        let mut host = SpyHost::default();
+        run(&chain(MAX_CALL_DEPTH), &mut host, RuntimeLimits::default()).unwrap();
+        assert_eq!(host.output, "1\n");
+
+        let mut host = SpyHost::default();
+        let error = run(
+            &chain(MAX_CALL_DEPTH + 1),
+            &mut host,
+            RuntimeLimits {
+                max_call_depth: usize::MAX,
+                ..RuntimeLimits::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert!(error.message.contains("call depth"));
+        assert!(host.output.is_empty());
+    }
+
+    #[test]
+    fn shares_native_evaluation_descent_budget_across_function_bodies() {
+        // Each individual expression is within parser depth limits; the
+        // suspended arithmetic chain in f0 and active chain in f1 together
+        // exceed the safe evaluator descent.
+        let additions = " + 1".repeat(72);
+        let source = format!(
+            "fn f0(n):\n    return f1(n){additions}\nfn f1(n):\n    return n{additions}\nshow f0(1)"
+        );
+        let mut host = SpyHost::default();
+        let error = run(&source, &mut host, RuntimeLimits::default()).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert!(error.message.contains("evaluation depth"));
+        assert!(host.output.is_empty());
+    }
+
+    #[test]
+    fn function_errors_do_not_reset_host_failure_handling() {
+        struct RejectingHost;
+        impl RuntimeHost for RejectingHost {
+            fn emit_output(&mut self, _: &str) -> Result<(), String> {
+                Err("host unavailable".into())
+            }
+        }
+        let error = run(
+            "fn falar():\n    show 1\nfalar()",
+            &mut RejectingHost,
+            RuntimeLimits::default(),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::InternalError);
+        assert!(error.message.contains("host unavailable"));
+    }
+
+    #[test]
+    fn executes_float_arithmetic_with_distinct_integer_division_and_decimal_display() {
+        let mut host = SpyHost::default();
+        run("show 10 / 4\nshow 10.0 / 4.0\nshow 2.0 * 3.0\nshow -5.5 % 2.0\nshow -0.0\nshow 0.1 + 0.2\nshow 1.5 < 2.0",
+            &mut host, RuntimeLimits::default()).unwrap();
+        assert_eq!(
+            host.output,
+            "2\n2.5\n6.0\n-1.5\n0.0\n0.30000000000000004\ntrue\n"
+        );
+    }
+
+    #[test]
+    fn executes_float_lists_indexing_iteration_interpolation_and_function_frames() {
+        let mut host = SpyHost::default();
+        run("fn dobro(x):\n    return x * 2.0\nfn media(float a, float b) -> float:\n    (a + b) / 2.0\nfn alterar(itens):\n    itens[0] = 7.5\n    return itens\nfloat medidas = [1.25, 2.0]\nfor medida in medidas:\n    show dobro(medida)\nshow media(medidas[0], medidas[1])\nshow alterar(medidas)\nshow medidas\nvalor = medidas[1]\nshow \"Medida: {valor}\"\nshow medidas == [1.25, 2.0]",
+            &mut host, RuntimeLimits::default()).unwrap();
+        assert_eq!(
+            host.output,
+            "2.5\n4.0\n1.625\n[7.5, 2.0]\n[1.25, 2.0]\nMedida: 2.0\ntrue\n"
+        );
+    }
+
+    #[test]
+    fn stops_on_float_division_and_overflow_without_non_finite_output() {
+        for operation in ["1.0 / -0.0", "1.0 % 0.0"] {
+            let mut host = SpyHost::default();
+            let error = run(
+                &format!("show 1\nshow {operation}\nshow 2"),
+                &mut host,
+                RuntimeLimits::default(),
+            )
+            .unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::DivisionByZero);
+            assert_eq!(host.output, "1\n");
+        }
+        let mut host = SpyHost::default();
+        let source = format!("show 1\nshow 1{}.0 * 10.0\nshow 2", "0".repeat(308));
+        let error = run(&source, &mut host, RuntimeLimits::default()).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::ArithmeticOverflow);
+        assert_eq!(host.output, "1\n");
+    }
+
+    #[test]
+    fn applies_existing_output_and_text_budgets_to_float_rendering() {
+        let mut host = SpyHost::default();
+        let error = run(
+            "show 2.0",
+            &mut host,
+            RuntimeLimits {
+                max_output_bytes: 3,
+                ..RuntimeLimits::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert!(host.output.is_empty());
+        run(
+            "show 2.0",
+            &mut host,
+            RuntimeLimits {
+                max_output_bytes: 4,
+                ..RuntimeLimits::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(host.output, "2.0\n");
+        let mut host = SpyHost::default();
+        let error = run(
+            "n = 2.0\nshow \"{n}\"",
+            &mut host,
+            RuntimeLimits {
+                max_text_bytes: 2,
+                ..RuntimeLimits::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert!(host.output.is_empty());
+    }
+
+    #[derive(Default)]
+    struct InputHost {
+        input: std::collections::VecDeque<Vec<u8>>,
+        output: String,
+        read_limits: Vec<usize>,
+        output_at_read: Vec<String>,
+        failure: Option<InputError>,
+    }
+
+    impl InputHost {
+        fn with_lines(lines: &[&str]) -> Self {
+            Self {
+                input: lines.iter().map(|line| line.as_bytes().to_vec()).collect(),
+                ..Self::default()
+            }
+        }
+    }
+
+    impl RuntimeHost for InputHost {
+        fn emit_output(&mut self, text: &str) -> Result<(), String> {
+            self.output.push_str(text);
+            Ok(())
+        }
+
+        fn read_input(&mut self, max_bytes: usize) -> Result<Option<Vec<u8>>, InputError> {
+            self.read_limits.push(max_bytes);
+            self.output_at_read.push(self.output.clone());
+            if let Some(error) = self.failure {
+                return Err(error);
+            }
+            // Deliberately permit an over-limit response to test Core's
+            // second validation even when the host violates its contract.
+            Ok(self.input.pop_front())
+        }
+    }
+
+    #[test]
+    fn executes_typed_and_untyped_ask_and_emits_prompts_before_reading() {
+        let mut host = InputHost::with_lines(&["Gabriel", "25", "1.75", "true"]);
+        run("ask nome = \"Nome: \"\nask int idade = \"Idade: \"\nask float altura\nask bool ativo\nshow \"Olá, {nome}!\"\nshow idade + 1\nshow altura\nshow ativo", &mut host, RuntimeLimits::default()).unwrap();
+        assert_eq!(host.output, "Nome: Idade: Olá, Gabriel!\n26\n1.75\ntrue\n");
+        assert_eq!(
+            host.output_at_read,
+            ["Nome: ", "Nome: Idade: ", "Nome: Idade: ", "Nome: Idade: "]
+        );
+        assert_eq!(host.read_limits.len(), 4);
+    }
+
+    #[test]
+    fn preserves_existing_scalar_types_without_explicit_input_annotation() {
+        let mut host = InputHost::with_lines(&["30", "2", "false", ""]);
+        run("idade = 25\naltura = 1.75\nativo = true\nnome = \"Gabriel\"\nask idade = \"Idade anterior: {idade}; nova: \"\nask altura\nask ativo\nask nome\nshow idade\nshow altura\nshow ativo\nshow nome", &mut host, RuntimeLimits::default()).unwrap();
+        assert_eq!(host.output, "Idade anterior: 25; nova: 30\n2.0\nfalse\n\n");
+    }
+
+    #[test]
+    fn executes_ask_inside_functions_and_repeated_block_scopes() {
+        let mut host = InputHost::with_lines(&["2", "3", "4"]);
+        run("fn ler() -> int:\n    ask int n\n    n\ntotal = 0\nfor i in [1, 2]:\n    ask int quantidade\n    total = total + quantidade\nshow total\nshow ler()", &mut host, RuntimeLimits::default()).unwrap();
+        assert_eq!(host.output, "5\n4\n");
+        assert_eq!(host.read_limits.len(), 3);
+    }
+
+    #[test]
+    fn skips_reads_in_unselected_branches_and_uninvoked_functions() {
+        let mut host = InputHost::default();
+        run("fn ler():\n    ask nome = \"Não ler: \"\n    return nome\nif false:\n    ask nome\nfor i in [1, 2]:\n    if false:\n        ask int valor\nshow 1", &mut host, RuntimeLimits::default()).unwrap();
+        assert!(host.read_limits.is_empty());
+        assert_eq!(host.output, "1\n");
+    }
+
+    #[test]
+    fn does_not_read_or_emit_prompt_when_static_analysis_fails() {
+        let mut host = InputHost::with_lines(&["secret"]);
+        let error = run(
+            "ask nome = \"Nome: \"\nshow nome + 1",
+            &mut host,
+            RuntimeLimits::default(),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::TypeMismatch);
+        assert!(host.read_limits.is_empty());
+        assert!(host.output.is_empty());
+    }
+
+    #[test]
+    fn stops_on_bad_input_without_echoing_it_or_running_later_statements() {
+        let mut host = InputHost::with_lines(&["segredo"]);
+        let error = run(
+            "show 1\nask int idade = \"Idade: \"\nshow idade\nshow 2",
+            &mut host,
+            RuntimeLimits::default(),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::InvalidInput);
+        assert_eq!(host.output, "1\nIdade: ");
+        assert!(!error.message.contains("segredo"));
+        assert_eq!(host.read_limits.len(), 1);
+    }
+
+    #[test]
+    fn distinguishes_empty_text_eof_and_host_failures() {
+        let mut host = InputHost::with_lines(&[""]);
+        run("ask nome\nshow nome", &mut host, RuntimeLimits::default()).unwrap();
+        assert_eq!(host.output, "\n");
+        let error = run("ask nome", &mut host, RuntimeLimits::default()).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::EndOfInput);
+        host.failure = Some(InputError::Io);
+        let error = run("ask nome", &mut host, RuntimeLimits::default()).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::InputUnavailable);
+        let error = run(
+            "ask nome",
+            &mut SpyHost::default(),
+            RuntimeLimits::default(),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::InputUnavailable);
+    }
+
+    #[test]
+    fn enforces_per_line_total_input_and_text_limits_before_host_allocation() {
+        let mut host = InputHost::with_lines(&["1234"]);
+        let error = run(
+            "ask int n",
+            &mut host,
+            RuntimeLimits {
+                max_input_bytes: 3,
+                ..RuntimeLimits::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert_eq!(host.read_limits, [3]);
+
+        let mut host = InputHost::with_lines(&["12", "34"]);
+        let error = run(
+            "ask int a\nask int b",
+            &mut host,
+            RuntimeLimits {
+                max_total_input_bytes: 3,
+                ..RuntimeLimits::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert_eq!(host.read_limits, [3, 1]);
+
+        let mut host = InputHost::with_lines(&["abc", "de"]);
+        let error = run(
+            "ask a\nask b",
+            &mut host,
+            RuntimeLimits {
+                max_total_text_bytes: 4,
+                ..RuntimeLimits::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert_eq!(host.read_limits, [4, 1]);
+
+        let mut host = InputHost::with_lines(&["abc"]);
+        let error = run(
+            "ask a",
+            &mut host,
+            RuntimeLimits {
+                max_text_bytes: 2,
+                ..RuntimeLimits::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert_eq!(host.read_limits, [2]);
+    }
+
+    #[test]
+    fn checks_output_budget_before_reading_and_propagates_host_limit() {
+        let mut host = InputHost::with_lines(&["1"]);
+        let error = run(
+            "ask int n = \"abc\"",
+            &mut host,
+            RuntimeLimits {
+                max_output_bytes: 2,
+                ..RuntimeLimits::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert!(host.read_limits.is_empty());
+        assert!(host.output.is_empty());
+
+        host.failure = Some(InputError::TooLarge);
+        let error = run("ask int n", &mut host, RuntimeLimits::default()).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+    }
+
+    #[test]
+    fn counts_input_budgets_across_function_frames_and_rejects_controls() {
+        let mut host = InputHost::with_lines(&["12", "34"]);
+        let error = run(
+            "fn ler():\n    ask int x\n    return x\nshow ler()\nshow ler()",
+            &mut host,
+            RuntimeLimits {
+                max_total_input_bytes: 3,
+                ..RuntimeLimits::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(host.output, "12\n");
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert_eq!(host.read_limits, [3, 1]);
+
+        let mut host = InputHost::with_lines(&["\u{1b}[31m"]);
+        let error = run("ask nome\nshow nome", &mut host, RuntimeLimits::default()).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::InvalidInput);
         assert!(host.output.is_empty());
     }
 }

@@ -1,4 +1,7 @@
 mod diag;
+mod float;
+mod infer;
+mod input;
 mod lexer;
 mod parser;
 mod source;
@@ -14,24 +17,31 @@ pub mod types;
 pub mod value;
 
 pub use checker::{
-    CheckedExpr, CheckedExprKind, CheckedProgram, CheckedStmt, CheckedStmtKind, check_program,
+    CheckedExpr, CheckedExprKind, CheckedFunction, CheckedProgram, CheckedStmt, CheckedStmtKind,
+    check_program,
 };
 pub use diag::{Diagnostic, DiagnosticCode, Severity};
+pub use float::FiniteFloat;
+pub use input::InputError;
 pub use intent::Builtin;
 pub use interpreter::{RuntimeHost, RuntimeLimits, run_program};
 pub use lexer::lex;
 pub use lower::{
-    LoweredExpr, LoweredExprKind, LoweredProgram, LoweredStmt, LoweredStmtKind, lower_program,
+    LoweredExpr, LoweredExprKind, LoweredFunction, LoweredProgram, LoweredStmt, LoweredStmtKind,
+    lower_program,
 };
 pub use parser::{ParseReport, parse_expression, parse_program, parse_program_report};
 pub use resolve::{
-    AssignmentKind, ResolvedExpr, ResolvedExprKind, ResolvedProgram, ResolvedStmt,
-    ResolvedStmtKind, SlotId, resolve_program,
+    AssignmentKind, FunctionId, ResolvedExpr, ResolvedExprKind, ResolvedFunction,
+    ResolvedParameter, ResolvedProgram, ResolvedStmt, ResolvedStmtKind, SlotId, resolve_program,
 };
 pub use source::{FileId, MAX_SOURCE_BYTES, Position, SourceError, SourceFile, Span};
-pub use syntax::{BinaryOp, CallStyle, Expr, ExprKind, Program, Stmt, StmtKind, UnaryOp};
+pub use syntax::{
+    BinaryOp, CallStyle, Expr, ExprKind, FunctionDecl, Parameter, Program, ScalarType, Stmt,
+    StmtKind, TextPart, UnaryOp,
+};
 pub use token::{Token, TokenKind};
 pub use types::Type;
-pub use value::Value;
+pub use value::{ListValue, Value};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

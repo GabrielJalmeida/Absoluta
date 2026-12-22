@@ -1,0 +1,18 @@
+numeros = [10, 20, 30]
+show len(numeros)
+
+soma = 0
+for numero in numeros:
+    show numero
+    soma = soma + numero
+
+show soma
+
+nomes = ["Gabriel", "Maria"]
+for nome in nomes:
+    show nome
+
+int vazia = []
+show len(vazia)
+for numero in vazia:
+    show numero

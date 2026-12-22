@@ -1,0 +1,9 @@
+ask nome = "Qual seu nome? "
+ask int idade = "Qual sua idade? "
+ask float altura = "Qual sua altura? "
+ask bool ativo = "Você está ativo? (true/false) "
+
+show "Olá, {nome}!"
+show "Idade: {idade}"
+show "Altura: {altura}"
+show ativo

@@ -1,6 +1,26 @@
 use crate::source::Span;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScalarType {
+    Int,
+    Float,
+    Text,
+    Bool,
+}
+
+impl ScalarType {
+    pub(crate) fn from_keyword(name: &str) -> Option<Self> {
+        match name {
+            "int" => Some(Self::Int),
+            "float" => Some(Self::Float),
+            "text" => Some(Self::Text),
+            "bool" => Some(Self::Bool),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BinaryOp {
     Add,
     Subtract,
@@ -13,11 +33,14 @@ pub enum BinaryOp {
     LessEqual,
     Greater,
     GreaterEqual,
+    And,
+    Or,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnaryOp {
     Negate,
+    Not,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -27,11 +50,24 @@ pub struct Expr {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub enum TextPart<T> {
+    Literal(String),
+    Value(T),
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub enum ExprKind {
     Integer(String),
+    Float(String),
     Name(String),
     Text(String),
+    Interpolated(Vec<TextPart<Expr>>),
     Bool(bool),
+    List(Vec<Expr>),
+    Index {
+        target: Box<Expr>,
+        index: Box<Expr>,
+    },
 
     Call {
         callee: String,
@@ -71,12 +107,58 @@ pub struct Stmt {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub struct Parameter {
+    pub name: String,
+    pub name_span: Span,
+    pub annotation: Option<ScalarType>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct FunctionDecl {
+    pub name: String,
+    pub name_span: Span,
+    pub parameters: Vec<Parameter>,
+    pub return_type: Option<ScalarType>,
+    pub body: Vec<Stmt>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub enum StmtKind {
+    Ask {
+        annotation: Option<ScalarType>,
+        name: String,
+        name_span: Span,
+        prompt: Option<Box<Expr>>,
+    },
+    Function(Box<FunctionDecl>),
+    Return(Option<Box<Expr>>),
+    ImplicitReturn(Box<Expr>),
+
     Binding {
+        annotation: Option<ScalarType>,
         name: String,
         name_span: Span,
         value: Expr,
     },
 
+    IndexAssignment {
+        name: String,
+        name_span: Span,
+        index: Box<Expr>,
+        value: Expr,
+    },
+
     Call(Expr),
+
+    For {
+        name: String,
+        name_span: Span,
+        iterable: Expr,
+        body: Vec<Stmt>,
+    },
+
+    If {
+        branches: Vec<(Expr, Vec<Stmt>)>,
+        else_body: Option<Vec<Stmt>>,
+    },
 }

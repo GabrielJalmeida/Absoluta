@@ -1,0 +1,22 @@
+# Float usa ponto e operações sem coerção implícita
+float altura = 1.75
+show altura
+show 10 / 4
+show 10.0 / 4.0
+
+# Listas e funções
+float medidas = [1.5, 2.0, 3.25]
+fn dobro(n):
+    return n * 2.0
+
+for medida in medidas:
+    show dobro(medida)
+
+fn media(float a, float b) -> float:
+    (a + b) / 2.0
+
+resultado = media(medidas[0], medidas[1])
+show "Média: {resultado}"
+show medidas
+show -0.0
+show 0.1 + 0.2

@@ -1,0 +1,13 @@
+idade = 25
+autorizado = true
+
+if idade >= 18 and autorizado:
+    show "Acesso permitido"
+else:
+    show "Acesso negado"
+
+show not autorizado
+show false and (10 / 0 == 1)
+show true or (10 / 0 == 1)
+show true or false and false
+show not 1 == 2

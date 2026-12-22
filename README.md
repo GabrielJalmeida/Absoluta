@@ -1,84 +1,136 @@
 # Absoluta |A|
 
-Linguagem de programação autoral, construída em Rust, voltada a expressar intenções com uma sintaxe simples, um núcleo determinístico e, no futuro, automação de dados e IA explícita sob controle do usuário.
+Linguagem de programação autoral escrita em Rust, com sintaxe simples, tipagem estática forte e execução determinística. Uma linguagem para expressar intenções com controle: código quando há certeza; IA explícita quando houver interpretação (etapa futura).
 
-## Estado de desenvolvimento
+**Estado:** 0.1.0 de desenvolvimento · spec 0.1-draft · F4a/S2 em andamento. 444 testes debug aprovados no Windows x86_64 MSVC. Release integral e consolidação do catálogo de efeitos/assinaturas pendentes. Não é um release estável nem um sandbox.
 
-Protótipo em desenvolvimento — versão dos crates 0.1.0, especificação 0.1-draft, baseline 4.0.
+## Primeiro programa
 
-- F0 e F1 concluídas.
-- F2: lexer, AST, parser, recuperação de erros e lowering implementados e verificados; encerramento formal em andamento.
-- 98 testes automatizados em debug aprovados em Windows, sem falhas ou avisos do Clippy.
-- F3: resolução de nomes, verificação de tipos e execução real ainda pendentes.
-
-**Absoluta ainda não executa programas.** O comando check atual verifica apenas a sintaxe.
-
-## Exemplo da linguagem
+Salve como hello.abs:
 
 ```abs
-nome = "Gabriel"
-total = 10 + 5
-
-show nome
-show total
+show "Hello, World!"
 ```
 
-A forma `show(nome)` também é reconhecida. Além disso, `show 10 + 10` e `show(10 + 10)` são expressões de chamada equivalentes no lowering. A regra de criação/atualização com `=` será executada a partir da F3. Funções simples e blocos indentados são alvos S2.
-
-A saída pretendida deste programa, após a F3, será Gabriel e 15, em linhas separadas.
-
-## Experimentar o frontend
-
-Com Rust instalado, a toolchain fixada pelo projeto será selecionada por rustup. Execute a partir da raiz do repositório:
+No terminal, após instalar a CLI:
 
 ```powershell
-cargo run --quiet -p absoluta-cli -- --help
-cargo run --quiet -p absoluta-cli -- --version
-cargo run --quiet -p absoluta-cli -- source examples/core/hello.abs
-cargo run --quiet -p absoluta-cli -- tokens examples/core/hello.abs
-cargo run --quiet -p absoluta-cli -- ast examples/core/hello.abs
-cargo run --quiet -p absoluta-cli -- lowered examples/core/hello.abs
-cargo run --quiet -p absoluta-cli -- check examples/core/hello.abs
+absoluta hello.abs
 ```
 
-Os comandos de inspeção são destinados ao desenvolvimento. `check` exibe `Syntax OK (syntax only)` para uma fonte sintaticamente válida; não a avalia nem verifica tipos ou nomes.
+## A linguagem hoje
+
+```abs
+ask nome = "Qual seu nome? "
+ask int idade = "Qual sua idade? "
+
+if idade >= 18:
+    show "{nome} é maior de idade"
+else:
+    show "{nome} é menor de idade"
+
+numeros = [10, 20, 30]
+int vazia = []
+numeros[0] = 15
+show len(numeros)
+
+for numero in numeros:
+    show numero
+```
+
+Função simples; o checker infere uma assinatura estática a partir do corpo e dos usos:
+
+```abs
+fn multiplicar(a, b):
+    return a * b
+
+show multiplicar(6, 7)
+```
+
+Forma avançada: tipo explícito e expressão final como resultado:
+
+```abs
+fn media(float a, float b) -> float:
+    (a + b) / 2.0
+
+show media(3.0, 5.0)
+```
+
+Tipos: int, float, text e bool; listas homogêneas desses tipos. Não há coerções implícitas. `=` cria ou atualiza variável sem alterar seu tipo; blocos usam quatro espaços e dois-pontos. `ask` lê entrada escalar validada por meio do host; `show` imprime uma expressão. Float binário não garante precisão decimal exata.
+
+## Desenvolvimento local
+
+Na raiz do workspace com a toolchain Rust fixada no repositório:
+
+```powershell
+cargo install --path crates/absoluta-cli --locked --force
+absoluta examples/core/first_program.abs
+absoluta examples/core/ask.abs
+```
+
+Durante desenvolvimento, sem reinstalar:
+
+```powershell
+cargo run --quiet -p absoluta-cli -- examples/core/functions.abs
+```
+
+| Comando | Uso |
+|---|---|
+| absoluta FILE.abs | Executar diretamente |
+| absoluta run FILE.abs | Executar explicitamente |
+| absoluta check FILE.abs | Verificar sintaxe/nomes/tipos sem execução ou stdin |
+| absoluta check FILE.abs --format json | Diagnósticos JSON v1 |
+| absoluta run FILE.abs --format json | Diagnósticos JSON Lines em stderr |
+| absoluta tokens FILE.abs | Inspecionar tokens |
+| absoluta ast FILE.abs | Inspecionar AST |
+| absoluta lowered FILE.abs | Inspecionar AST normalizada |
+| absoluta source FILE.abs | Inspecionar leitura (desenvolvimento) |
+| absoluta --help / --version | Referência local |
+
+Exemplos adicionais em examples/core: conditionals.abs, logical.abs, lists.abs, list_display.abs, iteration.abs, interpolation.abs, indexing.abs, functions.abs, float.abs e ask.abs. Extensão de linguagem VS Code local em tooling/vscode (checkpoint F3; realce S2 ainda requer revisão); ícone do binário incorporado para Windows.
 
 ## Arquitetura
 
 ```text
-crates/
-  absoluta-core/   # Fonte, diagnósticos, lexer, parser e lowering
-  absoluta-cli/    # Argumentos, filesystem, renderização e testes CLI
-examples/
-  core/            # Programas de exemplo
-docs/
-  PROJETO_FINAL_ABSOLUTA.md
-  STATE.md
-  adr/
+.abs (fonte UTF-8)
+  → Lexer / Tokens
+  → Parser / AST
+  → Lowering (normalização)
+  → Resolver (nomes, slots, funções)
+  → Inferência e Checker (tipos)
+  → CheckedProgram
+  → Interpretador / RuntimeHost
 ```
 
-## Testes e qualidade
+- crates/absoluta-core: análise e execução, sem I/O direto de console.
+- crates/absoluta-cli: processo, arquivo fonte, diagnósticos, stdin/stdout.
+- examples/core: programas de demonstração.
+- docs: plano, decisões e evidências.
+- tooling/vscode: suporte de editor local.
+
+## Verificações
 
 ```powershell
 cargo fmt --all -- --check
 cargo check --workspace --locked
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --release --locked
+cargo build --workspace --release --locked
 ```
 
-Ambiente verificado: Windows x86_64 MSVC. Validação multiplataforma e execução de programas ainda não comprovadas.
+Último checkpoint comprovado: 444 testes debug (364 Core + 80 CLI), check, Clippy e instalação release aprovados; testes integrais em release da revisão atual ainda pendentes. Linux/CI, auditoria e corpus independente não comprovados.
 
-## Documentação
+## Documentação e direção
 
-- [Plano mestre](docs/PROJETO_FINAL_ABSOLUTA.md)
-- [Estado de desenvolvimento](docs/STATE.md)
+- [Estado operacional](docs/STATE.md)
+- [Plano mestre — baseline 4.0](docs/PROJETO_FINAL_ABSOLUTA.md)
+- [Decisões F4a](docs/F4a_DECISOES.md)
+- [Listas, controle e interpolação](docs/F4a_LISTAS.md)
+- [Funções](docs/F4a_FUNCOES.md)
+- [Float](docs/F4a_FLOAT.md)
+- [Entrada ask](docs/F4a_ASK.md)
 
-## Tecnologias
+Próximo gate: catálogo/efeitos RF06 e fechamento de F4a; depois F4b (capabilities e dry-run) e F4c (CSV de teste fictício). IA, browser, módulos, tabelas e permissões ainda não são funcionalidades implementadas. A publicação será deliberada pelo autor após os gates; licença pública ainda não definida.
 
-- Rust — Edition 2024, toolchain 1.100.1.
-- Cargo — workspace, resolver 3.
-- Git.
-
-## Autor
-
-Gabriel José de Almeida, com assistência de IA.
+Autoria: Gabriel José de Almeida, com assistência de IA.

@@ -1,0 +1,592 @@
+// Finite-domain constraint inference for monomorphic function signatures.
+// The domains are the nine types supported by S2, not runtime values.
+// Every successful narrowing removes at least one possibility.
+use std::collections::VecDeque;
+
+use crate::diag::{Diagnostic, DiagnosticCode};
+use crate::intent::Builtin;
+use crate::resolve::{
+    AssignmentKind, ResolvedExpr, ResolvedExprKind, ResolvedProgram, ResolvedStmt,
+    ResolvedStmtKind, SlotId,
+};
+use crate::source::Span;
+use crate::syntax::{BinaryOp, ScalarType, TextPart, UnaryOp};
+use crate::types::Type;
+
+type Var = usize;
+type Domain = u16;
+const INT: Domain = 1;
+const TEXT: Domain = 2;
+const BOOL: Domain = 4;
+const FLOAT: Domain = 8;
+const UNIT: Domain = 16;
+const SCALAR: Domain = INT | TEXT | BOOL | FLOAT;
+const NUMERIC: Domain = INT | FLOAT;
+const LIST_SHIFT: u32 = 5;
+const LIST: Domain = SCALAR << LIST_SHIFT;
+const LIST_INT: Domain = INT << LIST_SHIFT;
+const LIST_TEXT: Domain = TEXT << LIST_SHIFT;
+const LIST_BOOL: Domain = BOOL << LIST_SHIFT;
+const LIST_FLOAT: Domain = FLOAT << LIST_SHIFT;
+const VALUE: Domain = SCALAR | LIST;
+const ALL: Domain = VALUE | UNIT;
+
+fn domain(ty: Type) -> Domain {
+    match ty {
+        Type::Int => INT,
+        Type::Float => FLOAT,
+        Type::Text => TEXT,
+        Type::Bool => BOOL,
+        Type::Unit => UNIT,
+        Type::List(element) => domain(Type::from_scalar(element)) << LIST_SHIFT,
+    }
+}
+
+fn unique_type(mask: Domain) -> Option<Type> {
+    match mask {
+        INT => Some(Type::Int),
+        FLOAT => Some(Type::Float),
+        TEXT => Some(Type::Text),
+        BOOL => Some(Type::Bool),
+        UNIT => Some(Type::Unit),
+        LIST_INT => Some(Type::List(ScalarType::Int)),
+        LIST_TEXT => Some(Type::List(ScalarType::Text)),
+        LIST_BOOL => Some(Type::List(ScalarType::Bool)),
+        LIST_FLOAT => Some(Type::List(ScalarType::Float)),
+        _ => None,
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct Signature {
+    pub(super) parameters: Vec<Type>,
+    pub(super) result: Type,
+}
+
+struct Frame {
+    slots: Vec<Var>,
+    result: Option<Var>,
+}
+
+impl Frame {
+    fn slot(&self, slot: SlotId, span: Span) -> Result<Var, Diagnostic> {
+        self.slots.get(slot.index()).copied().ok_or_else(|| {
+            Diagnostic::error(
+                DiagnosticCode::InternalError,
+                "invalid inference slot",
+                Some(span),
+            )
+        })
+    }
+}
+
+struct FunctionVars {
+    frame: Frame,
+    parameters: Vec<Var>,
+    result: Var,
+}
+
+#[derive(Clone, Copy)]
+enum Relation {
+    Equal,
+    // left is the list, right is its scalar element.
+    Element,
+}
+
+#[derive(Clone, Copy)]
+struct Edge {
+    left: Var,
+    right: Var,
+    relation: Relation,
+    span: Span,
+    message: &'static str,
+}
+
+#[derive(Default)]
+struct ReturnFlow {
+    guaranteed: bool,
+    has_value: bool,
+}
+
+#[derive(Default)]
+struct Graph {
+    domains: Vec<Domain>,
+    edges: Vec<Edge>,
+}
+
+fn type_error(message: impl Into<String>, span: Span) -> Diagnostic {
+    Diagnostic::error(DiagnosticCode::TypeMismatch, message, Some(span))
+}
+
+fn signature_error(message: impl Into<String>, span: Span) -> Diagnostic {
+    Diagnostic::error(DiagnosticCode::InvalidSignature, message, Some(span))
+}
+
+impl Graph {
+    fn variable(&mut self, mask: Domain) -> Var {
+        let id = self.domains.len();
+        self.domains.push(mask);
+        id
+    }
+
+    fn frame(&mut self, slot_count: usize, result: Option<Var>) -> Frame {
+        Frame {
+            slots: (0..slot_count).map(|_| self.variable(VALUE)).collect(),
+            result,
+        }
+    }
+
+    fn narrow(
+        &mut self,
+        id: Var,
+        allowed: Domain,
+        span: Span,
+        message: &str,
+    ) -> Result<bool, Diagnostic> {
+        let previous = self.domains[id];
+        let next = previous & allowed;
+        if next == 0 {
+            return Err(type_error(message, span));
+        }
+        self.domains[id] = next;
+        Ok(previous != next)
+    }
+
+    fn require(
+        &mut self,
+        id: Var,
+        allowed: Domain,
+        span: Span,
+        message: &str,
+    ) -> Result<(), Diagnostic> {
+        self.narrow(id, allowed, span, message).map(|_| ())
+    }
+
+    fn relate(
+        &mut self,
+        left: Var,
+        right: Var,
+        relation: Relation,
+        span: Span,
+        message: &'static str,
+    ) {
+        self.edges.push(Edge {
+            left,
+            right,
+            relation,
+            span,
+            message,
+        });
+    }
+
+    fn equal(&mut self, left: Var, right: Var, span: Span, message: &'static str) {
+        self.relate(left, right, Relation::Equal, span, message);
+    }
+
+    fn element(&mut self, list: Var, scalar: Var, span: Span) {
+        self.relate(
+            list,
+            scalar,
+            Relation::Element,
+            span,
+            "list and element types are incompatible",
+        );
+    }
+
+    fn solve(&mut self) -> Result<(), Diagnostic> {
+        let mut adjacent = vec![Vec::new(); self.domains.len()];
+        for (index, edge) in self.edges.iter().enumerate() {
+            adjacent[edge.left].push(index);
+            if edge.left != edge.right {
+                adjacent[edge.right].push(index);
+            }
+        }
+        let mut pending: VecDeque<_> = (0..self.edges.len()).collect();
+        let mut queued = vec![true; self.edges.len()];
+
+        while let Some(index) = pending.pop_front() {
+            queued[index] = false;
+            let edge = self.edges[index];
+            let left = self.domains[edge.left];
+            let right = self.domains[edge.right];
+            let (allowed_left, allowed_right) = match edge.relation {
+                Relation::Equal => (right, left),
+                Relation::Element => ((right & SCALAR) << LIST_SHIFT, (left & LIST) >> LIST_SHIFT),
+            };
+            for (var, allowed) in [(edge.left, allowed_left), (edge.right, allowed_right)] {
+                if self.narrow(var, allowed, edge.span, edge.message)? {
+                    for &neighbor in &adjacent[var] {
+                        if !queued[neighbor] {
+                            queued[neighbor] = true;
+                            pending.push_back(neighbor);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn expression(
+        &mut self,
+        expr: &ResolvedExpr,
+        frame: &Frame,
+        functions: &[FunctionVars],
+    ) -> Result<Var, Diagnostic> {
+        let span = expr.span;
+        let id = match &expr.kind {
+            ResolvedExprKind::Integer(_) => self.variable(INT),
+            ResolvedExprKind::Float(_) => self.variable(FLOAT),
+            ResolvedExprKind::Text(_) => self.variable(TEXT),
+            ResolvedExprKind::Bool(_) => self.variable(BOOL),
+            ResolvedExprKind::Variable(slot) => frame.slot(*slot, span)?,
+            ResolvedExprKind::Interpolated(parts) => {
+                for part in parts {
+                    if let TextPart::Value(value) = part {
+                        let variable = self.expression(value, frame, functions)?;
+                        self.require(
+                            variable,
+                            SCALAR,
+                            value.span,
+                            "interpolation requires Int, Float, Text or Bool",
+                        )?;
+                    }
+                }
+                self.variable(TEXT)
+            }
+            ResolvedExprKind::List(items) => {
+                let list = self.variable(LIST);
+                for item in items {
+                    let scalar = self.expression(item, frame, functions)?;
+                    self.element(list, scalar, item.span);
+                }
+                list
+            }
+            ResolvedExprKind::Index { target, index } => {
+                let list = self.expression(target, frame, functions)?;
+                let subscript = self.expression(index, frame, functions)?;
+                self.require(subscript, INT, index.span, "list index must be Int")?;
+                let result = self.variable(SCALAR);
+                self.element(list, result, span);
+                result
+            }
+            ResolvedExprKind::Unary { op, operand } => {
+                let arg = self.expression(operand, frame, functions)?;
+                let mask = match op {
+                    UnaryOp::Negate => NUMERIC,
+                    UnaryOp::Not => BOOL,
+                };
+                self.require(arg, mask, operand.span, "invalid unary operand type")?;
+                // Both unary operators preserve the concrete operand type.
+                arg
+            }
+            ResolvedExprKind::Binary { op, left, right } => {
+                let a = self.expression(left, frame, functions)?;
+                let b = self.expression(right, frame, functions)?;
+                self.equal(a, b, span, "binary operands require compatible types");
+                let (operand_mask, result_mask) = match op {
+                    BinaryOp::Add => (NUMERIC | TEXT, NUMERIC | TEXT),
+                    BinaryOp::Subtract
+                    | BinaryOp::Multiply
+                    | BinaryOp::Divide
+                    | BinaryOp::Remainder => (NUMERIC, NUMERIC),
+                    BinaryOp::Less
+                    | BinaryOp::LessEqual
+                    | BinaryOp::Greater
+                    | BinaryOp::GreaterEqual => (NUMERIC, BOOL),
+                    BinaryOp::Equal | BinaryOp::NotEqual => (VALUE, BOOL),
+                    BinaryOp::And | BinaryOp::Or => (BOOL, BOOL),
+                };
+                self.require(a, operand_mask, left.span, "invalid left operand type")?;
+                self.require(b, operand_mask, right.span, "invalid right operand type")?;
+                let result = self.variable(result_mask);
+                if matches!(
+                    op,
+                    BinaryOp::Add
+                        | BinaryOp::Subtract
+                        | BinaryOp::Multiply
+                        | BinaryOp::Divide
+                        | BinaryOp::Remainder
+                ) {
+                    self.equal(result, a, span, "arithmetic result must match its operands");
+                }
+                result
+            }
+            ResolvedExprKind::Call { callee, args } => {
+                let [argument] = args.as_slice() else {
+                    return Err(signature_error(
+                        format!("{} expects exactly one argument", callee.name()),
+                        span,
+                    ));
+                };
+                let arg = self.expression(argument, frame, functions)?;
+                match callee {
+                    Builtin::Show => {
+                        self.require(arg, VALUE, argument.span, "show expects a printable value")?;
+                        self.variable(UNIT)
+                    }
+                    Builtin::Len => {
+                        self.require(arg, LIST, argument.span, "len expects a list")?;
+                        self.variable(INT)
+                    }
+                }
+            }
+            ResolvedExprKind::FunctionCall { callee, args } => {
+                let function = functions.get(callee.index()).ok_or_else(|| {
+                    Diagnostic::error(
+                        DiagnosticCode::InternalError,
+                        "invalid function reference",
+                        Some(span),
+                    )
+                })?;
+                if function.parameters.len() != args.len() {
+                    return Err(signature_error(
+                        format!(
+                            "function expects {} arguments, got {}",
+                            function.parameters.len(),
+                            args.len()
+                        ),
+                        span,
+                    ));
+                }
+                for (argument, parameter) in args.iter().zip(&function.parameters) {
+                    let arg = self.expression(argument, frame, functions)?;
+                    self.equal(
+                        *parameter,
+                        arg,
+                        argument.span,
+                        "function argument has an incompatible type",
+                    );
+                }
+                function.result
+            }
+        };
+        Ok(id)
+    }
+
+    // Conservative definite-return analysis; a for loop may execute zero times.
+    // Type-check even unreachable statements and every branch.
+    fn block(
+        &mut self,
+        body: &[ResolvedStmt],
+        frame: &Frame,
+        functions: &[FunctionVars],
+    ) -> Result<ReturnFlow, Diagnostic> {
+        let mut flow = ReturnFlow::default();
+        for stmt in body {
+            let returns = match &stmt.kind {
+                ResolvedStmtKind::Ask {
+                    annotation,
+                    slot,
+                    action,
+                    name_span,
+                    prompt,
+                } => {
+                    if let Some(prompt) = prompt {
+                        let id = self.expression(prompt, frame, functions)?;
+                        self.require(id, TEXT, prompt.span, "ask prompt must be Text")?;
+                    }
+                    let target = frame.slot(*slot, *name_span)?;
+                    let allowed = match (annotation, action) {
+                        (Some(ty), _) => domain(Type::from_scalar(*ty)),
+                        (None, AssignmentKind::Create) => TEXT,
+                        (None, AssignmentKind::Update) => SCALAR,
+                    };
+                    self.require(
+                        target,
+                        allowed,
+                        *name_span,
+                        "ask requires a compatible scalar variable",
+                    )?;
+                    false
+                }
+                ResolvedStmtKind::Assignment {
+                    annotation,
+                    slot,
+                    name_span,
+                    value,
+                    ..
+                } => {
+                    let target = frame.slot(*slot, *name_span)?;
+                    let value_id = self.expression(value, frame, functions)?;
+                    if let Some(annotation) = annotation {
+                        let scalar = domain(Type::from_scalar(*annotation));
+                        self.require(
+                            target,
+                            scalar | (scalar << LIST_SHIFT),
+                            *name_span,
+                            "incompatible type annotation",
+                        )?;
+                    }
+                    self.equal(
+                        target,
+                        value_id,
+                        value.span,
+                        "assignment has an incompatible type",
+                    );
+                    false
+                }
+                ResolvedStmtKind::IndexAssignment {
+                    slot,
+                    name_span,
+                    index,
+                    value,
+                } => {
+                    let target = frame.slot(*slot, *name_span)?;
+                    let subscript = self.expression(index, frame, functions)?;
+                    self.require(subscript, INT, index.span, "list index must be Int")?;
+                    let item = self.expression(value, frame, functions)?;
+                    self.element(target, item, value.span);
+                    false
+                }
+                ResolvedStmtKind::Call(expr) => {
+                    self.expression(expr, frame, functions)?;
+                    false
+                }
+                ResolvedStmtKind::If {
+                    branches,
+                    else_body,
+                } => {
+                    let mut all = true;
+                    for (condition, body) in branches {
+                        let cond = self.expression(condition, frame, functions)?;
+                        self.require(cond, BOOL, condition.span, "condition must be Bool")?;
+                        let branch = self.block(body, frame, functions)?;
+                        all &= branch.guaranteed;
+                        flow.has_value |= branch.has_value;
+                    }
+                    if let Some(body) = else_body {
+                        let branch = self.block(body, frame, functions)?;
+                        all &= branch.guaranteed;
+                        flow.has_value |= branch.has_value;
+                    } else {
+                        all = false;
+                    }
+                    all
+                }
+                ResolvedStmtKind::For {
+                    slot,
+                    name_span,
+                    iterable,
+                    body,
+                } => {
+                    let list = self.expression(iterable, frame, functions)?;
+                    let item = frame.slot(*slot, *name_span)?;
+                    self.element(list, item, iterable.span);
+                    let loop_body = self.block(body, frame, functions)?;
+                    flow.has_value |= loop_body.has_value;
+                    false
+                }
+                ResolvedStmtKind::Return(value) => {
+                    let result = frame.result.ok_or_else(|| {
+                        Diagnostic::error(
+                            DiagnosticCode::InternalError,
+                            "return outside function frame",
+                            Some(stmt.span),
+                        )
+                    })?;
+                    if let Some(value) = value {
+                        flow.has_value = true;
+                        let id = self.expression(value, frame, functions)?;
+                        self.require(
+                            id,
+                            VALUE,
+                            value.span,
+                            "return expression must produce a value",
+                        )?;
+                        self.equal(result, id, value.span, "inconsistent function return type");
+                    } else {
+                        self.require(
+                            result,
+                            UNIT,
+                            stmt.span,
+                            "bare return requires a Unit function",
+                        )?;
+                    }
+                    true
+                }
+            };
+            flow.guaranteed |= returns;
+        }
+        Ok(flow)
+    }
+}
+
+pub(super) fn infer_signatures(program: &ResolvedProgram) -> Result<Vec<Signature>, Diagnostic> {
+    // Retain the existing, sequential S1/S2 checking path if no functions exist.
+    if program.functions.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut graph = Graph::default();
+    let mut functions = Vec::with_capacity(program.functions.len());
+
+    // Allocate shared signature variables before inspecting any bodies.
+    for (index, function) in program.functions.iter().enumerate() {
+        if function.id.index() != index {
+            return Err(Diagnostic::error(
+                DiagnosticCode::InternalError,
+                "invalid function order",
+                Some(function.name_span),
+            ));
+        }
+        let result = graph.variable(
+            function
+                .return_type
+                .map_or(ALL, |ty| domain(Type::from_scalar(ty))),
+        );
+        let frame = graph.frame(function.slot_count, Some(result));
+        let mut parameters = Vec::with_capacity(function.parameters.len());
+        for parameter in &function.parameters {
+            let var = frame.slot(parameter.slot, parameter.name_span)?;
+            if let Some(ty) = parameter.annotation {
+                graph.require(
+                    var,
+                    domain(Type::from_scalar(ty)),
+                    parameter.name_span,
+                    "invalid parameter annotation",
+                )?;
+            }
+            parameters.push(var);
+        }
+        functions.push(FunctionVars {
+            frame,
+            parameters,
+            result,
+        });
+    }
+
+    for (function, vars) in program.functions.iter().zip(&functions) {
+        let flow = graph.block(&function.body, &vars.frame, &functions)?;
+        if !flow.guaranteed {
+            if flow.has_value {
+                return Err(type_error(
+                    "not all function paths return a value",
+                    function.name_span,
+                ));
+            }
+            graph.require(
+                vars.result,
+                UNIT,
+                function.name_span,
+                "not all function paths return a value",
+            )?;
+        }
+    }
+    let root = graph.frame(program.slot_count, None);
+    graph.block(&program.statements, &root, &functions)?;
+    graph.solve()?;
+
+    program.functions.iter().zip(&functions).map(|(function, vars)| {
+        let parameters = function.parameters.iter().zip(&vars.parameters).map(|(parameter, var)| {
+            unique_type(graph.domains[*var]).ok_or_else(|| type_error(
+                format!("cannot infer type of parameter '{}' in '{}'; use a typed signature or a compatible call", parameter.name, function.name),
+                parameter.name_span,
+            ))
+        }).collect::<Result<Vec<_>, _>>()?;
+        let result = unique_type(graph.domains[vars.result]).ok_or_else(|| type_error(
+            format!("cannot infer return type of '{}'; use a typed signature or a compatible call", function.name),
+            function.name_span,
+        ))?;
+        Ok(Signature { parameters, result })
+    }).collect()
+}

@@ -4,6 +4,7 @@ use crate::source::Span;
 pub enum TokenKind {
     Identifier,
     Integer,
+    Float,
     Assign,
     Plus,
     Minus,
@@ -12,6 +13,8 @@ pub enum TokenKind {
     Percent,
     LeftParen,
     RightParen,
+    LeftBracket,
+    RightBracket,
     Newline,
     Indent,
     Dedent,
@@ -28,6 +31,17 @@ pub enum TokenKind {
     Greater,
     GreaterEqual,
     Comma,
+    If,
+    Else,
+    For,
+    In,
+    And,
+    Or,
+    Not,
+    Fn,
+    Return,
+    Ask,
+    Arrow,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

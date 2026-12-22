@@ -1,5 +1,7 @@
 use crate::source::Span;
-use crate::syntax::{BinaryOp, Expr, ExprKind, Program, Stmt, StmtKind, UnaryOp};
+use crate::syntax::{
+    BinaryOp, Expr, ExprKind, Parameter, Program, ScalarType, Stmt, StmtKind, TextPart, UnaryOp,
+};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct LoweredProgram {
@@ -13,14 +15,52 @@ pub struct LoweredStmt {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub struct LoweredFunction {
+    pub name: String,
+    pub name_span: Span,
+    pub parameters: Vec<Parameter>,
+    pub return_type: Option<ScalarType>,
+    pub body: Vec<LoweredStmt>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub enum LoweredStmtKind {
+    Ask {
+        annotation: Option<ScalarType>,
+        name: String,
+        name_span: Span,
+        prompt: Option<Box<LoweredExpr>>,
+    },
+    Function(Box<LoweredFunction>),
+    Return(Option<Box<LoweredExpr>>),
+
     Binding {
+        annotation: Option<ScalarType>,
         name: String,
         name_span: Span,
         value: LoweredExpr,
     },
 
+    IndexAssignment {
+        name: String,
+        name_span: Span,
+        index: Box<LoweredExpr>,
+        value: LoweredExpr,
+    },
+
     Call(LoweredExpr),
+
+    For {
+        name: String,
+        name_span: Span,
+        iterable: LoweredExpr,
+        body: Vec<LoweredStmt>,
+    },
+
+    If {
+        branches: Vec<(LoweredExpr, Vec<LoweredStmt>)>,
+        else_body: Option<Vec<LoweredStmt>>,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -32,8 +72,15 @@ pub struct LoweredExpr {
 #[derive(Debug, PartialEq, Eq)]
 pub enum LoweredExprKind {
     Integer(String),
+    Float(String),
     Text(String),
+    Interpolated(Vec<TextPart<LoweredExpr>>),
     Bool(bool),
+    List(Vec<LoweredExpr>),
+    Index {
+        target: Box<LoweredExpr>,
+        index: Box<LoweredExpr>,
+    },
     Name(String),
 
     Unary {
@@ -65,13 +112,81 @@ pub fn lower_program(program: Program) -> LoweredProgram {
 
 fn lower_statement(statement: Stmt) -> LoweredStmt {
     let kind = match statement.kind {
+        StmtKind::Ask {
+            annotation,
+            name,
+            name_span,
+            prompt,
+        } => LoweredStmtKind::Ask {
+            annotation,
+            name,
+            name_span,
+            prompt: prompt.map(|value| Box::new(lower_expression(*value))),
+        },
+        StmtKind::Function(function) => LoweredStmtKind::Function(Box::new(LoweredFunction {
+            name: function.name,
+            name_span: function.name_span,
+            parameters: function.parameters,
+            return_type: function.return_type,
+            body: function.body.into_iter().map(lower_statement).collect(),
+        })),
+        StmtKind::Return(value) => {
+            LoweredStmtKind::Return(value.map(|value| Box::new(lower_expression(*value))))
+        }
+        StmtKind::ImplicitReturn(value) => {
+            LoweredStmtKind::Return(Some(Box::new(lower_expression(*value))))
+        }
+
+        StmtKind::For {
+            name,
+            name_span,
+            iterable,
+            body,
+        } => LoweredStmtKind::For {
+            name,
+            name_span,
+            iterable: lower_expression(iterable),
+            body: body.into_iter().map(lower_statement).collect(),
+        },
+
+        StmtKind::If {
+            branches,
+            else_body,
+        } => LoweredStmtKind::If {
+            branches: branches
+                .into_iter()
+                .map(|(condition, body)| {
+                    (
+                        lower_expression(condition),
+                        body.into_iter().map(lower_statement).collect(),
+                    )
+                })
+                .collect(),
+
+            else_body: else_body.map(|body| body.into_iter().map(lower_statement).collect()),
+        },
+
         StmtKind::Binding {
+            annotation,
             name,
             name_span,
             value,
         } => LoweredStmtKind::Binding {
+            annotation,
             name,
             name_span,
+            value: lower_expression(value),
+        },
+
+        StmtKind::IndexAssignment {
+            name,
+            name_span,
+            index,
+            value,
+        } => LoweredStmtKind::IndexAssignment {
+            name,
+            name_span,
+            index: Box::new(lower_expression(*index)),
             value: lower_expression(value),
         },
 
@@ -89,10 +204,30 @@ fn lower_expression(expression: Expr) -> LoweredExpr {
 
     let kind = match kind {
         ExprKind::Integer(value) => LoweredExprKind::Integer(value),
+        ExprKind::Float(value) => LoweredExprKind::Float(value),
 
         ExprKind::Text(value) => LoweredExprKind::Text(value),
 
+        ExprKind::Interpolated(parts) => LoweredExprKind::Interpolated(
+            parts
+                .into_iter()
+                .map(|part| match part {
+                    TextPart::Literal(value) => TextPart::Literal(value),
+                    TextPart::Value(expression) => TextPart::Value(lower_expression(expression)),
+                })
+                .collect(),
+        ),
+
         ExprKind::Bool(value) => LoweredExprKind::Bool(value),
+
+        ExprKind::List(items) => {
+            LoweredExprKind::List(items.into_iter().map(lower_expression).collect())
+        }
+
+        ExprKind::Index { target, index } => LoweredExprKind::Index {
+            target: Box::new(lower_expression(*target)),
+            index: Box::new(lower_expression(*index)),
+        },
 
         ExprKind::Name(name) => LoweredExprKind::Name(name),
 
@@ -122,6 +257,26 @@ fn lower_expression(expression: Expr) -> LoweredExpr {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn lowers_conditional_blocks() {
+        let program = lower("if (true):\n    show 1\nelse:\n    show 2");
+
+        let LoweredStmtKind::If {
+            branches,
+            else_body,
+        } = &program.statements[0].kind
+        else {
+            panic!("expected conditional");
+        };
+
+        assert_eq!(branches.len(), 1);
+
+        assert_eq!(branches[0].0.kind, LoweredExprKind::Bool(true));
+
+        assert_eq!(branches[0].1.len(), 1);
+        assert_eq!(else_body.as_ref().unwrap().len(), 1);
+    }
+
     #[test]
     fn normalizes_command_and_regular_expressions() {
         let program = lower("show 10 + 10\nshow(10 + 10)");
@@ -308,5 +463,137 @@ mod tests {
         let program = lower("");
 
         assert!(program.statements.is_empty());
+    }
+
+    #[test]
+    fn lowers_iteration_without_changing_element_names() {
+        let program = lower("for n in [1, 2]:\n    show n");
+        let LoweredStmtKind::For {
+            name,
+            iterable,
+            body,
+            ..
+        } = &program.statements[0].kind
+        else {
+            panic!("expected lowered iteration");
+        };
+        assert_eq!(name, "n");
+        assert!(matches!(&iterable.kind, LoweredExprKind::List(items) if items.len() == 2));
+        assert_eq!(body.len(), 1);
+    }
+
+    #[test]
+    fn lowers_interpolated_names_and_preserves_literal_parts() {
+        let program = lower("show \"Olá {nome}\"");
+        let LoweredStmtKind::Call(call) = &program.statements[0].kind else {
+            panic!("expected call");
+        };
+        let LoweredExprKind::Call { args, .. } = &call.kind else {
+            panic!("expected call expression");
+        };
+        let LoweredExprKind::Interpolated(parts) = &args[0].kind else {
+            panic!("expected interpolated text");
+        };
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0], TextPart::Literal("Olá ".to_string()));
+        let TextPart::Value(name) = &parts[1] else {
+            panic!("expected variable name");
+        };
+        assert_eq!(name.kind, LoweredExprKind::Name("nome".to_string()));
+        assert_eq!(name.span.start_byte(), 12);
+        assert_eq!(name.span.end_byte(), 16);
+    }
+
+    #[test]
+    fn lowers_indexed_assignments_and_grouped_index_expressions() {
+        let program = lower("numeros[(1)] = numeros[0]");
+        let LoweredStmtKind::IndexAssignment {
+            name, index, value, ..
+        } = &program.statements[0].kind
+        else {
+            panic!("expected indexed assignment");
+        };
+        assert_eq!(name, "numeros");
+        assert_eq!(index.kind, LoweredExprKind::Integer("1".to_string()));
+        let LoweredExprKind::Index { target, index } = &value.kind else {
+            panic!("expected indexed expression");
+        };
+        assert_eq!(target.kind, LoweredExprKind::Name("numeros".to_string()));
+        assert_eq!(index.kind, LoweredExprKind::Integer("0".to_string()));
+    }
+
+    #[test]
+    fn normalizes_explicit_and_implicit_returns_to_one_representation() {
+        let program = lower(
+            "fn simples(a, b):\n    return a * b\nfn avancada(int a, int b) -> int:\n    a * b",
+        );
+        for statement in program.statements {
+            let LoweredStmtKind::Function(function) = statement.kind else {
+                panic!("expected lowered function");
+            };
+            assert_eq!(function.parameters.len(), 2);
+            let LoweredStmtKind::Return(Some(value)) = &function.body[0].kind else {
+                panic!("expected normalized return");
+            };
+            let LoweredExprKind::Binary { op, left, right } = &value.kind else {
+                panic!("expected binary expression");
+            };
+            assert_eq!(*op, BinaryOp::Multiply);
+            assert_eq!(left.kind, LoweredExprKind::Name("a".to_string()));
+            assert_eq!(right.kind, LoweredExprKind::Name("b".to_string()));
+        }
+    }
+
+    #[test]
+    fn preserves_bare_return_and_nested_return_spans() {
+        let program =
+            lower("fn parar(flag):\n    if flag:\n        return\n    show \"continuar\"");
+        let LoweredStmtKind::Function(function) = &program.statements[0].kind else {
+            panic!("expected function");
+        };
+        let LoweredStmtKind::If { branches, .. } = &function.body[0].kind else {
+            panic!("expected if");
+        };
+        let returned = &branches[0].1[0];
+        assert!(matches!(&returned.kind, LoweredStmtKind::Return(None)));
+        assert_eq!(returned.span.end_byte() - returned.span.start_byte(), 6);
+    }
+
+    #[test]
+    fn preserves_float_literal_text_and_span_until_checker() {
+        let program = lower("x = 001.2500");
+        let LoweredStmtKind::Binding { value, .. } = &program.statements[0].kind else {
+            panic!("expected binding");
+        };
+        assert_eq!(value.kind, LoweredExprKind::Float("001.2500".into()));
+        assert_eq!(value.span.start_byte(), 4);
+        assert_eq!(value.span.end_byte(), 12);
+    }
+
+    #[test]
+    fn lowers_ask_prompts_and_preserves_input_target_metadata() {
+        let program = lower("ask int idade = (\"Idade: \" + \"anos: \")\nask nome");
+        let LoweredStmtKind::Ask {
+            annotation,
+            name,
+            prompt,
+            ..
+        } = &program.statements[0].kind
+        else {
+            panic!("expected ask");
+        };
+        assert_eq!(*annotation, Some(ScalarType::Int));
+        assert_eq!(name, "idade");
+        assert!(matches!(
+            &prompt.as_ref().unwrap().kind,
+            LoweredExprKind::Binary {
+                op: BinaryOp::Add,
+                ..
+            }
+        ));
+        assert!(matches!(
+            &program.statements[1].kind,
+            LoweredStmtKind::Ask { prompt: None, .. }
+        ));
     }
 }

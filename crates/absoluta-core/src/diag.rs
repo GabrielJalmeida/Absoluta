@@ -19,6 +19,11 @@ pub enum DiagnosticCode {
     ArithmeticOverflow,
     DivisionByZero,
     RuntimeLimit,
+    IndexOutOfBounds,
+    InvalidInput,
+    EndOfInput,
+    InputUnavailable,
+    UnsupportedFeature,
 }
 
 impl DiagnosticCode {
@@ -41,6 +46,11 @@ impl DiagnosticCode {
             Self::ArithmeticOverflow => "ABS-RUN-001",
             Self::DivisionByZero => "ABS-RUN-002",
             Self::RuntimeLimit => "ABS-RUN-003",
+            Self::IndexOutOfBounds => "ABS-RUN-004",
+            Self::InvalidInput => "ABS-RUN-005",
+            Self::EndOfInput => "ABS-RUN-006",
+            Self::InputUnavailable => "ABS-RUN-007",
+            Self::UnsupportedFeature => "ABS-SEM-001",
         }
     }
 }
@@ -124,5 +134,10 @@ mod tests {
 
         assert_eq!(DiagnosticCode::SourceUnavailable.as_str(), "ABS-SRC-001");
         assert_eq!(DiagnosticCode::InvalidIndentation.as_str(), "ABS-LEX-004");
+        assert_eq!(DiagnosticCode::IndexOutOfBounds.as_str(), "ABS-RUN-004");
+        assert_eq!(DiagnosticCode::InvalidInput.as_str(), "ABS-RUN-005");
+        assert_eq!(DiagnosticCode::EndOfInput.as_str(), "ABS-RUN-006");
+        assert_eq!(DiagnosticCode::InputUnavailable.as_str(), "ABS-RUN-007");
+        assert_eq!(DiagnosticCode::UnsupportedFeature.as_str(), "ABS-SEM-001");
     }
 }

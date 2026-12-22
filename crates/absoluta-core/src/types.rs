@@ -1,30 +1,68 @@
-use crate::syntax::{BinaryOp, UnaryOp};
+use crate::syntax::{BinaryOp, ScalarType, UnaryOp};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Type {
     Int,
+    Float,
     Text,
     Bool,
     Unit,
+    List(ScalarType),
 }
 
 impl Type {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Int => "Int",
+            Self::Float => "Float",
             Self::Text => "Text",
             Self::Bool => "Bool",
             Self::Unit => "Unit",
+            Self::List(ScalarType::Int) => "List<Int>",
+            Self::List(ScalarType::Float) => "List<Float>",
+            Self::List(ScalarType::Text) => "List<Text>",
+            Self::List(ScalarType::Bool) => "List<Bool>",
+        }
+    }
+
+    pub fn from_scalar(scalar: ScalarType) -> Self {
+        match scalar {
+            ScalarType::Int => Self::Int,
+            ScalarType::Float => Self::Float,
+            ScalarType::Text => Self::Text,
+            ScalarType::Bool => Self::Bool,
+        }
+    }
+
+    pub fn as_scalar(self) -> Option<ScalarType> {
+        match self {
+            Self::Int => Some(ScalarType::Int),
+            Self::Float => Some(ScalarType::Float),
+            Self::Text => Some(ScalarType::Text),
+            Self::Bool => Some(ScalarType::Bool),
+            _ => None,
+        }
+    }
+
+    pub fn list_element(self) -> Option<ScalarType> {
+        match self {
+            Self::List(element) => Some(element),
+            _ => None,
         }
     }
 
     pub fn is_printable(self) -> bool {
-        matches!(self, Self::Int | Self::Text | Self::Bool)
+        matches!(
+            self,
+            Self::Int | Self::Float | Self::Text | Self::Bool | Self::List(_)
+        )
     }
 
     pub fn unary_result(self, op: UnaryOp) -> Option<Self> {
         match (op, self) {
             (UnaryOp::Negate, Self::Int) => Some(Self::Int),
+            (UnaryOp::Negate, Self::Float) => Some(Self::Float),
+            (UnaryOp::Not, Self::Bool) => Some(Self::Bool),
 
             _ => None,
         }
@@ -34,21 +72,23 @@ impl Type {
         match (op, self, right) {
             (BinaryOp::Add, Self::Text, Self::Text) => Some(Self::Text),
 
+            (BinaryOp::And | BinaryOp::Or, Self::Bool, Self::Bool) => Some(Self::Bool),
+
             (
                 BinaryOp::Add
                 | BinaryOp::Subtract
                 | BinaryOp::Multiply
                 | BinaryOp::Divide
                 | BinaryOp::Remainder,
-                Self::Int,
-                Self::Int,
-            ) => Some(Self::Int),
+                left @ (Self::Int | Self::Float),
+                right,
+            ) if left == right => Some(left),
 
             (
                 BinaryOp::Less | BinaryOp::LessEqual | BinaryOp::Greater | BinaryOp::GreaterEqual,
-                Self::Int,
-                Self::Int,
-            ) => Some(Self::Bool),
+                left @ (Self::Int | Self::Float),
+                right,
+            ) if left == right => Some(Self::Bool),
 
             (BinaryOp::Equal | BinaryOp::NotEqual, left, right)
                 if left == right && left != Self::Unit =>
@@ -125,7 +165,7 @@ mod tests {
     #[test]
     fn equality_requires_compatible_types() {
         for op in [BinaryOp::Equal, BinaryOp::NotEqual] {
-            for ty in [Type::Int, Type::Text, Type::Bool] {
+            for ty in [Type::Int, Type::Float, Type::Text, Type::Bool] {
                 assert_eq!(ty.binary_result(op, ty), Some(Type::Bool));
             }
 
@@ -136,7 +176,7 @@ mod tests {
     }
 
     #[test]
-    fn negation_requires_integer() {
+    fn negation_requires_numeric_type() {
         assert_eq!(Type::Int.unary_result(UnaryOp::Negate), Some(Type::Int));
 
         for ty in [Type::Text, Type::Bool, Type::Unit] {
@@ -151,5 +191,85 @@ mod tests {
         assert!(Type::Bool.is_printable());
 
         assert!(!Type::Unit.is_printable());
+    }
+
+    #[test]
+    fn logical_operators_require_boolean_operands() {
+        let types = [Type::Int, Type::Float, Type::Text, Type::Bool, Type::Unit];
+        for left in types {
+            assert_eq!(
+                left.unary_result(UnaryOp::Not),
+                (left == Type::Bool).then_some(Type::Bool)
+            );
+
+            for right in types {
+                for op in [BinaryOp::And, BinaryOp::Or] {
+                    assert_eq!(
+                        left.binary_result(op, right),
+                        (left == Type::Bool && right == Type::Bool).then_some(Type::Bool)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn list_types_are_distinct_and_printable() {
+        let ints = Type::List(ScalarType::Int);
+        let texts = Type::List(ScalarType::Text);
+        assert_eq!(ints.as_str(), "List<Int>");
+        assert_eq!(texts.as_str(), "List<Text>");
+        assert_eq!(ints.binary_result(BinaryOp::Equal, ints), Some(Type::Bool));
+        assert_eq!(ints.binary_result(BinaryOp::Equal, texts), None);
+        assert_eq!(ints.binary_result(BinaryOp::Add, ints), None);
+        assert!(ints.is_printable());
+        assert!(texts.is_printable());
+        assert!(Type::List(ScalarType::Bool).is_printable());
+    }
+
+    #[test]
+    fn defines_float_and_float_list_types_without_coercion() {
+        assert_eq!(Type::Float.as_str(), "Float");
+        assert_eq!(Type::Float.as_scalar(), Some(ScalarType::Float));
+        assert!(Type::Float.is_printable());
+        let list = Type::List(ScalarType::Float);
+        assert_eq!(list.as_str(), "List<Float>");
+        assert_eq!(list.list_element(), Some(ScalarType::Float));
+        assert!(list.is_printable());
+        assert_eq!(Type::Float.unary_result(UnaryOp::Negate), Some(Type::Float));
+        assert_eq!(Type::Float.unary_result(UnaryOp::Not), None);
+        for operator in [
+            BinaryOp::Add,
+            BinaryOp::Subtract,
+            BinaryOp::Multiply,
+            BinaryOp::Divide,
+            BinaryOp::Remainder,
+        ] {
+            assert_eq!(
+                Type::Float.binary_result(operator, Type::Float),
+                Some(Type::Float)
+            );
+            assert_eq!(Type::Float.binary_result(operator, Type::Int), None);
+            assert_eq!(Type::Int.binary_result(operator, Type::Float), None);
+        }
+        for operator in [
+            BinaryOp::Less,
+            BinaryOp::LessEqual,
+            BinaryOp::Greater,
+            BinaryOp::GreaterEqual,
+            BinaryOp::Equal,
+            BinaryOp::NotEqual,
+        ] {
+            assert_eq!(
+                Type::Float.binary_result(operator, Type::Float),
+                Some(Type::Bool)
+            );
+            assert_eq!(Type::Float.binary_result(operator, Type::Int), None);
+        }
+        assert_eq!(list.binary_result(BinaryOp::Equal, list), Some(Type::Bool));
+        assert_eq!(
+            list.binary_result(BinaryOp::Equal, Type::List(ScalarType::Int)),
+            None
+        );
     }
 }

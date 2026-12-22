@@ -1,21 +1,14 @@
 # ABSOLUTA — PROJETO FINAL
 ## Especificação mestre de produto, linguagem e engenharia de software
 
-**Versão documental:** baseline 4.0 — consolidação original com atualização do checkpoint final F3 (S1 executável e conformidade local)\
-**Data:** 19/12/2026 (baseline); atualização de checkpoint: 20/12/2026\
-**Autor e autoridade de decisão:** Gabriel José de Almeida\
+**Versão documental:** baseline 4.0 — revisão de checkpoint F4a/S2 (sem alterar a arquitetura mestre).\
+**Data:** 19/12/2026 (baseline); atualização: 21/12/2026.\
+**Autor e autoridade de decisão:** Gabriel José de Almeida.\
 **Natureza:** linguagem autoral implementada em Rust, orientada a intenções, automação e dados, com IA explícita.\
-**Estado atual:** F0–F3 concluídas tecnicamente no escopo S1 local. 174 testes aprovados em debug e release, inclusive offline com lockfile; formatação, Clippy e build release aprovados no Windows x86_64 MSVC. Último commit técnico confirmado: c890355, sincronizado com origin/main. F4 não iniciada; revisão documental em fechamento. Spec 0.1-draft mantida. Consultar docs/STATE.md. Validação multiplataforma, corpus formal independente, auditorias e publicação pública permanecem pendentes.\
+**Estado atual:** F0–F3 concluídas tecnicamente no Windows; F4a em andamento, com controle, listas, funções, float e entrada interativa implementados e 444 testes debug aprovados (364 Core + 80 CLI). F4a ainda não encerrada: catálogo de assinaturas/efeitos RF06, conformidade final e release integral pendentes. F4b não iniciada. Spec 0.1-draft; versão de desenvolvimento 0.1.0. Último commit remoto confirmado nos logs anteriores: 304cc5f; alterações posteriores devem ser consolidadas a partir do repositório local. Ver docs/STATE.md e §2.6.\
 **Horizonte estratégico:** 2026–2029 (indicativo, não promessa).
-- Entrada interativa por meio da função nativa `ask`.
-- Formas command e regular semanticamente equivalentes.
-- Retorno do tipo Text por padrão.
-- Implementação futura por meio do RuntimeHost.
-- Limites de entrada e tratamento de EOF obrigatórios.
-- Conversões explícitas de tipos.
-- O comando check não solicita entrada.
-- Decisão aprovada pelo autor em 20/12/2026.
-- Implementação ainda pendente.
+
+**Como ler esta revisão:** §2.6, §5 (regras atualizadas), §14 F4a e docs/F4a_DECISOES.md prevalecem sobre propostas anteriores incompatíveis de S2. As auditorias, propostas condicionais e checkpoints históricos são preservados como histórico, não evidência de implementação. Não confundir execução local com release estável, certificação de segurança ou suporte multiplataforma.
 
 > Código quando há certeza. IA quando há interpretação. Absoluta para unir os dois.\
 > Expressar a intenção. Manter o controle.
@@ -155,7 +148,7 @@ Evidência: logs do PowerShell, resultados Cargo e capturas de tela compartilhad
 | F3.6 | c890355 — executable absoluta.exe, ícone incorporado, suporte local VS Code, 174 testes debug/release offline; build release e Clippy aprovados |
 | Git remoto | main rastreando origin/main, push confirmado em c890355; working tree limpo antes deste update |
 
-F3.1–F3.4 foram consolidadas em f7aa605, decisões e documentação em 6534bf7, F3.5 em 408f234 e F3.6 em c890355. A conformidade técnica local S1 está verificada; não equivale a release público, auditoria de segurança ou suporte multiplataforma. Remoto: https://github.com/GabrielJalmeida/Absoluta.git; decisão de mantê-lo privado, visibilidade ainda a confirmar pelo autor. Publicação pública somente após F5 e gates aplicáveis de licença, segurança, identidade e autorização. F4 não iniciada. O projeto é de longo prazo, com dedicação variável, sem horas semanais impostas. O primeiro caso de automação (F4c) utilizará CSV com dados fictícios.
+F3.1–F3.4 foram consolidadas em f7aa605, decisões e documentação em 6534bf7, F3.5 em 408f234 e F3.6 em c890355. A conformidade técnica local S1 está verificada; não equivale a release público, auditoria de segurança ou suporte multiplataforma. Remoto: https://github.com/GabrielJalmeida/Absoluta.git; decisão de mantê-lo privado, visibilidade ainda a confirmar pelo autor. Publicação pública somente após F5 e gates aplicáveis de licença, segurança, identidade e autorização. Na data deste checkpoint histórico, F4 não havia sido iniciada; o estado atual está em §2.6. O projeto é de longo prazo, com dedicação variável, sem horas semanais impostas. O primeiro caso de automação (F4c) utilizará CSV com dados fictícios.
 
 ### Primeiro programa executado
 
@@ -186,7 +179,27 @@ true
 
 Comprovados: cargo run --quiet -p absoluta-cli -- run examples/core/first_program.abs; cargo run --quiet -p absoluta-cli -- examples/core/first_program.abs; execução direta de target/release/absoluta-cli.exe (histórico F3.4) e target/release/absoluta.exe (F3.6); instalação local por cargo install --path crates/absoluta-cli --locked --bin absoluta e execução absoluta examples/core/first_program.abs. A análise check da CLI resolve nomes e tipos sem emitir saída do programa (Check OK). S1 não exige var/set ou anotação de tipos.
 
-Limitações: S2+ não implementados; somente show no catálogo; sem capacidades externas, CSV, IA, browser, módulos, sandbox, flags de autorização, release público ou instalador independente. JSON diagnostics v1 e exit codes S1 implementados e testados; requisitos de efeitos ainda não analisados. O ícone do executável e extensão local VS Code estão versionados; a exibição visual do ícone de .abs no explorador/editor não foi confirmada após configuração. Tooling de linguagem avançado permanece futuro.
+Limitações históricas de F3: S2+ ainda não implementados naquele momento; somente show no catálogo; sem capacidades externas, CSV, IA, browser, módulos, sandbox, flags de autorização, release público ou instalador independente. JSON diagnostics v1 e exit codes S1 implementados e testados; requisitos de efeitos ainda não analisados. O ícone do executável e extensão local VS Code estão versionados; a exibição visual do ícone de .abs no explorador/editor não foi confirmada após configuração. Tooling de linguagem avançado permanece futuro.
+
+## 2.6 Checkpoint operacional — F4a (21/12/2026)
+
+Evidência: logs locais compartilhados pelo autor, arquivos de implementação e exemplos do checkpoint. Não se trata de auditoria independente nem teste desta revisão documental.
+
+| Recorte | Estado técnico |
+|---|---|
+| Layout, if/else if/else, escopos e booleanos | Verificados em Windows |
+| Listas homogêneas, prefixos de tipo, show, len, for | Verificados |
+| Interpolação de identificadores | Verificada: 285 testes no checkpoint correspondente (231 Core + 54 CLI) |
+| Indexação e atualização de elemento | 313 testes debug |
+| Funções próprias, inferência e frames | 384 testes debug; exemplo executado |
+| Float finito | 410 testes debug; exemplo executado |
+| Entrada interativa ask | 444 testes debug, zero falhas; instalação release e exemplo executado |
+| RF06 — catálogo central de assinaturas/efeitos | Parcial: show/len resolvidos genericamente, metadados ainda a consolidar |
+| Release integral e offline desta revisão | Pendentes; o build release da instalação foi aprovado |
+
+A contagem válida mais recente é 444, não cumulativa com versões anteriores. Os comandos cargo fmt, check, test e Clippy com -D warnings foram aprovados; cargo install --path crates/absoluta-cli --locked --force recompilou e substituiu o executável. O aviso de override do rustup é informativo. Não se presume execução do cargo test --release desta revisão. A branch main e o rastreamento origin/main foram confirmados no checkpoint anterior; atualizar o Git a partir da árvore local realmente testada.
+
+Decisões de superfície e limites: [F4a_DECISOES.md](F4a_DECISOES.md), [F4a_LISTAS.md](F4a_LISTAS.md), [F4a_FUNCOES.md](F4a_FUNCOES.md), [F4a_FLOAT.md](F4a_FLOAT.md), [F4a_ASK.md](F4a_ASK.md). F4b (capabilities, autorização e dry-run) permanece posterior ao gate F4a.
 
 # 3. Visão de produto
 
@@ -289,7 +302,7 @@ Identidade visual: A geométrico entre barras |A|, convergência interna, grafit
 ---
 # 5. Especificação da linguagem
 
-**Spec 0.1-draft** — regras normativas para o protótipo, com decisões posteriores registradas em §18/ADR. A fatia S1 foi implementada e executada: sintaxe, lowering, resolução, verificação estática, valores e interpretador. F3 ainda requer conformidade final (ver §§7.2 e 14). S2+ continuam propostos, não recursos comprovados. Não implementar extensões sem autorização de gate.
+**Spec 0.1-draft** — S1 executável e extensões S2 descritas neste checkpoint têm evidência de implementação local. O encerramento F4a depende de RF06 e gates finais. S3+ continuam contratos-alvo, não funcionalidades implementadas. As decisões aceitas do autor estão registradas em §18 e docs/F4a_DECISOES.md.
 
 ## 5.1 Duas camadas, uma semântica
 
@@ -333,7 +346,7 @@ ativos = filter(clientes, column: "ativo", equals: true)
 save(ativos, to: "saida/ativos.csv")
 ~~~
 
-Ambas baixam para Call(callee, args, named_args, span). Nenhuma regra de parser exclusiva para read, show, filter, save, classify; catálogo de assinaturas determina aridade, tipos e efeito. Novas intenções são entradas no catálogo/biblioteca, não frases arbitrárias. Só funções resolvidas ou formas registradas podem ser chamadas; sem eval de texto. Em S1, o argumento de command é uma expressão completa: show 10 + 10 equivale a show(10 + 10); show "10 + 10" imprime o texto literal. A chamada convencional permite múltiplos argumentos sintáticos, cuja aridade é validada depois. A desambiguação usa §5.3 e não nomes específicos.
+Ambas baixam para Call(callee, args, named_args, span). Nenhuma regra de parser exclusiva para read, show, filter, save, classify; catálogo de assinaturas deverá determinar aridade, tipos e efeito (RF06 ainda parcial). A instrução reservada ask é uma primitiva de binding com entrada do host, não uma chamada de intent; portanto não é precedente para parser por verbo. Novas intenções são entradas no catálogo/biblioteca, não frases arbitrárias. Só funções resolvidas ou formas registradas podem ser chamadas; sem eval de texto. Em S1, o argumento de command é uma expressão completa: show 10 + 10 equivale a show(10 + 10); show "10 + 10" imprime o texto literal. A chamada convencional permite múltiplos argumentos sintáticos, cuja aridade é validada depois. A desambiguação usa §5.3 e não nomes específicos.
 
 Lowering do pipeline:
 1. desugar superfície sem materializar tipos ainda;
@@ -349,31 +362,33 @@ O outro modo avançado não é outra linguagem. Funções e controles compartilh
 - Fonte UTF-8, BOM UTF-8 permitido apenas no início; UTF-16/bytes inválidos → ABS-SRC-002. Manter os bytes originais (inclusive CRLF) para spans; lexer representa CRLF ou LF como NL. Rejeitar CR isolado no MVP ou convertê-lo via regra validada (proposta: rejeitar). Nunca perder offsets ao normalizar.
 - Span: FileId, start_byte inclusive, end_byte exclusivo, em limites UTF-8, inclusive zero-width para inserção. Linha/coluna humana base 1; coluna em escala de scalar Unicode, tabs representadas por largura de apresentação previsível. LSP converte posição conforme encoding negociado, não confunde bytes com UTF-16.
 - Identificadores ASCII, case-sensitive, regex [A-Za-z_][A-Za-z0-9_]*. Texto/conteúdo/caminhos Unicode. Identificadores Unicode no futuro com análise UTS #39 [F15].
-- Literais: inteiros decimais sem separador no MVP, true/false e texto entre aspas duplas. Escapes permitidos: `\"`, `\\`, `\n`, `\r`, `\t`. Caminhos: usar "/" na linguagem ou a barra invertida devidamente escapada em strings. Comentários # até fim da linha. Não admitir interpolação, strings multilinha, hex, escapes Unicode, comentários de bloco ou aliases antes de spec.
-- Palavras reservadas S1: true, false; S2 adiciona if, else, for, in, fn, return, and, or, not. Var/set não são keywords do núcleo inicial. Identificadores de tipo Int, Float, Text, Bool, Unit, List e nomes de builtins são pré-definidos no ambiente/verificador, sem reserva léxica além das keywords. Nomes de builtin não são redefiníveis no escopo global S1/S2; evita sombra de verbos.
+- Literais: inteiros decimais sem separador no MVP, true/false e texto entre aspas duplas. Escapes permitidos: `\"`, `\\`, `\n`, `\r`, `\t`. Caminhos: usar "/" na linguagem ou a barra invertida devidamente escapada em strings. Comentários # até fim da linha. S2 admite interpolação direta de identificadores escalares em texto, sem prefixo, e {{/}} para chaves literais. Float decimal exige dígitos nos dois lados do ponto. Strings multilinha, hex, expoente, escapes Unicode e comentários de bloco continuam fora deste recorte.
+- Palavras reservadas S1: true, false; S2 adiciona if, else, for, in, fn, return, and, or, not, ask. Var/set não são keywords do núcleo inicial. Na superfície S2 os prefixos contextuais são int, float, text e bool; Int, Float, Text, Bool, Unit e List<T> são nomes internos/documentais, não anotações públicas alternativas. Nomes de builtin não são redefiníveis no escopo global S1/S2; evita sombra de verbos.
 - S1 não possui blocos de controle; whitespace horizontal não delimita escopos. NL/";" encerram instruções, e NL pode ser ignorado dentro de parênteses. Comentários preservam NL. EOF pode encerrar a última instrução. Recuperação sintática S1 sincroniza em NL, ";" ou EOF e limita diagnósticos.
-- **Decisão do autor (E01):** blocos de controle e funções de S2 serão delimitados por indentação, com dois-pontos ao fim do cabeçalho. `else` e `else if` alinham-se ao `if` correspondente. Não utilizar chaves para delimitar blocos. Chaves em schema literals de S3 permanecem como delimitadores de dados (não são blocos de controle). `INDENT`/`DEDENT` serão introduzidos em F4a; largura, tabs, linhas vazias/comentários, continuação de linhas, dedent inválido, EOF e recuperação de blocos devem ser especificados e testados naquele gate. Não implementar nem congelar essas regras em S1. A forma principal de fn será sem anotações obrigatórias, com anotações optativas; o algoritmo de inferência de assinaturas e casos ambíguos serão definidos em F4a (ADR 0002).
+- **Layout S2 implementado:** quatro espaços por nível de bloco e dois-pontos no cabeçalho; tabs na indentação e saltos de nível inválidos. INDENT/DEDENT, inclusive fechamento no EOF. Linhas vazias e comentários não mudam layout; alinhamento dentro de parênteses e colchetes não gera layout. else/else if alinhados ao if. Chaves não são blocos. Limites lexer 128, recursão do parser compartilhada 32 e profundidade lógica de AST 128. Ver os testes de layout e profundidade.
 
 ## 5.3 EBNF de referência
 
-Notação EBNF: [] opcional, {} repetição, "|" alternativa, terminal entre aspas; NL, EOF, IDENT, INT, FLOAT, STRING são tokens. Meta-sintaxe não faz parte de .abs. Definição de statement list S1: separadores opcionais no começo e fim, obrigatório entre statements. Na gramática-alvo S2, INDENT e DEDENT representam layout e o fim de bloco; a produção de suite/terminadores entre statements compostos é candidata, a ser refinada em F4a. As anotações de fn abaixo são opcionais no desenho-alvo aprovado; inferência e diagnósticos de assinaturas serão especificados em S2. A regra formal não se pretende gramática regular; blocos e expressões aninhados exigem parser estrutural.
+Notação EBNF: [] opcional, {} repetição, "|" alternativa, terminal entre aspas; NL, EOF, IDENT, INT, FLOAT, STRING são tokens. Meta-sintaxe não faz parte de .abs. Definição de statement list S1: separadores opcionais no começo e fim, obrigatório entre statements. A gramática abaixo é uma referência mista: núcleo S1/S2 implementado, com opções nomeadas, schema e callee qualificado como extensões S3 ainda não habilitadas. Separadores de instruções compostas, expressão final de função avançada e contexto do açúcar command têm restrições adicionais descritas após a EBNF. Não é uma gramática formal de conformidade exaustiva. A regra formal não se pretende gramática regular; blocos e expressões aninhados exigem parser estrutural.
 
 ~~~ebnf
 program    = sts EOF ;
 sts        = {sep} [stmt {sep {sep} stmt} {sep}] ;
 sep        = NL | ";" ;
 stmt       = assignment | if_stmt | for_stmt
-           | fn_decl | return_stmt | command | call_stmt ;
-assignment = IDENT "=" rhs ;
+           | fn_decl | return_stmt | ask_stmt | command | call_stmt ;
+assignment = [scalar_type] IDENT "=" rhs | IDENT "[" expr "]" "=" rhs ;
+ask_stmt   = "ask" [scalar_type] IDENT ["=" expr] ;
 rhs        = command | expr ;
 if_stmt    = "if" expr block {"else" "if" expr block} ["else" block] ;
 for_stmt   = "for" IDENT "in" expr block ;
-fn_decl    = "fn" IDENT "(" [param {"," param}] ")" ["->" type] block ;
-param      = IDENT [":" type] ;
+fn_decl    = "fn" IDENT "(" [IDENT {"," IDENT}] ")" block
+           | "fn" IDENT "(" [param {"," param}] ")" "->" scalar_type advanced_block ;
+param      = scalar_type IDENT ;
+advanced_block = ":" NL INDENT {stmt {sep}} expr DEDENT ;
 return_stmt = "return" [expr] ;
 block      = ":" NL INDENT sts DEDENT ;
-type       = "Int" | "Float" | "Text" | "Bool" | "Unit"
-           | "List" "<" type ">" ;
+scalar_type = "int" | "float" | "text" | "bool" ;
 command    = callee HSPACE expr {IDENT ":" arg_value} ;
 callee     = IDENT {"." IDENT} ;
 call_stmt  = call ;
@@ -384,13 +399,14 @@ schema     = "{" IDENT ":" cell_type {"," IDENT ":" cell_type} "}" ;
 cell_type  = "Text" | "Bool" | "Int" | "Float" ;
 expr       = or_expr ;
 or_expr    = and_expr {"or" and_expr} ;
-and_expr   = eq_expr {"and" eq_expr} ;
+and_expr   = not_expr {"and" not_expr} ;
+not_expr   = "not" not_expr | eq_expr ;
 eq_expr    = rel_expr [("==" | "!=") rel_expr] ;
 rel_expr   = add_expr [("<" | "<=" | ">" | ">=") add_expr] ;
 add_expr   = mul_expr {("+" | "-") mul_expr} ;
 mul_expr   = unary {("*" | "/" | "%") unary} ;
-unary      = ("-" | "not") unary | primary ;
-primary    = call | atom | "(" expr ")" ;
+unary      = "-" unary | primary ;
+primary    = (call | atom | "(" expr ")") {"[" expr "]"} ;
 atom       = IDENT | INT | FLOAT | STRING | "true" | "false" | list ;
 list       = "[" [expr {"," expr}] "]" ;
 ~~~
@@ -398,9 +414,9 @@ list       = "[" [expr {"," expr}] "]" ;
 **Regras de desambiguação complementares:**
 - Implementação S1: em início de rhs ou statement, IDENT seguido por um intervalo horizontal (HSPACE na EBNF, observado pelos spans, não um novo token) e token inicial de átomo ou "(" inicia command. O parser consome uma expressão como argumento até a fronteira sintática; não há regra particular para show. Ex.: show (10 + 5) * 2 equivale a show((10 + 5) * 2). Em início de rhs/statement, callee imediatamente seguido de "(" inicia chamada regular. Dentro de expressões o parser atual reconhece chamada regular pelo próximo "(" (incluindo espaços quando permitido pelo contexto). Em statement autônomo, "-" separado do callee pode iniciar o argumento unário (show -10); no rhs de uma atribuição, IDENT seguido de "-" permanece subtração, e chamada com argumento negativo usa f(-10). Ex.: resultado = dobro 10 + 5 significa dobro(10 + 5); resultado = dobro(10) + 5 significa somar depois da chamada. Segundo argumento justaposto (show 10 20) e comando sem separação (show"texto") não são aceitos. Chamadas regulares aninhadas dentro de um argumento são possíveis; comandos nus aninhados não são aceitos. HSPACE não atravessa NL. Opções nomeadas e callee qualificado ainda são alvo S3: expressão de opção até próximo IDENT ":" no nível de delimitador atual ou fim, namespace registrado e não acesso genérico de propriedade; validar essa extensão no gate respectivo.
 - Em chamada regular, posicionais antes das nomeadas; no MVP 1 primeiro posicional para intents (funções podem ter múltiplos posicionais), sem duplicatas, desconhecidas, trailing comma, default oculto. Assinatura do catálogo valida opções.
-- Schema só aparece como parâmetro de intenção que o espera em S3; não é registro geral. Campo repetido ou reservado rejeitado. Lista vazia exige contexto de tipo conhecido, senão erro. Tipo List<T> é sintaxe usada em assinaturas; não implementar generics de usuário.
-- Fn somente no topo do arquivo S2; return só em função; if/for em bloco ou topo; nomes e tipos de funções coletados antes de análise de corpos; referências recursivas inicialmente rejeitadas. Todas as rotas de retorno não-Unit devem retornar tipo compatível, checagem simples e conservadora; sem closures, nested functions, inferência global.
-- S1 aceita atribuição de criação/atualização, command/call show, TEXT/INT/BOOL, operadores aritméticos e comparação Int, parênteses, sem Float, funções, lista, if/for, bool ops ou schema. A criação/atualização de slot pertence ao resolver e checker F3; o nome interno Binding da AST continua sintático. show é builtin com retorno Unit. S2 libera regras uma por vez conforme F4a. A forma EBNF completa é alvo até S3; não habilitar recursos antecipados em lexer/parser se induz comportamento enganoso.
+- Schema só aparece como parâmetro de intenção que o espera em S3; não é registro geral. Campo repetido ou reservado rejeitado. Lista vazia exige contexto de tipo conhecido, senão erro. List<T> é notação documental interna; superfície usa int numeros = [] (ou text, bool, float), sem generics de usuário. O colchete de índice deve ser adjacente ao alvo.
+- Fn somente no topo; assinatura inteiramente inferida com return explícito (ou Unit sem valor), ou inteiramente anotada com expressão final sem return. Forma avançada escalar; não misturar as duas. Return explícito só na forma simples; if/for em bloco ou topo; nomes e tipos de funções coletados antes de análise de corpos; referências recursivas inicialmente rejeitadas. Todas as rotas de retorno não-Unit devem retornar tipo compatível, checagem simples e conservadora; sem closures, nested functions, inferência global.
+- S1 aceita atribuição de criação/atualização, command/call show, TEXT/INT/BOOL, operadores aritméticos e comparação Int, parênteses, sem Float, funções, lista, if/for, bool ops ou schema. A criação/atualização de slot pertence ao resolver e checker F3; o nome interno Binding da AST continua sintático. show é builtin com retorno Unit. S2 já introduziu os recursos descritos em §2.6. Opções nomeadas, schemas e namespaces continuam S3; não habilitar nem documentar como existentes antes dos gates.
 
 ## 5.4 Tipos, valores e semântica operacional
 
@@ -410,22 +426,22 @@ list       = "[" [expr {"," expr}] "]" ;
 | Bool | bool | Condição exige Bool; sem truthiness; and/or curto-circuito, not. |
 | Text | String owned | Unicode válido, igualdade exata de scalars, concatenação Text+Text; sem conversão implícita; não ordenar por locale sem API explícita. |
 | Unit | variante única | Retorno sem valor; não imprimível, não seria null. |
-| Float | f64 (S2, condicionado E03) | Literais decimais com ponto e fração obrigatória, sem expoente no primeiro corte. Somente finitos, rejeitar NaN/Inf e operações que os produzam; -0 e +0 iguais, saída -0 normalizada. Não misturar Int e Float implicitamente; IEEE arredondamento, aproximação documentada. |
-| List<T> | Vec de valores de tipo homogêneo | Ordem de inserção, índice se liberado começa 0; inicialmente iteração e len, indexação em RFC de S2, negativo/fora inválido. Lista vazia sem contexto = erro. |
+| Float (float) | FiniteFloat sobre f64 (S2 implementado) | Literais decimais com ponto e fração obrigatória, sem expoente no primeiro corte. Somente finitos, rejeitar NaN/Inf e operações que os produzam; -0 e +0 iguais, saída -0 normalizada. Não misturar Int e Float implicitamente; IEEE arredondamento, aproximação documentada. |
+| List<T> | Vec de valores de tipo homogêneo | Ordem de inserção, índice começa em zero; leitura e atualização sem redimensionar, for com snapshot, len, show e igualdade estrutural; negativo/fora inválido. Lista vazia sem contexto = erro. |
 | Table<S> | schema + linhas em ordem, Cell/Value | S3; colunas com tipo e ordem; ausência não é string vazia. Schema conhecido estático quando literal, conteúdo validado em runtime. |
 | Option/Result | enums internos Rust | Ausência/erro nas fronteiras; sem null universal. Antes de opções na superfície, schema estrito falha ao encontrar ausência. |
 | Decimal, Date, Map, Record/ADT | candidatos | Não introduzir para preencher lista. Decimal efetivo precisa escala, arredondamento, overflow; Date precisa formato e timezone para timestamp. Map terá ordem de iteração especificada; sem hash dependente de processo. |
 
 Regras:
-- Atribuição x = expr cria uma variável na primeira atribuição ou atualiza o mesmo slot se já existe. Resolver primeiro o RHS usando nomes já disponíveis; x = x + 1 antes de existir x é inválido. A primeira atribuição infere o tipo; as seguintes preservam o tipo, sem coerção implícita (x = 10; x = "texto" é erro estático). A atualização não cria uma segunda variável. Builtins não podem ser redefinidos. Var/set retirados do núcleo. Nenhum estado global implícito. S1 tem escopo sequencial de arquivo; escopos de blocos, definite assignment, binding de iteração e parâmetros serão refinados em F4a sem shadowing implícito. Atualizar variável externa já definida em for será permitido conforme o exemplo S2, sem captura de função mutável. Estado local a cada execução.
+- Atribuição x = expr cria uma variável na primeira atribuição ou atualiza o mesmo slot se já existe. Resolver primeiro o RHS usando nomes já disponíveis; x = x + 1 antes de existir x é inválido. A primeira atribuição infere o tipo; as seguintes preservam o tipo, sem coerção implícita (x = 10; x = "texto" é erro estático). A atualização não cria uma segunda variável. Builtins não podem ser redefinidos. Var/set retirados do núcleo. Nenhum estado global implícito. Escopo sequencial de arquivo e blocos léxicos; locais de bloco não escapam, locais de iteração reiniciam, nomes protegidos não podem ser sombreados. Atualização de variável externa já definida no for é permitida; funções não capturam globais. Estado local a cada execução.
 - Operandos e argumentos avaliam da esquerda para a direita, sem coerção; operadores homotípicos, igualdade estrutural dos valores suportados, comparação entre tipos diferentes erro estático. Text + Text concatena; Int+Int e Float+Float calculam; sem ordenação booleana. Encadeamento de comparações exige and e operandos separados. short-circuit não avalia lado direito se desnecessário.
-- if/else escolhe ramo; for percorre List em ordem, expressão iterável avaliada uma vez; sem while/recursão no núcleo inicial (limites posteriores continuam). Fn sem anotações obrigatórias é forma principal aprovada; anotações explícitas de parâmetros e retorno são opcionais. Inferência de assinatura, conflitos, tipos insuficientemente determinados e regras de análise de retornos serão especificados e testados antes da implementação de funções em F4a. Isso não implica tipagem dinâmica ou inferência global irrestrita. Escopo por chamada, funções nomeadas e diretas, sem captura externa mutável. Resolução estática e não execução durante check. Função com efeitos explícitos propaga requisitos, mesmo se chamada indireta por outra fn.
-- Builtin show recebe Int/Text/Bool/Float, imprime representação canônica e LF; para lista/table usar ferramenta explícita posterior, não dump automático. Text preserva conteúdo exceto controles de terminal perigosos em contexto humano; stdout pode ser consumido por máquina, formato estruturado específico quando necessário. Texto puro não transmite para rede.
+- if/else escolhe ramo; for percorre List em ordem, expressão iterável avaliada uma vez; sem while/recursão no núcleo inicial (limites posteriores continuam). Fn sem anotações obrigatórias é forma principal aprovada, com return explícito; forma avançada exige prefixos escalares e -> tipo e retorna a expressão final. Inferência monomórfica por restrições, diagnóstico de ambiguidade e análise conservadora de retornos implementados. Isso não implica tipagem dinâmica ou inferência global irrestrita. Escopo por chamada, funções nomeadas e diretas, sem captura externa mutável. Resolução estática e não execução durante check. Propagação de requisitos de efeitos é alvo RF06/F4b, não uma análise de capacidades disponível agora.
+- Builtin show recebe Int/Text/Bool/Float ou lista homogênea, imprime representação canônica e LF; len aceita lista e retorna Int. Table continua futuro. Text preserva conteúdo exceto controles de terminal perigosos em contexto humano; stdout pode ser consumido por máquina, formato estruturado específico quando necessário. Texto puro não transmite para rede.
 - Avaliação fecha arquivo/handle por host, não expõe ponteiros, ownership ou lifetimes. Valores não cíclicos, propriedade conceitualmente por valor. Começar com enum Rust owned e clones transparentes; medir antes de Rc/Arc/COW. Closures, shared graph/GC são decisões futuras. Evitar prometer eliminação de todo ciclo sem delimitar o modelo.
 - Erro no frontend impede qualquer execução, inclusive show. Erro runtime encerra de forma controlada; stdout emitido anteriormente e efeitos já confirmados não são revertidos. Não fingir rollback. Falha recuperável de adapter é Result interno com código; política default fail-fast. Fallback específico é decisão explícita. Sem exceções ocultas, try/?/match do usuário deferidos.
 - Determinismo vale para execução pura e replay compatível, mesmas entradas e mesma política/limites. Timeout de parede, fs e IA real são fontes externas variáveis; não garantir mesmas respostas. Nenhum acesso a tempo/random por acidente.
 
-**Implementado no S1:** Int (i64 checked), Text (UTF-8), Bool e Unit, tipo fixado pela primeira atribuição; Unit não pode ser associado a variável ou impresso. show recebe exatamente um Int/Text/Bool; Float, condições, and/or/not, listas e funções são futuros. Divisão trunca a zero, resto tem sinal do dividendo; MIN / -1 e MIN % -1 geram overflow diagnosticado. Igualdade/desigualdade entre tipos compatíveis; comparação relacional somente Int; Text + Text concatena. A interface atual usa valores owned e slots, sem coerção implícita. Falhas semânticas impedem execução; falha de runtime encerra o programa sem desfazer stdout prévio. A saída do host atual preserva texto UTF-8 e LF; sanitização de controles perigosos de terminal ainda NÃO foi comprovada, permanecendo requisito de apresentação/segurança. Visibilidade futura de módulos: funções internas por padrão, pub fn para exposição explícita; detalhes e implementação somente no gate de módulos, independentemente das permissões de efeitos.
+**Histórico — S1:** Int (i64 checked), Text (UTF-8), Bool e Unit, tipo fixado pela primeira atribuição; Unit não pode ser associado a variável ou impresso. show recebe exatamente um Int/Text/Bool; Float, condições, and/or/not, listas e funções estavam fora de S1, mas agora fazem parte do checkpoint S2. Divisão trunca a zero, resto tem sinal do dividendo; MIN / -1 e MIN % -1 geram overflow diagnosticado. Igualdade/desigualdade entre tipos compatíveis; comparação relacional somente Int; Text + Text concatena. A interface atual usa valores owned e slots, sem coerção implícita. Falhas semânticas impedem execução; falha de runtime encerra o programa sem desfazer stdout prévio. A saída de programa preserva texto UTF-8 e LF; diagnósticos humanos escapam controles perigosos. ask valida controles selecionados em entradas, sem garantia de sanitização universal do terminal. Visibilidade futura de módulos: funções internas por padrão, pub fn para exposição explícita; detalhes e implementação somente no gate de módulos, independentemente das permissões de efeitos.
 
 ## 5.5 Exemplos-alvo e diagnóstico
 
@@ -451,9 +467,27 @@ resultado = dobro(21)
 show resultado
 ~~~
 
-Esperado 42. Forma avançada equivalente a testar em F4a: fn dobro(n: Int) -> Int: com o mesmo corpo indentado. As regras de inferência e os diagnósticos para tipos ambíguos ainda não estão implementados. Não adicionar aliases prematuramente.
+Esperado 42. Forma avançada equivalente implementada:
 
-Corpus-alvo de conformidade (nomes de fixtures e códigos como contratos pretendidos, não inventário de arquivos atuais; os exits 2/3 abaixo são os da spec, não os da implementação semântica/runtime atual; ver §7.2):
+~~~abs
+fn dobro_tipado(int n) -> int:
+    n * 2
+
+show dobro_tipado(21)
+~~~
+
+Entrada interativa (sintaxe aprovada em F4a):
+
+~~~abs
+ask nome = "Qual seu nome? "
+ask int idade = "Qual sua idade? "
+show "Olá, {nome}!"
+show idade
+~~~
+
+O '=' de ask introduz a mensagem Text, não o valor armazenado; o host lê uma linha, valida e atribui ao slot. Sem mensagem não imprime prompt. Novo binding sem tipo é Text; atualização preserva o tipo escalar. check jamais lê stdin. Sem retry automático, entrada secreta, arquivos ou timeout nesta fatia. Ver F4a_ASK.md.
+
+Corpus-alvo de conformidade (nomes de fixtures e códigos como contratos pretendidos, não inventário de arquivos atuais; os exits 2/3 são os reconciliados em F3.5; ver §7.2):
 
 | Fixture | Conteúdo principal | Resultado |
 |---|---|---|
@@ -471,7 +505,7 @@ Corpus-alvo de conformidade (nomes de fixtures e códigos como contratos pretend
 | bad_self_reference.abs | x = x + 1 (sem x anterior) | ABS-NAME-001 |
 | bad_reassignment_type.abs | x = 1; x = "texto" | ABS-TYPE-001 |
 | bad_builtin_assignment.abs | show = 1 | ABS-NAME-002 (nome builtin protegido; contrato F3) |
-| bad_condition.abs (S2) | `if 1:` seguido de `show "x"` indentado | ABS-TYPE-002 |
+| bad_condition.abs (S2) | `if 1:` seguido de `show "x"` indentado | ABS-TYPE-001 (implementação atual) |
 | bad_fn.abs (S2) | fn cujo retorno não corresponde | ABS-TYPE-001 |
 | bad_shape.abs (S3) | read com schema diferente do arquivo | ABS-EXT-003 |
 | bad_cap.abs (S3) | save sem grant | ABS-CAP-001 |
@@ -742,11 +776,11 @@ absoluta run examples/data/clientes.abs --dry-run
 
 CLI path recebido via std::env::args_os() (suportar paths do SO) ou biblioteca avaliada, sem interpretar shell. Primeiro argumento após subcomando é arquivo, ou caminho .abs direto para executar; flags de análise JSON estão implementadas em S1; flags de policy serão adicionadas nos respectivos gates; desconhecida, inválida ou duplicada quando singular → ABS-CLI-001. CLI resolve caminho da fonte a partir do cwd da invocação; paths usados pelo script são relativos à pasta da fonte (raiz de projeto definida no F4b), não cwd incidental. Grants de DIR explicitamente relatados como resolvidos a partir dessa raiz; no MVP proibir caminhos absolutos no script, glob, UNC/device path e traversal. CLI pode receber path absoluto da fonte. Acesso ao source autorizado por invocação, não dá acesso a demais arquivos. Não executar código via extensão errada; no protótipo aceitar exclusivamente .abs, diagnosticando outra extensão; checar colisão antes do Alpha.
 
-- stdout no run: saída do programa (show), não logs, não banners. No check: relatório de análise, nenhum output do programa.
+- stdout no run: saída do programa (show e prompts de ask), não logs, não banners. ask lê stdin, prompt sem LF adicional e com flush. No check: relatório de análise, nenhum output do programa.
 - stderr: diagnostics, erros/avisos/progresso da CLI. No dry-run: relatório de ações simuladas e status em stdout, saída show do programa simulada representada dentro do relatório, sem misturar streams. Sem logs brutos por padrão.
 - JSON de check é um objeto com schema_version, file, ok, diagnostics, requirements e truncated; stderr JSON Lines para diagnósticos de run, um objeto por erro/aviso; sem cor em não TTY/JSON. Exit é autoridade para sucesso/falha. Modo --format não significa que show vira JSON.
 - Ordens estáveis de diagnostics (arquivo, byte inicial, código), sem backtrace Rust por erro de usuário. Mensagens humanas podem mudar; código e schema versionados.
-- No CI, não solicitar stdin nem prompt; negar capacidades ausentes. Prompt opcional futuro só em TTY e com alvo/escopo claro. Programa não pode chamar prompt privilegiado para se autorizar.
+- No CI, check não lê stdin; testes run com ask devem fornecer stdin controlado e EOF. Autorizações futuras nunca devem ser confundidas com ask nem solicitadas implicitamente. Prompt opcional futuro só em TTY e com alvo/escopo claro. Programa não pode chamar prompt privilegiado para se autorizar.
 - Cancelar com Ctrl+C: token cooperativo nos pontos de checagem, cleanup dos adapters; quando operação remota pode ter sido efetivada, registrar estado incerto. Processo da CLI acompanha status; não prometer cancelamento instantâneo de biblioteca bloqueante.
 
 **Estado observado:** check human emite Check OK ou diagnósticos; check JSON emite envelope v1 em stdout, inclusive em falhas de análise/fonte cobertas pelo contrato. requirements=[] em S1 não é análise de efeitos externos. Run mantém show em stdout e diagnósticos human ou JSON Lines em stderr; objetos JSON de run incluem schema_version e truncated. Limite de diagnósticos e truncamento testados; renderer humano sanitiza controles e bidi em diagnósticos, mas show preserva texto do programa (não é sandbox de terminal). Erros de uso/flags inválidas podem permanecer em formato humano. Trechos visuais com caret, cancelamento cooperativo, dry-run e flags de política ainda não implementados. A ordenação global multi-arquivo e contratos estendidos ficam nos gates correspondentes.
@@ -776,13 +810,15 @@ Códigos específicos abaixo são reserva inicial, criar apenas quando implement
 | Código | Falha | Exemplo de ação |
 |---|---|---|
 | ABS-SRC-001 / 002 / 003 | fonte inacessível / encoding / limite | Confira arquivo, UTF-8 ou tamanho |
-| ABS-LEX-001 / 002 / 003 | string aberta / caractere inválido / limite de tokens | Feche a string, remova caractere ou reduza a fonte |
+| ABS-LEX-001 / 002 / 003 / 004 | texto aberto / caractere inválido / limite de tokens / indentação inválida | Feche o texto, corrija caractere/indentação ou reduza a fonte |
 | ABS-PAR-001 / 002 | expressão/delimitador / opção ambígua | Indique delimitador/chamada regular |
 | ABS-NAME-001 / 002 | nome não definido / conflito com nome protegido ou declaração explícita futura | Declare antes do uso; escolha nome livre. Reatribuição S1 não é conflito. |
 | ABS-TYPE-001 / 002 / 003 | tipo incompatível (inclusive reatribuição) / condição não Bool / atribuição a binding protegido, reservado para contexto futuro | Preserve o tipo ou use conversão explícita quando liberada; não alterar binding protegido |
 | ABS-TYPE-004 | assinatura/argumento ausente, duplicado ou desconhecido | Mostrar assinatura válida |
 | ABS-CAP-001 / 002 / 003 | grant ausente / alvo fora / fluxo de segredo | Reavaliar permissão, sem conceder automaticamente |
-| ABS-RUN-001 / 002 / 003 / 004 | overflow / divisão por zero / limite / index inválido | Corrija dados/regra |
+| ABS-RUN-001 / 002 / 003 / 004 | overflow / divisão por zero / limite / índice inválido | Corrija dados/regra |
+| ABS-RUN-005 / 006 / 007 | entrada inválida / EOF / entrada indisponível | Forneça uma linha compatível; confira o host |
+| ABS-SEM-001 | recurso semântico não suportado (ex.: recursão) | Reestruture sem ciclo |
 | ABS-EXT-001 / 002 | arquivo de dados inacessível / formato corrompido | Corrigir arquivo, não executar parcialmente |
 | ABS-EXT-003 / 004 / 005 | schema dados / timeout ou indisponível / IA inválida/abstenção | Validar schema ou tratar fallback |
 | ABS-EXT-006 / 007 | efeito incerto / destino existente ou bloqueado | Reconciliar estado; não repetir às cegas |
@@ -1147,6 +1183,17 @@ Manifest candidato: id, since_spec, source, args, host_mode, fixtures, expected_
 
 Zero falhas reportadas em ambos. Ambiente: Windows x86_64 MSVC, PowerShell, Rust/Cargo 1.100.1. Gates finais no commit técnico c890355: cargo fmt --all -- --check; cargo test --workspace --locked --offline; cargo test --workspace --release --locked --offline; cargo clippy --workspace --all-targets --locked --offline -- -D warnings; cargo build --workspace --release --locked --offline. Todos aprovados com cache de dependências já adquirido. Check, test/build release anteriores e execução manual do executável instalado também comprovados. A matriz de 1.728 combinações do parser e golden tests permanecem na suíte. Sem confirmação de Linux/CI, fuzz dedicado, benchmark, build clean em outra máquina ou instalação sem Rust. Corpus formal independente e gates de auditoria continuam planejados. A suíte não demonstra ausência de bugs.
 
+### Evidência de qualidade — checkpoint F4a
+
+| Conjunto | Debug aprovado |
+|---|---:|
+| CLI unitários | 11 |
+| CLI integração (todos os conjuntos) | 69 |
+| Core unitários | 364 |
+| Total | 444 |
+
+Zero falhas; check e Clippy aprovados. Instalação release e execução interativa comprovadas. Suite release integral, offline nesta revisão, Linux/CI, fuzz dedicado, benchmark e corpus independente seguem pendentes; não inferir ausência de bugs.
+
 CI mínima após F0 (Windows + Linux quando runner disponível):
 ~~~powershell
 cargo fmt --all -- --check
@@ -1275,7 +1322,7 @@ Arquivos token.rs, lexer.rs, syntax.rs, parser.rs, lower.rs, testes por módulo,
 
 **Entradas:** F2, E02 escolhido. **Conhecimentos:** escopo/symbol table, inferência local, enum Value, Result, traits e injeção, checked arithmetic.
 
-**Checkpoint atual:** F3.1–F3.6 concluídas tecnicamente no ambiente local; commits f7aa605, 408f234 e c890355 confirmados. A divisão operacional abaixo registra o trabalho realizado: o interpretador/host e a ligação CLI foram concluídos juntos em F3.3/F3.4. Documentação final fornecida para versionamento; F4 não iniciada.
+**Checkpoint histórico F3:** F3.1–F3.6 concluídas tecnicamente no ambiente local; commits f7aa605, 408f234 e c890355 confirmados. A divisão operacional abaixo registra o trabalho realizado: o interpretador/host e a ligação CLI foram concluídos juntos em F3.3/F3.4. Documentação final fornecida para versionamento; F4 não iniciada.
 
 | Etapa | Atividade | Arquivos | Estado, testes e aceite |
 |---|---|---|---|
@@ -1290,18 +1337,22 @@ O primeiro .abs real executou em 20/12/2026; ver §2.5. **Gate F3 local:** RF01�
 
 ## F4 — Desenvolvimento incremental de valor, subgates obrigatórios
 
-**Estado em 20/12/2026:** não iniciada; continuidade na próxima sessão após checkpoint documental. A prioridade inicial é especificar layout, com indentação e dois-pontos, e não implementar toda S2 de uma vez.
+**Estado atual:** F4a em andamento; 444 testes debug aprovados, execução local S2 comprovada. F4b–F4d não iniciadas.
 
 ### F4a — Núcleo S2
 
-Entradas F3 verde. Iterações:
-- if/else if/else + Bool estrito/and/or/not; INDENT/DEDENT, regras de escopo e atualização com =, teste definite assignment e short-circuit.
-- List<T> homogênea e for, limite contado por iteração, len; testes de ordem, tipo misto e tamanho. Sem mutação de referência/index se não definida.
-- funções nomeadas sem anotação obrigatória, com opção de parâmetros/retorno anotados; definir inferência de assinatura e diagnóstico de ambiguidade antes de implementar. Slot/frame e análise de retornos; sem recursão/closures; testes de retorno, escopos, tipos e efeitos. Só adicionar quando regras entendidas.
-- Float E03 (se usado), operações checked finite, testes -0, divisão zero, overflow, int/float misturado. Não adicionar Decimal sem caso.
-- Catálogo de intents: show + len + próxima assinatura simulada, comprovar nova entrada sem parser específico. Estudo de composição e sintaxe advanced. Entrada interativa ask aprovada como nome e contrato futuro (Text por padrão, command/regular equivalentes, RuntimeHost, EOF/limites, conversões explícitas, check sem leitura); definir seu subgate de implementação e efeitos antes de codificar, sem alterar a ordem de F4a.
+| Recorte | Estado |
+|---|---|
+| Layout e blocos, controle condicional, escopos, operadores lógicos | Implementado/testado |
+| Listas homogêneas, prefixos contextuais, show/len, for, indexação e atualização | Implementado/testado |
+| Interpolação Text sem prefixo | Implementado/testado |
+| Funções próprias simples/avançadas, inferência, frame e retorno | Implementado/testado; sem recursão/closures |
+| Float finito e listas Float | Implementado/testado; Decimal/Date não implementados |
+| Entrada ask por instrução de binding, RuntimeHost e limites | Implementado/testado; não é grant |
+| RF06 — consolidar assinaturas e metadados de efeitos do catálogo, demonstrar nova entrada simulada sem regra por verbo | Pendente |
+| Gates finais, release/offline, revisão de spec/ADR e commit | Pendente |
 
-Arquivos syntax/parser/lower/resolve/types/effects/value/eval/stdlib sob demanda. **Gate:** casos S2 válidos/inválidos; RF05/RF06; versionar spec draft; nenhuma I/O externa em Core. **Saída:** S2. **Próximo F4b.** DX TextMate mínimo pode começar após estabilidade.
+**Próxima tarefa única:** consolidar RF06 sobre o estado realmente testado (show/len e entrada simulada; ask tem efeito de leitura de console, embora seja instrução). Não introduzir operações externas antes de F4b. Refatorar apenas o necessário, comprovar assinatura/aridade/tipos/efeitos consistentes, testar resolução genérica e check sem host. Sem alterar as sintaxes aprovadas. Depois executar testes debug/release e demais gates, reconciliar docs e fechar F4a. **Saída:** S2 aprovado no escopo local; **Próximo:** F4b. Core não realiza I/O diretamente; console passa pelo RuntimeHost. DX TextMate pode ser atualizado no checkpoint de ferramentas, sem alegar LSP.
 
 ### F4b — Segurança/effects antes da primeira capability
 
@@ -1517,7 +1568,7 @@ Antes de 1.0, mudanças incompatíveis permitidas se deliberadas, changelog, exe
 
 ## 17.2 Roadmap indicativo 2026–2029
 
-2026: fundação e frontend concluídos; primeira fatia S1 executável em 20/12/2026, F3 técnica local concluída; documentação final a versionar; F4 não iniciada. 2027: núcleo útil e MVP dados; IA fake/local na sequência após gates. 2028: maturidade, adapters, DX, beta, segurança e distribuição, conforme aprendizado. 2029: candidato 1.0 se evidências justificarem. Não estimar horas/datas finais sem capacidade/velocidade medidas. Recalcular cronograma a cada marco (horas efetivas, tarefas restantes, riscos); retirar recursos opcionais se cronograma inviável, nunca teste obrigatório. A construção por menor fatia é mais importante que anunciar “lançamento em 2029”.
+2026: F0–F3 concluídas tecnicamente e S1 executável em 20/12/2026; F4a/S2 em andamento, 444 testes debug e ask executado. Fechamento do catálogo e gates F4a pendentes. 2027: núcleo útil e MVP dados; IA fake/local na sequência após gates. 2028: maturidade, adapters, DX, beta, segurança e distribuição, conforme aprendizado. 2029: candidato 1.0 se evidências justificarem. Não estimar horas/datas finais sem capacidade/velocidade medidas. Recalcular cronograma a cada marco (horas efetivas, tarefas restantes, riscos); retirar recursos opcionais se cronograma inviável, nunca teste obrigatório. A construção por menor fatia é mais importante que anunciar “lançamento em 2029”.
 
 ## 17.3 Plano de custo e sustentabilidade
 
@@ -1544,9 +1595,9 @@ As decisões R e P são recomendações de engenharia, não aprovação presumid
 | 01 | Rust A | Manter núcleo nativo aceito M1; enums/Cargo/checked, fit ensino/controle | Python/C/Go não oferecem ganho demonstrado; revisar só bloqueio material |
 | 02 | Escopo R | Linguagem script/dados intencional, propósito geral longo prazo; 1.0 data+AI, browser condicional | plataforma universal/DSL config ou agente; S3/S4 demo |
 | 03 | Superfície A (S1) | Açúcar único command com expressão + chamada regular, lowering, catálogo futuro; = cria ou atualiza slot, sem var/set. Equivalência de expressões tecnicamente verificada. | ADR 0002 sucede a restrição atômica de ADR 0001; sem prosa livre ou parser por verbo. |
-| 04 | Blocos/comentários A (delimitação) | Indentação + dois-pontos para blocos; else/else if alinhados; NL/; e # em S1, ASCII identifiers, UTF-8 conteúdo | chaves para blocos rejeitadas; layout detalhado INDENT/DEDENT em F4a; ADR 0001. Chaves de schema não são blocos. |
-| 05 | Sistema de tipos A (S1) / P (algoritmo S2) | Estática forte, inferência local, sem coerção e tipo fixado na primeira atribuição; forma principal de função sem anotação obrigatória. | E02 implementado e tecnicamente validado para S1 em F3; inferência de assinatura em F4a, sem dinâmica/gradual implícita. |
-| 06 | Int R (implementado S1) / Float P | i64 checked, Float finito homogêneo, Text IDs | f64 único, wraparound; E03 |
+| 04 | Blocos/comentários A (delimitação) | Indentação + dois-pontos para blocos; else/else if alinhados; NL/; e # em S1, ASCII identifiers, UTF-8 conteúdo | chaves para blocos rejeitadas; layout detalhado INDENT/DEDENT implementado em F4a; ADR 0001 e F4a_DECISOES. Chaves de schema não são blocos. |
+| 05 | Sistema de tipos A (S1/S2 superfície) / algoritmo S2 implementado | Estática forte, inferência local, sem coerção e tipo fixado na primeira atribuição; forma principal de função sem anotação obrigatória. | E02 implementado e tecnicamente validado para S1 em F3; inferência de assinatura monomórfica implementada em F4a, sem dinâmica/gradual implícita. |
+| 06 | Int implementado S1 / Float aprovado e implementado S2 | i64 checked, Float finito homogêneo, Text IDs | f64 único, wraparound; E03 |
 | 07 | Memória P | Valores não cíclicos com semântica por valor, owned/clones inicial; slots mutáveis via = sem aliases. | COW/GC/aliases prematuros; medir custo E04. |
 | 08 | Option/Result R | Internos, default fail-fast, null ausente | exceções ocultas e obrigar generics/try; recuperação programática E11 |
 | 09 | Parser P | Lexer manual + recursive descent/Pratt | geradores/libs só se complexity/testes inviáveis; E01 |
@@ -1579,7 +1630,7 @@ As decisões R e P são recomendações de engenharia, não aprovação presumid
 
 Timeboxes são propostas por sessão, não estimativa definitiva de engenharia. Registrar hipótese, fixture, teste, resultado e aprovação; se falhar, alterar/repetir e não avançar. Não desenvolver dois produtos apenas para comparar.
 
-**E01 — decisão revista e aprovada (20/12/2026):** Gabriel questionou a restrição atômica, var/set e anotações obrigatórias; aprovou a proposta simplificada. ADR 0002 registra decisão vigente e substitui partes conflitantes de ADR 0001, mantendo indentação. Evidência: 98 testes em debug/release no encerramento F2 e 174 debug/release no checkpoint final F3, com equivalência de chamadas e execução. Sem medição formal de UX; opções, funções, listas e schemas futuros não são implementações. **E02:** tipagem estática forte com inferência local aprovada, implementada e tecnicamente validada em S1 (resolver/checker, type change rejeitada, builtins protegidos, host sem saída em erro semântico); não se alega realização do estudo comparativo completo de ergonomia. Inferência de funções S2 ainda requer desenho/experimentação em F4a. A diretriz de visibilidade interna por padrão com pub explícito também foi aprovada pelo autor, para a fase futura de módulos.
+**E01 — decisão revista e aprovada (20/12/2026):** Gabriel questionou a restrição atômica, var/set e anotações obrigatórias; aprovou a proposta simplificada. ADR 0002 registra decisão vigente e substitui partes conflitantes de ADR 0001, mantendo indentação. Evidência: 98 testes em debug/release no encerramento F2 e 174 debug/release no checkpoint final F3, com equivalência de chamadas e execução. Sem medição formal de UX; opções nomeadas e schemas permanecem futuros; funções e listas foram implementadas em F4a. **E02:** tipagem estática forte com inferência local aprovada, implementada e tecnicamente validada em S1 (resolver/checker, type change rejeitada, builtins protegidos, host sem saída em erro semântico); não se alega realização do estudo comparativo completo de ergonomia. Inferência de funções S2 implementada e validada localmente em F4a, sem prova formal ou estudo comparativo completo de ergonomia. A diretriz de visibilidade interna por padrão com pub explícito também foi aprovada pelo autor, para a fase futura de módulos.
 
 | ID | Questão e hipótese | Método/entregável objetivo | Critério a favor ou contra | Bloqueia |
 |---|---|---|---|---|
@@ -1596,7 +1647,7 @@ Timeboxes são propostas por sessão, não estimativa definitiva de engenharia. 
 | E11 | Precisa extrair crate, módulo local, erros avançados, LSP, async? | caso real com segundo consumidor/reuso, avaliar complexidade de interface, source identity, resolução import com cycles, lifecycle de recursos | nova fronteira justificada e testes/migração; senão manter módulos e sync | somente respectivo recurso |
 | E12 | Nome/extensão/licença e publicação? | verificação atual de nomes e marcas, revisão de deps/licenças, escolha de autor, disclosure e histórico | autorização explícita, sem segredo/licença incompatível, revisão legal quando necessário | publicação |
 
-Pendências de operação: versionar esta atualização de master/STATE, confirmar visibilidade privada do remoto e iniciar F4a em próxima sessão; as regras de layout antecedem a implementação S2. Dedicação semanal variável, sem carga obrigatória; CSV fictício aprovado como primeiro caso de dados. Todas as escolhas condicionais continuam vinculadas aos respectivos gates. Não impor VM, Decimal, módulos, browser, plugin ou modelo pago como dívida obrigatória.
+Pendências de operação: versionar esta atualização de master/STATE com o código local validado, confirmar visibilidade privada do remoto, concluir RF06 e gates F4a; depois iniciar F4b. Dedicação semanal variável, sem carga obrigatória; CSV fictício aprovado como primeiro caso de dados. Todas as escolhas condicionais continuam vinculadas aos respectivos gates. Não impor VM, Decimal, módulos, browser, plugin ou modelo pago como dívida obrigatória.
 
 # 19. Referências técnicas
 
@@ -1688,7 +1739,7 @@ Registre estado, decisões, comandos/testes reais e próximo passo.
 
 # 21. Auditoria final
 
-Auditoria histórica da consolidação original de 19/12/2026. Para evidências posteriores, consultar §2.5 e §14 (F2/F3) e docs/STATE.md. Os checkboxes abaixo não são o estado operacional vigente.
+Auditoria histórica da consolidação original de 19/12/2026. Para evidências posteriores, consultar §2.5, §2.6 e §14 (F2–F4a) e docs/STATE.md. Os checkboxes abaixo não são o estado operacional vigente.
 
 ## 21.1 Checklist do documento
 

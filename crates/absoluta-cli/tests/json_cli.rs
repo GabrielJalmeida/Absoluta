@@ -327,3 +327,35 @@ fn rejects_invalid_run_diagnostic_formats() {
         assert!(String::from_utf8_lossy(&output.stderr).contains("ABS-CLI-001"));
     }
 }
+
+#[test]
+fn reports_index_bounds_error_with_json_span() {
+    let output = invoke(&[
+        "run",
+        "tests/fixtures/runtime_index_error.abs",
+        "--format",
+        "json",
+    ]);
+    assert!(output.stdout.is_empty());
+    let diagnostics = parse_runtime_diagnostics(&output, 3);
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0]["code"], "ABS-RUN-004");
+    assert_eq!(diagnostics[0]["line"], 2);
+    assert_eq!(diagnostics[0]["column"], 14);
+}
+
+#[test]
+fn json_run_reports_errors_with_spans_inside_function_bodies() {
+    let output = invoke(&[
+        "run",
+        "tests/fixtures/functions_runtime_error.abs",
+        "--format",
+        "json",
+    ]);
+    assert_eq!(output.stdout.as_slice(), b"antes\ndentro\n");
+    let diagnostics = parse_runtime_diagnostics(&output, 3);
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0]["code"], "ABS-RUN-002");
+    assert_eq!(diagnostics[0]["line"], 3);
+    assert_eq!(diagnostics[0]["column"], 12);
+}

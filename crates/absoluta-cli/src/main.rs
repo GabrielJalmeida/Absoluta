@@ -1,7 +1,10 @@
+mod input;
 mod load;
 mod render;
 
-use absoluta_core::{RuntimeHost, RuntimeLimits, check_program, resolve_program, run_program};
+use absoluta_core::{
+    InputError, RuntimeHost, RuntimeLimits, check_program, resolve_program, run_program,
+};
 
 use std::io::Write;
 
@@ -204,6 +207,11 @@ fn inspect_tokens(path: PathBuf) -> ExitCode {
 struct StdoutHost;
 
 impl RuntimeHost for StdoutHost {
+    fn read_input(&mut self, max_bytes: usize) -> Result<Option<Vec<u8>>, InputError> {
+        let mut stdin = std::io::stdin().lock();
+        input::read_bounded_line(&mut stdin, max_bytes)
+    }
+
     fn emit_output(&mut self, text: &str) -> Result<(), String> {
         let mut stdout = std::io::stdout().lock();
 
@@ -268,11 +276,16 @@ fn diagnostic_exit_code(code: DiagnosticCode) -> u8 {
         | DiagnosticCode::UndefinedName
         | DiagnosticCode::NameConflict
         | DiagnosticCode::InvalidSignature
-        | DiagnosticCode::TypeMismatch => 2,
+        | DiagnosticCode::TypeMismatch
+        | DiagnosticCode::UnsupportedFeature => 2,
 
         DiagnosticCode::ArithmeticOverflow
         | DiagnosticCode::DivisionByZero
-        | DiagnosticCode::RuntimeLimit => 3,
+        | DiagnosticCode::RuntimeLimit
+        | DiagnosticCode::IndexOutOfBounds
+        | DiagnosticCode::InvalidInput
+        | DiagnosticCode::EndOfInput
+        | DiagnosticCode::InputUnavailable => 3,
         DiagnosticCode::InvalidIndentation => 2,
         DiagnosticCode::InternalError => 5,
     }
@@ -467,9 +480,14 @@ mod tests {
             (DiagnosticCode::NameConflict, 2),
             (DiagnosticCode::InvalidSignature, 2),
             (DiagnosticCode::TypeMismatch, 2),
+            (DiagnosticCode::UnsupportedFeature, 2),
             (DiagnosticCode::ArithmeticOverflow, 3),
             (DiagnosticCode::DivisionByZero, 3),
             (DiagnosticCode::RuntimeLimit, 3),
+            (DiagnosticCode::IndexOutOfBounds, 3),
+            (DiagnosticCode::InvalidInput, 3),
+            (DiagnosticCode::EndOfInput, 3),
+            (DiagnosticCode::InputUnavailable, 3),
             (DiagnosticCode::InternalError, 5),
         ];
 

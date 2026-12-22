@@ -1,12 +1,28 @@
 use crate::diag::{Diagnostic, DiagnosticCode};
 use crate::lexer::lex;
 use crate::source::{SourceFile, Span};
-use crate::syntax::{BinaryOp, CallStyle, Expr, ExprKind, Program, Stmt, StmtKind, UnaryOp};
+use crate::syntax::{
+    BinaryOp, CallStyle, Expr, ExprKind, FunctionDecl, Parameter, Program, ScalarType, Stmt,
+    StmtKind, TextPart, UnaryOp,
+};
 use crate::token::{Token, TokenKind};
 
+// AST depth and recursive descent are different resources. A long
+// left-associative chain builds a deep AST without keeping every parse
+// frame on the native stack. Use a conservative shared descent budget
+// for blocks, calls, lists, groups and operators (including debug builds).
 const MAX_EXPR_DEPTH: usize = 128;
+const MAX_PARSE_NESTING: usize = 32;
+
+// or < and < not < equality < ordering < arithmetic < unary minus
+const NOT_POWER: u8 = 5;
+const NEGATE_POWER: u8 = 15;
 
 const MAX_PARSE_DIAGNOSTICS: usize = 32;
+// A single text token can contain many fields; bound its AST expansion.
+const MAX_INTERPOLATION_FIELDS: usize = 4_096;
+// Provisional bound for the future signature and frame machinery.
+const MAX_FUNCTION_PARAMETERS: usize = 32;
 
 #[derive(Debug)]
 pub struct ParseReport {
@@ -15,10 +31,17 @@ pub struct ParseReport {
     pub truncated: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FunctionMode {
+    Simple,
+    Advanced,
+}
+
 struct Parser<'a> {
     source: &'a SourceFile,
     tokens: &'a [Token],
     cursor: usize,
+    function_mode: Option<FunctionMode>,
 }
 
 struct ParsedExpr {
@@ -33,6 +56,7 @@ pub fn parse_expression(source: &SourceFile) -> Result<Expr, Diagnostic> {
         source,
         tokens: &tokens,
         cursor: 0,
+        function_mode: None,
     };
 
     parser.skip_newlines()?;
@@ -51,6 +75,348 @@ pub fn parse_expression(source: &SourceFile) -> Result<Expr, Diagnostic> {
 }
 
 impl Parser<'_> {
+    fn expect_token(&mut self, kind: TokenKind, message: &str) -> Result<Token, Diagnostic> {
+        let token = self.peek()?;
+
+        if token.kind != kind {
+            return Err(syntax_error(message, token.span));
+        }
+
+        self.advance()
+    }
+
+    fn parse_block(&mut self, depth: usize) -> Result<(Vec<Stmt>, Span), Diagnostic> {
+        self.expect_token(TokenKind::Colon, "expected ':' after block header")?;
+
+        self.expect_token(TokenKind::Newline, "expected newline after ':'")?;
+
+        self.skip_newlines()?;
+
+        self.expect_token(TokenKind::Indent, "expected indented block")?;
+
+        let mut statements = Vec::new();
+
+        self.skip_separators()?;
+
+        while self.peek()?.kind != TokenKind::Dedent {
+            let next = self.peek()?;
+
+            if next.kind == TokenKind::Eof {
+                return Err(syntax_error("expected end of block", next.span));
+            }
+
+            statements.push(self.statement_with_boundary(depth)?);
+
+            self.skip_separators()?;
+        }
+
+        let closing = self.peek()?;
+
+        let Some(last) = statements.last() else {
+            return Err(syntax_error("block cannot be empty", closing.span));
+        };
+
+        let end_span = last.span;
+
+        self.advance()?;
+
+        Ok((statements, end_span))
+    }
+
+    fn if_statement(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
+        let first = self.peek()?;
+
+        if depth >= MAX_PARSE_NESTING - 1 {
+            return Err(syntax_error("block nesting limit exceeded", first.span));
+        }
+
+        self.expect_token(TokenKind::If, "expected 'if'")?;
+
+        let mut branches = Vec::new();
+        let mut else_body = None;
+
+        let last_span = loop {
+            let condition = self.expression(0, depth, false)?.expr;
+
+            let (body, end_span) = self.parse_block(depth + 1)?;
+
+            branches.push((condition, body));
+
+            if self.peek()?.kind != TokenKind::Else {
+                break end_span;
+            }
+
+            self.advance()?;
+
+            if self.peek()?.kind == TokenKind::If {
+                self.advance()?;
+                continue;
+            }
+
+            let (body, end_span) = self.parse_block(depth + 1)?;
+
+            else_body = Some(body);
+
+            break end_span;
+        };
+
+        let span = self.join_spans(first.span, last_span)?;
+
+        Ok(Stmt {
+            kind: StmtKind::If {
+                branches,
+                else_body,
+            },
+            span,
+        })
+    }
+
+    fn for_statement(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
+        let first = self.peek()?;
+
+        if depth >= MAX_PARSE_NESTING - 1 {
+            return Err(syntax_error("block nesting limit exceeded", first.span));
+        }
+
+        self.expect_token(TokenKind::For, "expected 'for'")?;
+        let name_token = self.expect_token(TokenKind::Identifier, "expected iteration variable")?;
+        let name = self.token_text(name_token)?;
+        self.expect_token(TokenKind::In, "expected 'in' after iteration variable")?;
+
+        let iterable = self.expression(0, depth, false)?.expr;
+        let (body, last_span) = self.parse_block(depth + 1)?;
+        let span = self.join_spans(first.span, last_span)?;
+
+        Ok(Stmt {
+            kind: StmtKind::For {
+                name,
+                name_span: name_token.span,
+                iterable,
+                body,
+            },
+            span,
+        })
+    }
+
+    fn function_declaration(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
+        let first = self.expect_token(TokenKind::Fn, "expected 'fn'")?;
+        if depth != 0 || self.function_mode.is_some() {
+            return Err(syntax_error(
+                "functions must be declared at the top level",
+                first.span,
+            ));
+        }
+
+        let name_token = self.expect_token(TokenKind::Identifier, "expected function name")?;
+        let name = self.token_text(name_token)?;
+        self.expect_token(TokenKind::LeftParen, "expected '(' after function name")?;
+        self.skip_newlines()?;
+
+        let mut parameters = Vec::new();
+        if self.peek()?.kind != TokenKind::RightParen {
+            loop {
+                let first_parameter =
+                    self.expect_token(TokenKind::Identifier, "expected parameter name or type")?;
+                if parameters.len() >= MAX_FUNCTION_PARAMETERS {
+                    return Err(syntax_error(
+                        "function parameter limit exceeded",
+                        first_parameter.span,
+                    ));
+                }
+
+                let first_text = self.token_text(first_parameter)?;
+                self.skip_newlines()?;
+                let (parameter, annotation) = if self.peek()?.kind == TokenKind::Identifier {
+                    let annotation = ScalarType::from_keyword(&first_text).ok_or_else(|| {
+                        syntax_error(
+                            "expected parameter type: int, float, text or bool",
+                            first_parameter.span,
+                        )
+                    })?;
+                    let parameter = self.advance()?;
+                    (parameter, Some(annotation))
+                } else {
+                    (first_parameter, None)
+                };
+
+                parameters.push(Parameter {
+                    name: self.token_text(parameter)?,
+                    name_span: parameter.span,
+                    annotation,
+                });
+                self.skip_newlines()?;
+
+                match self.peek()?.kind {
+                    TokenKind::Comma => {
+                        self.advance()?;
+                        self.skip_newlines()?;
+                        if self.peek()?.kind == TokenKind::RightParen {
+                            return Err(syntax_error(
+                                "unexpected trailing comma",
+                                self.peek()?.span,
+                            ));
+                        }
+                    }
+                    TokenKind::RightParen => break,
+                    _ => {
+                        return Err(syntax_error(
+                            "expected ',' or ')' after parameter",
+                            self.peek()?.span,
+                        ));
+                    }
+                }
+            }
+        }
+        self.expect_token(TokenKind::RightParen, "expected ')' after parameters")?;
+
+        let return_type = if self.peek()?.kind == TokenKind::Arrow {
+            self.advance()?;
+            let token = self.expect_token(TokenKind::Identifier, "expected return type")?;
+            Some(
+                ScalarType::from_keyword(&self.token_text(token)?).ok_or_else(|| {
+                    syntax_error("expected return type: int, float, text or bool", token.span)
+                })?,
+            )
+        } else {
+            None
+        };
+
+        // The two surface forms are deliberately distinct.
+        for parameter in &parameters {
+            if parameter.annotation.is_some() != return_type.is_some() {
+                return Err(syntax_error(
+                    "use untyped parameters without '->', or type all parameters and specify the return type",
+                    parameter.name_span,
+                ));
+            }
+        }
+
+        self.function_mode = Some(if return_type.is_some() {
+            FunctionMode::Advanced
+        } else {
+            FunctionMode::Simple
+        });
+
+        let result = self.parse_block(depth + 1);
+        // Always reset the context, including when recovering from errors.
+        self.function_mode = None;
+        let (mut body, last_span) = result?;
+
+        if return_type.is_some() {
+            let last = body
+                .pop()
+                .ok_or_else(|| syntax_error("expected final expression", last_span))?;
+            if let Some(early) = body
+                .iter()
+                .find(|stmt| matches!(&stmt.kind, StmtKind::ImplicitReturn(_)))
+            {
+                return Err(syntax_error(
+                    "only the final expression of an advanced function may be implicit",
+                    early.span,
+                ));
+            }
+            let value = match last.kind {
+                StmtKind::Call(expression) => Box::new(expression),
+                StmtKind::ImplicitReturn(expression) => expression,
+                _ => {
+                    return Err(syntax_error(
+                        "advanced function must end in a result expression",
+                        last.span,
+                    ));
+                }
+            };
+            body.push(Stmt {
+                kind: StmtKind::ImplicitReturn(value),
+                span: last.span,
+            });
+        }
+
+        let span = self.join_spans(first.span, last_span)?;
+        Ok(Stmt {
+            kind: StmtKind::Function(Box::new(FunctionDecl {
+                name,
+                name_span: name_token.span,
+                parameters,
+                return_type,
+                body,
+            })),
+            span,
+        })
+    }
+
+    fn ask_statement(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
+        let first = self.expect_token(TokenKind::Ask, "expected 'ask'")?;
+        let token = self.expect_token(
+            TokenKind::Identifier,
+            "expected variable name or type after 'ask'",
+        )?;
+
+        // The type prefix is contextual, as in an ordinary binding.
+        let (name_token, annotation) = if self.peek()?.kind == TokenKind::Identifier {
+            let annotation =
+                ScalarType::from_keyword(&self.token_text(token)?).ok_or_else(|| {
+                    syntax_error("expected input type: int, float, text or bool", token.span)
+                })?;
+            (self.advance()?, Some(annotation))
+        } else {
+            (token, None)
+        };
+
+        let name = self.token_text(name_token)?;
+        let prompt = if self.peek()?.kind == TokenKind::Assign {
+            self.advance()?;
+            Some(Box::new(self.expression(0, depth, false)?.expr))
+        } else {
+            None
+        };
+        let last = prompt.as_ref().map_or(name_token.span, |value| value.span);
+        Ok(Stmt {
+            kind: StmtKind::Ask {
+                annotation,
+                name,
+                name_span: name_token.span,
+                prompt,
+            },
+            span: self.join_spans(first.span, last)?,
+        })
+    }
+
+    fn return_statement(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
+        let first = self.expect_token(TokenKind::Return, "expected 'return'")?;
+        match self.function_mode {
+            None => {
+                return Err(syntax_error(
+                    "'return' is only allowed inside a function",
+                    first.span,
+                ));
+            }
+            Some(FunctionMode::Advanced) => {
+                return Err(syntax_error(
+                    "advanced functions use a final expression instead of 'return'",
+                    first.span,
+                ));
+            }
+            Some(FunctionMode::Simple) => {}
+        };
+
+        if matches!(
+            self.peek()?.kind,
+            TokenKind::Newline | TokenKind::Semicolon | TokenKind::Dedent | TokenKind::Eof
+        ) {
+            return Ok(Stmt {
+                kind: StmtKind::Return(None),
+                span: first.span,
+            });
+        }
+
+        let value = self.rhs(false, depth)?;
+        let span = self.join_spans(first.span, value.expr.span)?;
+        Ok(Stmt {
+            kind: StmtKind::Return(Some(Box::new(value.expr))),
+            span,
+        })
+    }
+
     fn recover_statement(&mut self) -> Result<(), Diagnostic> {
         while !matches!(
             self.peek()?.kind,
@@ -62,15 +428,24 @@ impl Parser<'_> {
         self.skip_separators()
     }
 
-    fn statement_with_boundary(&mut self) -> Result<Stmt, Diagnostic> {
-        let statement = self.statement()?;
+    fn statement_with_boundary(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
+        let statement = self.statement(depth)?;
+
+        if matches!(
+            &statement.kind,
+            StmtKind::If { .. } | StmtKind::For { .. } | StmtKind::Function(_)
+        ) {
+            return Ok(statement);
+        }
 
         let next = self.peek()?;
 
-        if !matches!(
+        let valid_boundary = matches!(
             next.kind,
             TokenKind::Newline | TokenKind::Semicolon | TokenKind::Eof
-        ) {
+        ) || (depth > 0 && next.kind == TokenKind::Dedent);
+
+        if !valid_boundary {
             return Err(syntax_error("expected statement separator", next.span));
         }
 
@@ -85,7 +460,7 @@ impl Parser<'_> {
         self.skip_separators()?;
 
         while self.peek()?.kind != TokenKind::Eof {
-            match self.statement_with_boundary() {
+            match self.statement_with_boundary(0) {
                 Ok(statement) => {
                     statements.push(statement);
                     self.skip_separators()?;
@@ -179,6 +554,41 @@ impl Parser<'_> {
         )
     }
 
+    fn list_literal(&mut self, opening: Token, nesting: usize) -> Result<ParsedExpr, Diagnostic> {
+        self.skip_newlines()?;
+
+        let mut items = Vec::new();
+        let mut depth = 1;
+
+        if self.peek()?.kind != TokenKind::RightBracket {
+            loop {
+                let item = self.expression(0, nesting + 1, true)?;
+                depth = depth.max(item.depth + 1);
+                items.push(item.expr);
+
+                let next = self.peek()?;
+                match next.kind {
+                    TokenKind::Comma => {
+                        self.advance()?;
+                        self.skip_newlines()?;
+                        if self.peek()?.kind == TokenKind::RightBracket {
+                            return Err(syntax_error(
+                                "unexpected trailing comma",
+                                self.peek()?.span,
+                            ));
+                        }
+                    }
+                    TokenKind::RightBracket => break,
+                    _ => return Err(syntax_error("expected ',' or ']'", next.span)),
+                }
+            }
+        }
+
+        let closing = self.advance()?;
+        let span = self.join_spans(opening.span, closing.span)?;
+        make_expr(ExprKind::List(items), span, depth)
+    }
+
     fn peek(&self) -> Result<Token, Diagnostic> {
         self.tokens.get(self.cursor).copied().ok_or_else(|| {
             Diagnostic::error(DiagnosticCode::InternalError, "invalid parser cursor", None)
@@ -209,7 +619,7 @@ impl Parser<'_> {
         nesting: usize,
         inside_group: bool,
     ) -> Result<ParsedExpr, Diagnostic> {
-        if nesting >= MAX_EXPR_DEPTH {
+        if nesting >= MAX_PARSE_NESTING {
             return Err(syntax_error(
                 "expression nesting limit exceeded",
                 self.peek()?.span,
@@ -247,7 +657,7 @@ impl Parser<'_> {
             kind if is_atom(kind) => self.atom(token)?,
 
             TokenKind::Minus => {
-                let operand = self.expression(9, nesting + 1, inside_group)?;
+                let operand = self.expression(NEGATE_POWER, nesting + 1, inside_group)?;
 
                 let span = self.join_spans(token.span, operand.expr.span)?;
 
@@ -262,6 +672,32 @@ impl Parser<'_> {
                     depth,
                 )?
             }
+
+            TokenKind::Not => {
+                // 'not' binds less tightly than comparisons. When it is
+                // used as a higher-precedence operand, grouping is explicit.
+                if min_power > NOT_POWER {
+                    return Err(syntax_error(
+                        "parenthesize 'not' in a higher-precedence operand",
+                        token.span,
+                    ));
+                }
+
+                let operand = self.expression(NOT_POWER, nesting + 1, inside_group)?;
+                let span = self.join_spans(token.span, operand.expr.span)?;
+                let depth = operand.depth + 1;
+
+                make_expr(
+                    ExprKind::Unary {
+                        op: UnaryOp::Not,
+                        operand: Box::new(operand.expr),
+                    },
+                    span,
+                    depth,
+                )?
+            }
+
+            TokenKind::LeftBracket => self.list_literal(token, nesting)?,
 
             TokenKind::LeftParen => {
                 let inner = self.expression(0, nesting + 1, true)?;
@@ -292,6 +728,26 @@ impl Parser<'_> {
             }
 
             let next = self.peek()?;
+
+            if next.kind == TokenKind::LeftBracket
+                && left.expr.span.end_byte() == next.span.start_byte()
+            {
+                self.advance()?;
+                let index = self.expression(0, nesting + 1, true)?;
+                let close =
+                    self.expect_token(TokenKind::RightBracket, "expected ']' after index")?;
+                let span = self.join_spans(left.expr.span, close.span)?;
+                let depth = left.depth.max(index.depth) + 1;
+                left = make_expr(
+                    ExprKind::Index {
+                        target: Box::new(left.expr),
+                        index: Box::new(index.expr),
+                    },
+                    span,
+                    depth,
+                )?;
+                continue;
+            }
 
             let Some((op, left_power, right_power)) = binding_power(next.kind) else {
                 break;
@@ -328,6 +784,15 @@ impl Parser<'_> {
                 span,
                 depth,
             )?;
+        }
+
+        // Include any enclosing block and expression levels in the tree
+        // depth budget, so downstream recursive passes also stay bounded.
+        if nesting + left.depth > MAX_EXPR_DEPTH {
+            return Err(syntax_error(
+                "expression depth limit exceeded",
+                left.expr.span,
+            ));
         }
 
         Ok(left)
@@ -370,11 +835,55 @@ impl Parser<'_> {
             })
     }
 
-    fn statement(&mut self) -> Result<Stmt, Diagnostic> {
+    fn statement(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
         let first = self.peek()?;
 
+        if first.kind == TokenKind::If {
+            return self.if_statement(depth);
+        }
+
+        if first.kind == TokenKind::For {
+            return self.for_statement(depth);
+        }
+
+        if first.kind == TokenKind::Fn {
+            return self.function_declaration(depth);
+        }
+        if first.kind == TokenKind::Return {
+            return self.return_statement(depth);
+        }
+        if first.kind == TokenKind::Ask {
+            return self.ask_statement(depth);
+        }
+
+        let allow_implicit = depth == 1 && self.function_mode == Some(FunctionMode::Advanced);
         if first.kind != TokenKind::Identifier {
+            if allow_implicit {
+                let value = self.expression(0, depth, false)?;
+                return Ok(Stmt {
+                    span: value.expr.span,
+                    kind: StmtKind::ImplicitReturn(Box::new(value.expr)),
+                });
+            }
             return Err(syntax_error("expected statement", first.span));
+        }
+
+        // Type prefixes are contextual: only a type followed by NAME =.
+        let annotation = if self
+            .peek_next()
+            .is_some_and(|token| token.kind == TokenKind::Identifier)
+            && self
+                .tokens
+                .get(self.cursor + 2)
+                .is_some_and(|token| token.kind == TokenKind::Assign)
+        {
+            ScalarType::from_keyword(&self.token_text(first)?)
+        } else {
+            None
+        };
+
+        if annotation.is_some() {
+            self.advance()?;
         }
 
         if self
@@ -386,12 +895,13 @@ impl Parser<'_> {
 
             self.advance()?;
 
-            let value = self.rhs(false)?;
+            let value = self.rhs(false, depth)?;
 
-            let span = self.join_spans(name_token.span, value.expr.span)?;
+            let span = self.join_spans(first.span, value.expr.span)?;
 
             return Ok(Stmt {
                 kind: StmtKind::Binding {
+                    annotation,
                     name,
                     name_span: name_token.span,
                     value: value.expr,
@@ -400,9 +910,45 @@ impl Parser<'_> {
             });
         }
 
-        let call = self.rhs(true)?;
+        // In a result expression, 'a - b' is subtraction, not a command
+        // with a negative argument. Use f(-b) for such calls.
+        let call = self.rhs(!allow_implicit, depth)?;
+
+        if self.peek()?.kind == TokenKind::Assign {
+            let ExprKind::Index { target, index } = call.expr.kind else {
+                return Err(syntax_error(
+                    "expected indexed variable before '='",
+                    call.expr.span,
+                ));
+            };
+            let ExprKind::Name(name) = target.kind else {
+                return Err(syntax_error(
+                    "indexed assignment requires a variable",
+                    target.span,
+                ));
+            };
+
+            self.advance()?;
+            let value = self.rhs(false, depth)?;
+            let span = self.join_spans(first.span, value.expr.span)?;
+            return Ok(Stmt {
+                kind: StmtKind::IndexAssignment {
+                    name,
+                    name_span: target.span,
+                    index,
+                    value: value.expr,
+                },
+                span,
+            });
+        }
 
         if !matches!(&call.expr.kind, ExprKind::Call { .. }) {
+            if allow_implicit {
+                return Ok(Stmt {
+                    span: call.expr.span,
+                    kind: StmtKind::ImplicitReturn(Box::new(call.expr)),
+                });
+            }
             return Err(syntax_error("expected binding or call", call.expr.span));
         }
 
@@ -414,7 +960,7 @@ impl Parser<'_> {
         })
     }
 
-    fn rhs(&mut self, statement_position: bool) -> Result<ParsedExpr, Diagnostic> {
+    fn rhs(&mut self, statement_position: bool, nesting: usize) -> Result<ParsedExpr, Diagnostic> {
         let first = self.peek()?;
 
         let starts_command_argument = self.peek_next().is_some_and(|token| {
@@ -422,7 +968,10 @@ impl Parser<'_> {
 
             separated
                 && (is_atom(token.kind)
-                    || token.kind == TokenKind::LeftParen
+                    || matches!(
+                        token.kind,
+                        TokenKind::LeftParen | TokenKind::LeftBracket | TokenKind::Not
+                    )
                     || (statement_position && token.kind == TokenKind::Minus))
         });
 
@@ -430,7 +979,7 @@ impl Parser<'_> {
             let callee_token = self.advance()?;
             let callee = self.token_text(callee_token)?;
 
-            let argument = self.expression(0, 0, false)?;
+            let argument = self.expression(0, nesting + 1, false)?;
 
             let span = self.join_spans(callee_token.span, argument.expr.span)?;
 
@@ -447,16 +996,17 @@ impl Parser<'_> {
             );
         }
 
-        self.expression(0, 0, false)
+        self.expression(0, nesting, false)
     }
 
     fn atom(&self, token: Token) -> Result<ParsedExpr, Diagnostic> {
         let kind = match token.kind {
             TokenKind::Integer => ExprKind::Integer(self.token_text(token)?),
+            TokenKind::Float => ExprKind::Float(self.token_text(token)?),
 
             TokenKind::Identifier => ExprKind::Name(self.token_text(token)?),
 
-            TokenKind::Text => ExprKind::Text(decode_text(self.source, token.span)?),
+            TokenKind::Text => decode_text(self.source, token.span)?,
 
             TokenKind::True | TokenKind::False => ExprKind::Bool(token.kind == TokenKind::True),
 
@@ -465,7 +1015,12 @@ impl Parser<'_> {
             }
         };
 
-        make_expr(kind, token.span, 1)
+        let depth = if matches!(&kind, ExprKind::Interpolated(_)) {
+            2
+        } else {
+            1
+        };
+        make_expr(kind, token.span, depth)
     }
 }
 
@@ -474,6 +1029,7 @@ fn is_atom(kind: TokenKind) -> bool {
         kind,
         TokenKind::Identifier
             | TokenKind::Integer
+            | TokenKind::Float
             | TokenKind::Text
             | TokenKind::True
             | TokenKind::False
@@ -486,6 +1042,7 @@ pub fn parse_program_report(source: &SourceFile) -> ParseReport {
             source,
             tokens: &tokens,
             cursor: 0,
+            function_mode: None,
         };
 
         parser.recovering_program()
@@ -520,20 +1077,23 @@ pub fn parse_program(source: &SourceFile) -> Result<Program, Diagnostic> {
 
 fn binding_power(kind: TokenKind) -> Option<(BinaryOp, u8, u8)> {
     match kind {
-        TokenKind::EqualEqual => Some((BinaryOp::Equal, 1, 2)),
-        TokenKind::NotEqual => Some((BinaryOp::NotEqual, 1, 2)),
+        TokenKind::Or => Some((BinaryOp::Or, 1, 2)),
+        TokenKind::And => Some((BinaryOp::And, 3, 4)),
 
-        TokenKind::Less => Some((BinaryOp::Less, 3, 4)),
-        TokenKind::LessEqual => Some((BinaryOp::LessEqual, 3, 4)),
-        TokenKind::Greater => Some((BinaryOp::Greater, 3, 4)),
-        TokenKind::GreaterEqual => Some((BinaryOp::GreaterEqual, 3, 4)),
+        TokenKind::EqualEqual => Some((BinaryOp::Equal, 7, 8)),
+        TokenKind::NotEqual => Some((BinaryOp::NotEqual, 7, 8)),
 
-        TokenKind::Plus => Some((BinaryOp::Add, 5, 6)),
-        TokenKind::Minus => Some((BinaryOp::Subtract, 5, 6)),
+        TokenKind::Less => Some((BinaryOp::Less, 9, 10)),
+        TokenKind::LessEqual => Some((BinaryOp::LessEqual, 9, 10)),
+        TokenKind::Greater => Some((BinaryOp::Greater, 9, 10)),
+        TokenKind::GreaterEqual => Some((BinaryOp::GreaterEqual, 9, 10)),
 
-        TokenKind::Star => Some((BinaryOp::Multiply, 7, 8)),
-        TokenKind::Slash => Some((BinaryOp::Divide, 7, 8)),
-        TokenKind::Percent => Some((BinaryOp::Remainder, 7, 8)),
+        TokenKind::Plus => Some((BinaryOp::Add, 11, 12)),
+        TokenKind::Minus => Some((BinaryOp::Subtract, 11, 12)),
+
+        TokenKind::Star => Some((BinaryOp::Multiply, 13, 14)),
+        TokenKind::Slash => Some((BinaryOp::Divide, 13, 14)),
+        TokenKind::Percent => Some((BinaryOp::Remainder, 13, 14)),
 
         _ => None,
     }
@@ -541,10 +1101,10 @@ fn binding_power(kind: TokenKind) -> Option<(BinaryOp, u8, u8)> {
 
 fn comparison_level(op: BinaryOp) -> Option<u8> {
     match op {
-        BinaryOp::Equal | BinaryOp::NotEqual => Some(1),
+        BinaryOp::Equal | BinaryOp::NotEqual => Some(7),
 
         BinaryOp::Less | BinaryOp::LessEqual | BinaryOp::Greater | BinaryOp::GreaterEqual => {
-            Some(3)
+            Some(9)
         }
 
         _ => None,
@@ -566,7 +1126,7 @@ fn syntax_error(message: &str, span: Span) -> Diagnostic {
     Diagnostic::error(DiagnosticCode::UnexpectedSyntax, message, Some(span))
 }
 
-fn decode_text(source: &SourceFile, span: Span) -> Result<String, Diagnostic> {
+fn decode_text(source: &SourceFile, span: Span) -> Result<ExprKind, Diagnostic> {
     let invalid = || {
         Diagnostic::error(
             DiagnosticCode::InternalError,
@@ -576,40 +1136,220 @@ fn decode_text(source: &SourceFile, span: Span) -> Result<String, Diagnostic> {
     };
 
     let raw = source.slice(span).ok_or_else(&invalid)?;
-
     let content = raw
         .strip_prefix('"')
         .and_then(|text| text.strip_suffix('"'))
         .ok_or_else(&invalid)?;
+    let content_start = span.start_byte() + 1;
+    let part_span = |start, end| {
+        source
+            .span(content_start + start, content_start + end)
+            .ok_or_else(&invalid)
+    };
 
-    let mut result = String::new();
-    let mut chars = content.chars();
+    let mut literal = String::new();
+    let mut parts = Vec::new();
+    let mut fields = 0;
+    let mut cursor = 0;
 
-    while let Some(character) = chars.next() {
-        if character != '\\' {
-            result.push(character);
-            continue;
+    while cursor < content.len() {
+        let start = cursor;
+        let character = content[cursor..].chars().next().ok_or_else(&invalid)?;
+        cursor += character.len_utf8();
+
+        match character {
+            '\\' => {
+                let escaped = content[cursor..].chars().next().ok_or_else(&invalid)?;
+                cursor += escaped.len_utf8();
+                let value = match escaped {
+                    '"' => '"',
+                    '\\' => '\\',
+                    'n' => '\n',
+                    'r' => '\r',
+                    't' => '\t',
+                    _ => return Err(invalid()),
+                };
+                literal.push(value);
+            }
+
+            '{' if content.as_bytes().get(cursor) == Some(&b'{') => {
+                cursor += 1;
+                literal.push('{');
+            }
+
+            '}' if content.as_bytes().get(cursor) == Some(&b'}') => {
+                cursor += 1;
+                literal.push('}');
+            }
+
+            '{' => {
+                let Some(relative_end) = content[cursor..].find('}') else {
+                    return Err(syntax_error(
+                        "unclosed interpolation field",
+                        part_span(start, content.len())?,
+                    ));
+                };
+                let end = cursor + relative_end;
+                let field_span = part_span(start, end + 1)?;
+                let name = &content[cursor..end];
+                let mut bytes = name.bytes();
+                let valid_name = bytes
+                    .next()
+                    .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+                    && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
+
+                if !valid_name
+                    || matches!(
+                        name,
+                        "true"
+                            | "false"
+                            | "if"
+                            | "else"
+                            | "for"
+                            | "in"
+                            | "and"
+                            | "or"
+                            | "not"
+                            | "fn"
+                            | "return"
+                            | "ask"
+                    )
+                {
+                    return Err(syntax_error(
+                        "expected variable name in interpolation",
+                        field_span,
+                    ));
+                }
+                if fields >= MAX_INTERPOLATION_FIELDS {
+                    return Err(syntax_error(
+                        "interpolation field limit exceeded",
+                        field_span,
+                    ));
+                }
+                fields += 1;
+
+                if !literal.is_empty() {
+                    parts.push(TextPart::Literal(std::mem::take(&mut literal)));
+                }
+                parts.push(TextPart::Value(Expr {
+                    kind: ExprKind::Name(name.to_string()),
+                    span: part_span(cursor, end)?,
+                }));
+                cursor = end + 1;
+            }
+
+            '}' => {
+                return Err(syntax_error(
+                    "unmatched '}' in text; use '}}' for a literal brace",
+                    part_span(start, cursor)?,
+                ));
+            }
+
+            _ => literal.push(character),
         }
-
-        let escaped = chars.next().ok_or_else(&invalid)?;
-
-        let value = match escaped {
-            '"' => '"',
-            '\\' => '\\',
-            'n' => '\n',
-            'r' => '\r',
-            't' => '\t',
-            _ => return Err(invalid()),
-        };
-
-        result.push(value);
     }
 
-    Ok(result)
+    if fields == 0 {
+        return Ok(ExprKind::Text(literal));
+    }
+
+    if !literal.is_empty() {
+        parts.push(TextPart::Literal(literal));
+    }
+
+    Ok(ExprKind::Interpolated(parts))
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn parses_if_without_else() {
+        let program = parse_program_text("if true:\n    show 1\nshow 2").unwrap();
+
+        assert_eq!(program.statements.len(), 2);
+
+        let StmtKind::If {
+            branches,
+            else_body,
+        } = &program.statements[0].kind
+        else {
+            panic!("expected conditional");
+        };
+
+        assert_eq!(branches.len(), 1);
+        assert_eq!(branches[0].1.len(), 1);
+        assert!(else_body.is_none());
+    }
+
+    #[test]
+    fn parses_else_if_chain() {
+        let program = parse_program_text(
+            "if false:\n    show 1\nelse if true:\n    show 2\nelse:\n    show 3",
+        )
+        .unwrap();
+
+        let StmtKind::If {
+            branches,
+            else_body,
+        } = &program.statements[0].kind
+        else {
+            panic!("expected conditional");
+        };
+
+        assert_eq!(branches.len(), 2);
+        assert_eq!(branches[0].1.len(), 1);
+        assert_eq!(branches[1].1.len(), 1);
+        assert_eq!(else_body.as_ref().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn parses_nested_conditions() {
+        let program = parse_program_text(
+            "if true:\n    if false:\n        show 1\n    else:\n        show 2",
+        )
+        .unwrap();
+
+        let StmtKind::If { branches, .. } = &program.statements[0].kind else {
+            panic!("expected conditional");
+        };
+
+        assert!(matches!(&branches[0].1[0].kind, StmtKind::If { .. }));
+    }
+
+    #[test]
+    fn accepts_conditional_with_comments_and_eof() {
+        assert!(parse_program_text("if true:\n    # comentario\n\n    show 1").is_ok());
+    }
+
+    #[test]
+    fn rejects_malformed_conditional_blocks() {
+        for text in [
+            "if true",
+            "if true:",
+            "if true:\nshow 1",
+            "if:\n    show 1",
+            "if true: show 1",
+            "if true:\n    # comentario",
+        ] {
+            assert!(
+                parse_program_text(text).is_err(),
+                "unexpected valid program: {text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_orphan_else_and_unexpected_indent() {
+        for text in [
+            "else:\n    show 1",
+            "else if true:\n    show 1",
+            "    show 1",
+            "if true:\n    show 1\nelse:\n    show 2\nelse:\n    show 3",
+        ] {
+            assert!(parse_program_text(text).is_err());
+        }
+    }
+
     fn command_argument(text: &str) -> Expr {
         let mut program = parse_program_text(text).unwrap();
 
@@ -760,6 +1500,7 @@ mod tests {
             statements: vec![
                 Stmt {
                     kind: StmtKind::Binding {
+                        annotation: None,
                         name: "x".to_string(),
                         name_span: span(0, 1),
                         value: Expr {
@@ -1271,5 +2012,858 @@ mod tests {
     #[test]
     fn accepts_regular_call_as_binding_value() {
         assert!(parse_program_text("resultado = custom(1)").is_ok());
+    }
+
+    #[test]
+    fn respects_logical_operator_precedence() {
+        let expr = parse("true or false and not 1 == 2").unwrap();
+
+        let ExprKind::Binary {
+            op: BinaryOp::Or,
+            right,
+            ..
+        } = expr.kind
+        else {
+            panic!("expected or");
+        };
+
+        let ExprKind::Binary {
+            op: BinaryOp::And,
+            right,
+            ..
+        } = right.kind
+        else {
+            panic!("expected and");
+        };
+
+        let ExprKind::Unary {
+            op: UnaryOp::Not,
+            operand,
+        } = right.kind
+        else {
+            panic!("expected not");
+        };
+
+        assert!(matches!(
+            operand.kind,
+            ExprKind::Binary {
+                op: BinaryOp::Equal,
+                ..
+            }
+        ));
+
+        let expr = parse("not true and false").unwrap();
+        let ExprKind::Binary {
+            op: BinaryOp::And,
+            left,
+            ..
+        } = expr.kind
+        else {
+            panic!("expected and");
+        };
+        assert!(matches!(
+            left.kind,
+            ExprKind::Unary {
+                op: UnaryOp::Not,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn accepts_logical_command_regular_calls_and_bindings() {
+        let argument = command_argument("show not false");
+        assert!(matches!(
+            argument.kind,
+            ExprKind::Unary {
+                op: UnaryOp::Not,
+                ..
+            }
+        ));
+        assert!(parse_program_text("show(not false)").is_ok());
+
+        let program = parse_program_text("resultado = a and b or not c").unwrap();
+        let StmtKind::Binding { value, .. } = &program.statements[0].kind else {
+            panic!("expected binding");
+        };
+        assert!(matches!(
+            &value.kind,
+            ExprKind::Binary {
+                op: BinaryOp::Or,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn accepts_logical_conditions_and_multiline_groups() {
+        assert!(parse_program_text("if true and (not false):\n    show 1").is_ok());
+        assert!(parse("(true and\n    not false)").is_ok());
+        assert!(parse("not not true").is_ok());
+        assert!(parse("true == (not false)").is_ok());
+    }
+
+    #[test]
+    fn rejects_malformed_logical_expressions_and_reserved_names() {
+        for text in [
+            "not",
+            "and true",
+            "true or",
+            "true and or false",
+            "true == not false",
+            "1 < 2 < 3 and true",
+        ] {
+            let error = parse(text).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::UnexpectedSyntax, "{text}");
+        }
+
+        for text in ["and = true", "or = false", "not = true"] {
+            assert_eq!(
+                parse_program_text(text).unwrap_err().code,
+                DiagnosticCode::UnexpectedSyntax
+            );
+        }
+    }
+
+    #[test]
+    fn enforces_depth_limit_for_logical_operators() {
+        let unary = format!("{}true", "not ".repeat(200));
+        let binary = format!("{}true", "true and ".repeat(200));
+        for text in [unary, binary] {
+            assert_eq!(
+                parse(&text).unwrap_err().code,
+                DiagnosticCode::UnexpectedSyntax
+            );
+        }
+    }
+
+    #[test]
+    fn parses_list_literals_with_spans() {
+        let expr = parse("[1, 2 + 3]").unwrap();
+        assert_eq!(expr.span.start_byte(), 0);
+        assert_eq!(expr.span.end_byte(), 10);
+        let ExprKind::List(items) = expr.kind else {
+            panic!("expected list");
+        };
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].kind, ExprKind::Integer("1".to_string()));
+        assert!(matches!(
+            items[1].kind,
+            ExprKind::Binary {
+                op: BinaryOp::Add,
+                ..
+            }
+        ));
+        assert!(matches!(parse("[]").unwrap().kind, ExprKind::List(items) if items.is_empty()));
+    }
+
+    #[test]
+    fn parses_multiline_lists_without_structural_indentation() {
+        let program = parse_program_text(
+            "if true:\n    x = [\n        1,\n      2\n    ]\n    show x == [1, 2]",
+        )
+        .unwrap();
+        assert_eq!(program.statements.len(), 1);
+    }
+
+    #[test]
+    fn rejects_malformed_list_literals() {
+        for text in ["[1,]", "[1 2]", "[,1]", "[1", "[1)", "[1] [0]"] {
+            assert!(parse(text).is_err(), "{text}");
+        }
+        let nested = format!("{}1{}", "[".repeat(200), "]".repeat(200));
+        assert!(parse(&nested).is_err());
+    }
+
+    #[test]
+    fn recognizes_contextual_type_prefixes() {
+        for (keyword, expected) in [
+            ("int", ScalarType::Int),
+            ("float", ScalarType::Float),
+            ("text", ScalarType::Text),
+            ("bool", ScalarType::Bool),
+        ] {
+            let program = parse_program_text(&format!("{keyword} valores = []")).unwrap();
+            let StmtKind::Binding {
+                annotation,
+                name,
+                name_span,
+                ..
+            } = &program.statements[0].kind
+            else {
+                panic!("expected binding");
+            };
+            assert_eq!(*annotation, Some(expected));
+            assert_eq!(name, "valores");
+            assert_eq!(name_span.start_byte(), keyword.len() + 1);
+            assert_eq!(program.statements[0].span.start_byte(), 0);
+        }
+        for keyword in ["string", "str"] {
+            assert!(parse_program_text(&format!("{keyword} nomes = []")).is_err());
+        }
+        assert!(parse_program_text("text = 1\nshow text").is_ok());
+    }
+
+    #[test]
+    fn enforces_recursive_descent_boundary_for_calls_groups_and_lists() {
+        for (opening, closing) in [("custom(", ")"), ("(", ")"), ("[", "]")] {
+            let accepted = format!(
+                "{}1{}",
+                opening.repeat(MAX_PARSE_NESTING - 1),
+                closing.repeat(MAX_PARSE_NESTING - 1)
+            );
+            assert!(parse(&accepted).is_ok(), "{accepted}");
+
+            let rejected = format!(
+                "{}1{}",
+                opening.repeat(MAX_PARSE_NESTING),
+                closing.repeat(MAX_PARSE_NESTING)
+            );
+            let error = parse(&rejected).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::UnexpectedSyntax);
+            assert!(error.message.contains("nesting limit exceeded"));
+        }
+    }
+
+    #[test]
+    fn shares_recursion_budget_between_blocks_and_expressions() {
+        fn nested_program(blocks: usize, groups: usize) -> String {
+            let mut text = String::new();
+            for level in 0..blocks {
+                text.push_str(&"    ".repeat(level));
+                text.push_str("if true:\n");
+            }
+            text.push_str(&"    ".repeat(blocks));
+            text.push_str(&format!(
+                "x = {}1{}",
+                "(".repeat(groups),
+                ")".repeat(groups)
+            ));
+            text
+        }
+
+        let blocks = MAX_PARSE_NESTING / 2;
+        let groups = MAX_PARSE_NESTING - blocks;
+        assert!(parse_program_text(&nested_program(blocks, groups - 1)).is_ok());
+
+        let error = parse_program_text(&nested_program(blocks, groups)).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::UnexpectedSyntax);
+        assert!(error.message.contains("nesting limit exceeded"));
+
+        assert!(parse_program_text(&nested_program(MAX_PARSE_NESTING - 1, 0)).is_ok());
+
+        let error = parse_program_text(&nested_program(MAX_PARSE_NESTING, 0)).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::UnexpectedSyntax);
+        assert!(error.message.contains("block nesting limit exceeded"));
+    }
+
+    #[test]
+    fn preserves_iterative_arithmetic_chain_depth() {
+        let accepted = format!("{}1", "1+".repeat(MAX_EXPR_DEPTH - 1));
+        assert!(parse(&accepted).is_ok());
+
+        let rejected = format!("{}1", "1+".repeat(MAX_EXPR_DEPTH));
+        let error = parse(&rejected).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::UnexpectedSyntax);
+        assert!(error.message.contains("depth limit exceeded"));
+    }
+
+    #[test]
+    fn executes_near_depth_boundaries() {
+        #[derive(Default)]
+        struct OutputHost {
+            output: String,
+        }
+
+        impl crate::RuntimeHost for OutputHost {
+            fn emit_output(&mut self, text: &str) -> Result<(), String> {
+                self.output.push_str(text);
+                Ok(())
+            }
+        }
+
+        fn execute(text: &str) -> String {
+            let program = parse_program_text(text).unwrap();
+            let resolved = crate::resolve_program(crate::lower_program(program)).unwrap();
+            let checked = crate::check_program(resolved).unwrap();
+            let mut host = OutputHost::default();
+            crate::run_program(&checked, &mut host, crate::RuntimeLimits::default()).unwrap();
+            host.output
+        }
+
+        let chain = format!("total = {}1\nshow total", "1+".repeat(MAX_EXPR_DEPTH - 1));
+        assert_eq!(execute(&chain), format!("{MAX_EXPR_DEPTH}\n"));
+
+        let mut nested = String::from("total = 0\n");
+        let blocks = MAX_PARSE_NESTING / 2;
+        for level in 0..blocks {
+            nested.push_str(&"    ".repeat(level));
+            nested.push_str("if true:\n");
+        }
+        let groups = MAX_PARSE_NESTING - blocks - 1;
+        nested.push_str(&"    ".repeat(blocks));
+        nested.push_str(&format!(
+            "total = {}1{}\n",
+            "(".repeat(groups),
+            ")".repeat(groups)
+        ));
+        nested.push_str("show total");
+        assert_eq!(execute(&nested), "1\n");
+    }
+
+    #[test]
+    fn parses_for_blocks_and_following_statements() {
+        let program = parse_program_text("for n in [1, 2]:\n    show n\nshow 3").unwrap();
+        assert_eq!(program.statements.len(), 2);
+        let StmtKind::For {
+            name,
+            name_span,
+            iterable,
+            body,
+        } = &program.statements[0].kind
+        else {
+            panic!("expected for");
+        };
+        assert_eq!(name, "n");
+        assert_eq!(name_span.start_byte(), 4);
+        assert!(matches!(&iterable.kind, ExprKind::List(items) if items.len() == 2));
+        assert_eq!(body.len(), 1);
+    }
+
+    #[test]
+    fn parses_nested_iteration_and_conditional_blocks() {
+        assert!(parse_program_text(
+            "for n in [1, 2]:\n    if n > 1:\n        for m in [3, 4]:\n            show n * m\nshow 0"
+        ).is_ok());
+    }
+
+    #[test]
+    fn rejects_invalid_for_headers_and_blocks() {
+        for text in [
+            "for n [1]:\n    show n",
+            "for 1 in [1]:\n    show 1",
+            "for n in :\n    show n",
+            "for n in [1]\n    show n",
+            "for n in [1]: show n",
+            "for n in [1]:\nshow n",
+            "for = 1",
+            "in = 1",
+        ] {
+            let error = parse_program_text(text).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::UnexpectedSyntax, "{text}");
+        }
+    }
+
+    #[test]
+    fn enforces_shared_nesting_limit_for_iteration() {
+        fn loops(depth: usize, groups: usize) -> String {
+            let mut text = String::new();
+            for level in 0..depth {
+                text.push_str(&"    ".repeat(level));
+                text.push_str(&format!("for n{level} in [1]:\n"));
+            }
+            text.push_str(&"    ".repeat(depth));
+            text.push_str(&format!(
+                "x = {}1{}",
+                "(".repeat(groups),
+                ")".repeat(groups)
+            ));
+            text
+        }
+        let depth = MAX_PARSE_NESTING / 2;
+        assert!(parse_program_text(&loops(depth, MAX_PARSE_NESTING - depth - 1)).is_ok());
+        assert!(parse_program_text(&loops(depth, MAX_PARSE_NESTING - depth)).is_err());
+        assert!(parse_program_text(&loops(MAX_PARSE_NESTING, 0)).is_err());
+    }
+
+    #[test]
+    fn parses_interpolation_parts_and_utf8_spans() {
+        let expr = parse("\"Olá {nome}! {idade}\"").unwrap();
+        let ExprKind::Interpolated(parts) = expr.kind else {
+            panic!("expected interpolated text");
+        };
+        assert_eq!(parts.len(), 4);
+        assert_eq!(parts[0], TextPart::Literal("Olá ".to_string()));
+        let TextPart::Value(name) = &parts[1] else {
+            panic!("expected interpolation value");
+        };
+        assert_eq!(name.kind, ExprKind::Name("nome".to_string()));
+        assert_eq!(name.span.start_byte(), 7);
+        assert_eq!(name.span.end_byte(), 11);
+        assert_eq!(parts[2], TextPart::Literal("! ".to_string()));
+        let TextPart::Value(age) = &parts[3] else {
+            panic!("expected interpolation value");
+        };
+        assert_eq!(age.kind, ExprKind::Name("idade".to_string()));
+        assert_eq!(age.span.start_byte(), 15);
+        assert_eq!(age.span.end_byte(), 20);
+    }
+
+    #[test]
+    fn decodes_literal_braces_without_creating_interpolation() {
+        assert_eq!(
+            parse("\"{{nome}} {{}}\"").unwrap().kind,
+            ExprKind::Text("{nome} {}".to_string())
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_interpolation_fields() {
+        for text in [
+            "{",
+            "}",
+            "{}",
+            "{1}",
+            "{nome + 1}",
+            "{ nome }",
+            "{a{b}",
+            "{nome",
+            "{true}",
+            "{if}",
+        ] {
+            let error = parse(&format!("\"{text}\"")).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::UnexpectedSyntax, "{text}");
+            assert!(error.primary_span.is_some());
+        }
+    }
+
+    #[test]
+    fn limits_interpolation_fields() {
+        let accepted = format!("\"{}\"", "{x}".repeat(MAX_INTERPOLATION_FIELDS));
+        assert!(parse(&accepted).is_ok());
+        let rejected = format!("\"{}\"", "{x}".repeat(MAX_INTERPOLATION_FIELDS + 1));
+        let error = parse(&rejected).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::UnexpectedSyntax);
+    }
+
+    #[test]
+    fn parses_indexing_with_precedence_and_spans() {
+        let expr = parse("-numeros[1 + 2] * 3").unwrap();
+        let ExprKind::Binary {
+            op: BinaryOp::Multiply,
+            left,
+            ..
+        } = expr.kind
+        else {
+            panic!("expected multiplication");
+        };
+        let ExprKind::Unary {
+            op: UnaryOp::Negate,
+            operand,
+        } = left.kind
+        else {
+            panic!("expected negation");
+        };
+        let ExprKind::Index { target, index } = operand.kind else {
+            panic!("expected indexed operand");
+        };
+        assert_eq!(target.kind, ExprKind::Name("numeros".to_string()));
+        assert_eq!(target.span.start_byte(), 1);
+        assert_eq!(target.span.end_byte(), 8);
+        assert_eq!(index.span.start_byte(), 9);
+        assert_eq!(index.span.end_byte(), 14);
+        assert!(matches!(
+            index.kind,
+            ExprKind::Binary {
+                op: BinaryOp::Add,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn distinguishes_list_command_arguments_and_indexing() {
+        let program =
+            parse_program_text("show [1, 2]\nshow [1, 2][0]\nshow numeros[0]\nshow(numeros[0])")
+                .unwrap();
+        assert_eq!(program.statements.len(), 4);
+        for (position, statement) in program.statements.iter().enumerate() {
+            let StmtKind::Call(call) = &statement.kind else {
+                panic!("expected call");
+            };
+            let ExprKind::Call { args, .. } = &call.kind else {
+                panic!("expected call expression");
+            };
+            assert_eq!(args.len(), 1);
+            if position == 0 {
+                assert!(matches!(args[0].kind, ExprKind::List(_)));
+            } else {
+                assert!(matches!(args[0].kind, ExprKind::Index { .. }));
+            }
+        }
+    }
+
+    #[test]
+    fn parses_indexed_assignment_and_multiline_index() {
+        let program = parse_program_text("nomes[\n    1\n] = \"Ana\"\nshow nomes[1]").unwrap();
+        let StmtKind::IndexAssignment {
+            name,
+            name_span,
+            index,
+            value,
+        } = &program.statements[0].kind
+        else {
+            panic!("expected indexed assignment");
+        };
+        assert_eq!(name, "nomes");
+        assert_eq!(name_span.start_byte(), 0);
+        assert_eq!(name_span.end_byte(), 5);
+        assert_eq!(index.kind, ExprKind::Integer("1".to_string()));
+        assert_eq!(value.kind, ExprKind::Text("Ana".to_string()));
+        assert_eq!(program.statements.len(), 2);
+    }
+
+    #[test]
+    fn rejects_malformed_indexing_and_invalid_assignment_targets() {
+        for source in [
+            "show numeros[]",
+            "show numeros[0",
+            "show numeros[0, 1]",
+            "numeros[0] =",
+            "numeros[0][0] = 2",
+            "show(numeros[0]) = 1",
+            "numeros [0] = 2",
+        ] {
+            let error = parse_program_text(source).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::UnexpectedSyntax, "{source}");
+        }
+    }
+
+    #[test]
+    fn bounds_indexing_expression_depth() {
+        let chain = format!("numeros{}", "[0]".repeat(200));
+        assert!(parse(&chain).is_err());
+        let nested = format!("{}0{}", "numeros[".repeat(200), "]".repeat(200));
+        assert!(parse(&nested).is_err());
+    }
+
+    #[test]
+    fn parses_simple_functions_with_explicit_return() {
+        let program =
+            parse_program_text("fn multiplicar(a, b):\n    return a * b\nshow multiplicar(3, 4)")
+                .unwrap();
+        assert_eq!(program.statements.len(), 2);
+        let StmtKind::Function(function) = &program.statements[0].kind else {
+            panic!("expected function");
+        };
+        assert_eq!(function.name, "multiplicar");
+        assert_eq!(function.name_span.start_byte(), 3);
+        assert_eq!(function.name_span.end_byte(), 14);
+        assert_eq!(function.parameters.len(), 2);
+        assert_eq!(function.parameters[0].name, "a");
+        assert_eq!(function.parameters[1].name, "b");
+        assert!(function.parameters.iter().all(|p| p.annotation.is_none()));
+        assert_eq!(function.return_type, None);
+        let StmtKind::Return(Some(value)) = &function.body[0].kind else {
+            panic!("expected explicit return");
+        };
+        assert!(matches!(
+            &value.kind,
+            ExprKind::Binary {
+                op: BinaryOp::Multiply,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn parses_advanced_functions_with_prefix_types_and_implicit_return() {
+        let program = parse_program_text(
+            "fn multiplicar(int a, int b) -> int:\n    a * b\nshow multiplicar(3, 4)",
+        )
+        .unwrap();
+        assert_eq!(program.statements.len(), 2);
+        let StmtKind::Function(function) = &program.statements[0].kind else {
+            panic!("expected function");
+        };
+        assert_eq!(function.return_type, Some(ScalarType::Int));
+        assert_eq!(function.parameters[0].annotation, Some(ScalarType::Int));
+        assert_eq!(function.parameters[1].annotation, Some(ScalarType::Int));
+        assert_eq!(function.parameters[0].name, "a");
+        let StmtKind::ImplicitReturn(value) = &function.body[0].kind else {
+            panic!("expected implicit return");
+        };
+        assert!(matches!(
+            &value.kind,
+            ExprKind::Binary {
+                op: BinaryOp::Multiply,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn preserves_subtraction_in_advanced_final_expression() {
+        let program = parse_program_text(
+            "fn diferenca(int a, int b) -> int:\n    valor = a + 1\n    valor - b",
+        )
+        .unwrap();
+        let StmtKind::Function(function) = &program.statements[0].kind else {
+            panic!("expected function");
+        };
+        assert!(matches!(&function.body[0].kind, StmtKind::Binding { .. }));
+        let StmtKind::ImplicitReturn(value) = &function.body[1].kind else {
+            panic!("expected implicit return");
+        };
+        assert!(matches!(
+            &value.kind,
+            ExprKind::Binary {
+                op: BinaryOp::Subtract,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn parses_final_call_and_literal_in_advanced_functions() {
+        for (source, expected_call) in [
+            ("fn f(int a) -> int:\n    dobro(a)", true),
+            ("fn f(int a) -> int:\n    dobro a", true),
+            ("fn f() -> int:\n    -1", false),
+        ] {
+            let program = parse_program_text(source).unwrap();
+            let StmtKind::Function(function) = &program.statements[0].kind else {
+                panic!("expected function");
+            };
+            let StmtKind::ImplicitReturn(value) = &function.body[0].kind else {
+                panic!("expected implicit return");
+            };
+            assert_eq!(matches!(&value.kind, ExprKind::Call { .. }), expected_call);
+        }
+    }
+
+    #[test]
+    fn accepts_typed_multiline_parameters_and_zero_parameter_functions() {
+        let program = parse_program_text("fn mensagem(\n    text nome,\n    bool ativo\n) -> text:\n    \"{nome}: {ativo}\"\nfn oi():\n    show \"Oi\"").unwrap();
+        assert_eq!(program.statements.len(), 2);
+        let StmtKind::Function(function) = &program.statements[0].kind else {
+            panic!("expected function");
+        };
+        assert_eq!(function.parameters[0].annotation, Some(ScalarType::Text));
+        assert_eq!(function.parameters[1].annotation, Some(ScalarType::Bool));
+        assert_eq!(function.return_type, Some(ScalarType::Text));
+        let StmtKind::Function(oi) = &program.statements[1].kind else {
+            panic!("expected function");
+        };
+        assert!(oi.parameters.is_empty());
+        assert_eq!(oi.return_type, None);
+        assert!(matches!(&oi.body[0].kind, StmtKind::Call(_)));
+    }
+
+    #[test]
+    fn accepts_explicit_early_returns_and_unit_return_in_simple_functions() {
+        let program = parse_program_text(
+            "fn f(n):\n    if n >= 0:\n        return n\n    return -n\nfn parar():\n    return",
+        )
+        .unwrap();
+        let StmtKind::Function(function) = &program.statements[0].kind else {
+            panic!("expected function");
+        };
+        let StmtKind::If { branches, .. } = &function.body[0].kind else {
+            panic!("expected conditional");
+        };
+        assert!(matches!(&branches[0].1[0].kind, StmtKind::Return(Some(_))));
+        assert!(matches!(&function.body[1].kind, StmtKind::Return(Some(_))));
+        let StmtKind::Function(unit) = &program.statements[1].kind else {
+            panic!("expected function");
+        };
+        assert!(matches!(&unit.body[0].kind, StmtKind::Return(None)));
+    }
+
+    #[test]
+    fn rejects_mixed_annotations_and_unapproved_parameter_syntax() {
+        for source in [
+            "fn f(int a, b) -> int:\n    a",
+            "fn f(a) -> int:\n    a",
+            "fn f(int a):\n    return a",
+            "fn f(int: a) -> int:\n    a",
+            "fn f(a: int) -> int:\n    a",
+            "fn f(string a) -> text:\n    a",
+            "fn f() -> Int:\n    1",
+            "fn f(a,):\n    return a",
+            "fn (a):\n    return a",
+        ] {
+            assert_eq!(
+                parse_program_text(source).unwrap_err().code,
+                DiagnosticCode::UnexpectedSyntax,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_returns_and_nested_functions_outside_allowed_contexts() {
+        for source in [
+            "return 1",
+            "if true:\n    return 1",
+            "if true:\n    fn f():\n        return 1",
+            "fn outer():\n    fn inner():\n        return 1\n    return 1",
+            "fn f(int a) -> int:\n    return a",
+            "fn f(int a) -> int:\n    if true:\n        return a\n    a",
+            "fn f(a):\n    a",
+            "pub fn f():\n    return 1",
+        ] {
+            assert_eq!(
+                parse_program_text(source).unwrap_err().code,
+                DiagnosticCode::UnexpectedSyntax,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_nonfinal_implicit_expressions_and_missing_tail() {
+        for source in [
+            "fn f(int a) -> int:\n    a + 1\n    a",
+            "fn f(int a) -> int:\n    a = 1",
+            "fn f(int a) -> int:\n    if true:\n        show a",
+            "fn f(int a) -> int:\n    if true:\n        a\n    a",
+        ] {
+            assert_eq!(
+                parse_program_text(source).unwrap_err().code,
+                DiagnosticCode::UnexpectedSyntax,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn resets_function_context_after_failed_body() {
+        let result = report("fn f(int a) -> int:\n    return a\nreturn 1\nreturn 2\n");
+        assert!(result.program.is_none());
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains("advanced functions"))
+        );
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains("only allowed inside a function"))
+        );
+    }
+
+    #[test]
+    fn limits_function_parameter_count() {
+        let parameters = (0..MAX_FUNCTION_PARAMETERS)
+            .map(|n| format!("p{n}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let accepted = format!("fn f({parameters}):\n    return p0");
+        assert!(parse_program_text(&accepted).is_ok());
+        let rejected = format!("fn f({parameters}, extra):\n    return p0");
+        let error = parse_program_text(&rejected).unwrap_err();
+        assert!(error.message.contains("parameter limit exceeded"));
+    }
+
+    #[test]
+    fn parses_float_literals_calls_and_explicit_type_prefixes() {
+        let program = parse_program_text(
+            "float temperatura = -1.25\nfloat medidas = [1.0, 2.50]\nshow 2.5 + 3.0",
+        )
+        .unwrap();
+        let StmtKind::Binding {
+            annotation, value, ..
+        } = &program.statements[0].kind
+        else {
+            panic!("expected binding");
+        };
+        assert_eq!(*annotation, Some(ScalarType::Float));
+        let ExprKind::Unary { op, operand } = &value.kind else {
+            panic!("expected negation");
+        };
+        assert_eq!(*op, UnaryOp::Negate);
+        assert_eq!(operand.kind, ExprKind::Float("1.25".into()));
+        let StmtKind::Binding {
+            annotation, value, ..
+        } = &program.statements[1].kind
+        else {
+            panic!("expected binding");
+        };
+        assert_eq!(*annotation, Some(ScalarType::Float));
+        let ExprKind::List(items) = &value.kind else {
+            panic!("expected list");
+        };
+        assert_eq!(items[1].kind, ExprKind::Float("2.50".into()));
+        assert!(matches!(&program.statements[2].kind, StmtKind::Call(_)));
+        assert!(parse_program_text("fn dobro(float x) -> float:\n    x * 2.0").is_ok());
+    }
+
+    #[test]
+    fn rejects_exponents_and_separators_in_float_literals() {
+        for source in [
+            "show 1.2e3",
+            "show 1e3",
+            "show 1.2E-3",
+            "show 1_000.5",
+            "show 1.2_5",
+            "show 1,5",
+        ] {
+            assert!(parse_program_text(source).is_err(), "{source}");
+        }
+    }
+
+    #[test]
+    fn parses_all_four_ask_forms_and_preserves_spans() {
+        let program = parse_program_text(
+            "ask nome\nask int idade\nask float altura = \"Altura: \"\nask ativo = \"Ativo: \"",
+        )
+        .unwrap();
+        assert_eq!(program.statements.len(), 4);
+        let expected = [
+            ("nome", None, false),
+            ("idade", Some(ScalarType::Int), false),
+            ("altura", Some(ScalarType::Float), true),
+            ("ativo", None, true),
+        ];
+        for (statement, (expected_name, expected_type, has_prompt)) in
+            program.statements.iter().zip(expected)
+        {
+            let StmtKind::Ask {
+                annotation,
+                name,
+                name_span,
+                prompt,
+            } = &statement.kind
+            else {
+                panic!("expected input statement");
+            };
+            assert_eq!(name, expected_name);
+            assert_eq!(*annotation, expected_type);
+            assert_eq!(prompt.is_some(), has_prompt);
+            assert_eq!(name_span.end_byte() - name_span.start_byte(), name.len());
+        }
+        assert_eq!(program.statements[0].span.start_byte(), 0);
+        assert_eq!(program.statements[0].span.end_byte(), 8);
+    }
+
+    #[test]
+    fn rejects_invalid_ask_forms_and_reserved_uses() {
+        for source in [
+            "ask",
+            "ask 1",
+            "ask nome = ",
+            "ask string nome",
+            "ask nome \"Pergunta\"",
+            "ask nome[0]",
+            "ask(nome)",
+            "nome = ask \"Nome\"",
+            "show ask nome",
+            "ask = 1",
+            "fn ask():\n    return 1",
+            "show \"{ask}\"",
+        ] {
+            assert!(parse_program_text(source).is_err(), "{source}");
+        }
+        assert!(parse_program_text("ask int\nask int = \"Pergunta: \"").is_ok());
+        assert!(parse_program_text("ask nome = (\"Qual \" + \"nome? \")").is_ok());
+    }
+
+    #[test]
+    fn accepts_ask_in_blocks_and_functions_but_not_as_an_implicit_return() {
+        assert!(parse_program_text("if true:\n    ask nome\nfor n in [1]:\n    ask int value\nfn ler() -> int:\n    ask int n\n    n").is_ok());
+        assert!(parse_program_text("fn ler() -> int:\n    ask int n").is_err());
     }
 }
