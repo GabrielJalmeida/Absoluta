@@ -1,0 +1,2 @@
+# Omitting permissions denies all host effects currently supported.
+policy_version = 1

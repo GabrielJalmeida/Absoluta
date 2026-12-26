@@ -1,12 +1,15 @@
 mod input;
 mod load;
+mod policy;
 mod render;
 
 use absoluta_core::{
-    CapabilitySet, InputError, Requirement, RuntimeHost, RuntimeLimits, analyze_effects,
-    check_program, resolve_program, run_program_with_capabilities,
+    InputError, Requirement, RuntimeHost, analyze_effects, check_program, resolve_program,
+    run_program_with_capabilities,
 };
 
+use policy::Authority;
+use std::ffi::OsString;
 use std::io::Write;
 
 use absoluta_core::{lower_program, parse_program_report};
@@ -32,113 +35,105 @@ enum SyntaxMode {
 
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
+    let Some(argument) = args.next() else {
+        print_help();
+        return ExitCode::SUCCESS;
+    };
 
-    let argument = args.next();
-    let parameter = args.next();
-
-    if let Some(option) = args.next() {
-        let (path, mode, value) = match (argument.as_deref(), parameter.as_deref()) {
-            (Some(command), Some(path))
-                if (command == "check" || command == "run") && option == "--format" =>
-            {
-                let Some(value) = args.next() else {
-                    return usage_error("missing diagnostic format");
-                };
-
-                let mode = if command == "check" {
-                    SyntaxMode::Check
-                } else {
-                    SyntaxMode::Run
-                };
-
-                (PathBuf::from(path), mode, value)
-            }
-
-            (Some(path), Some(flag))
-                if flag == "--format"
-                    && Path::new(path).extension().is_some_and(|ext| ext == "abs") =>
-            {
-                (PathBuf::from(path), SyntaxMode::Run, option)
-            }
-
-            _ => return usage_error("unexpected argument"),
+    if argument == "run" || argument == "check" {
+        let Some(path) = args.next() else {
+            return usage_error("missing source file");
         };
-
-        if args.next().is_some() {
-            return usage_error("unexpected argument");
-        }
-
-        let format = match value.to_str() {
-            Some("human") => DiagnosticFormat::Human,
-            Some("json") => DiagnosticFormat::Json,
-
-            _ => {
-                return usage_error("expected diagnostic format: human or json");
-            }
+        let mode = if argument == "run" {
+            SyntaxMode::Run
+        } else {
+            SyntaxMode::Check
         };
-
-        return inspect_syntax_with_format(path, mode, format);
+        return analysis_command(PathBuf::from(path), mode, args);
     }
 
-    match (argument, parameter) {
-        (Some(arg), Some(path)) if arg == "run" => {
-            inspect_syntax(PathBuf::from(path), SyntaxMode::Run)
-        }
+    if Path::new(&argument)
+        .extension()
+        .is_some_and(|ext| ext == "abs")
+    {
+        return analysis_command(PathBuf::from(argument), SyntaxMode::Run, args);
+    }
 
-        (Some(arg), None) if arg == "run" => usage_error("missing source file"),
+    let parameter = args.next();
+    if args.next().is_some() {
+        return usage_error("unexpected argument");
+    }
 
-        (Some(arg), None)
-            if std::path::Path::new(&arg)
-                .extension()
-                .is_some_and(|ext| ext == "abs") =>
-        {
-            inspect_syntax(PathBuf::from(arg), SyntaxMode::Run)
-        }
-
-        (Some(arg), Some(path)) if arg == "ast" => {
-            inspect_syntax(PathBuf::from(path), SyntaxMode::Ast)
-        }
-
-        (Some(arg), Some(path)) if arg == "lowered" => {
-            inspect_syntax(PathBuf::from(path), SyntaxMode::Lowered)
-        }
-
-        (Some(arg), Some(path)) if arg == "check" => {
-            inspect_syntax(PathBuf::from(path), SyntaxMode::Check)
-        }
-
-        (Some(arg), None) if arg == "ast" || arg == "lowered" || arg == "check" => {
-            usage_error("missing source file")
-        }
-
-        (None, None) => {
+    match (argument.to_str(), parameter) {
+        (Some("ast"), Some(path)) => inspect_syntax(PathBuf::from(path), SyntaxMode::Ast),
+        (Some("lowered"), Some(path)) => inspect_syntax(PathBuf::from(path), SyntaxMode::Lowered),
+        (Some("source"), Some(path)) => inspect_source(PathBuf::from(path)),
+        (Some("tokens"), Some(path)) => inspect_tokens(PathBuf::from(path)),
+        (Some("ast" | "lowered" | "source" | "tokens"), None) => usage_error("missing source file"),
+        (Some("--help"), None) => {
             print_help();
             ExitCode::SUCCESS
         }
-
-        (Some(arg), None) if arg == "--help" => {
-            print_help();
-            ExitCode::SUCCESS
-        }
-
-        (Some(arg), None) if arg == "--version" => {
+        (Some("--version"), None) => {
             println!("Absoluta CLI {}", env!("CARGO_PKG_VERSION"));
             println!("Absoluta Core {}", absoluta_core::VERSION);
             ExitCode::SUCCESS
         }
-
-        (Some(arg), Some(path)) if arg == "source" => inspect_source(PathBuf::from(path)),
-
-        (Some(arg), None) if arg == "source" => usage_error("missing source file"),
-
-        (Some(arg), Some(path)) if arg == "tokens" => inspect_tokens(PathBuf::from(path)),
-
-        (Some(arg), None) if arg == "tokens" => usage_error("missing source file"),
-
-        (Some(_), Some(_)) => usage_error("unexpected argument"),
-
+        (_, Some(_)) => usage_error("unexpected argument"),
         _ => usage_error("unknown argument"),
     }
+}
+
+fn analysis_command(
+    path: PathBuf,
+    mode: SyntaxMode,
+    mut args: impl Iterator<Item = OsString>,
+) -> ExitCode {
+    let mut format = None;
+    let mut policy_path = None;
+
+    while let Some(option) = args.next() {
+        match option.to_str() {
+            Some("--format") => {
+                if format.is_some() {
+                    return usage_error("duplicate diagnostic format");
+                }
+                let Some(value) = args.next() else {
+                    return usage_error("missing diagnostic format");
+                };
+                format = match value.to_str() {
+                    Some("human") => Some(DiagnosticFormat::Human),
+                    Some("json") => Some(DiagnosticFormat::Json),
+                    _ => return usage_error("expected diagnostic format: human or json"),
+                };
+            }
+            Some("--policy" | "-p") => {
+                if policy_path.is_some() {
+                    return usage_error("duplicate policy file");
+                }
+                let Some(value) = args.next() else {
+                    return usage_error("missing policy file");
+                };
+                if value.is_empty() || value.to_string_lossy().starts_with('-') {
+                    return usage_error("missing policy file");
+                }
+                policy_path = Some(PathBuf::from(value));
+            }
+            Some("--read" | "-r" | "--write" | "-w") => {
+                // Fail closed, rather than accepting a grant that has no
+                // corresponding safe filesystem adapter yet.
+                return usage_error("filesystem permissions are not implemented yet");
+            }
+            _ => return usage_error("unexpected argument"),
+        }
+    }
+
+    inspect_syntax_with_format(
+        path,
+        mode,
+        format.unwrap_or(DiagnosticFormat::Human),
+        policy_path.as_deref(),
+    )
 }
 
 fn load_source_file(path: &Path) -> Result<SourceFile, Diagnostic> {
@@ -229,6 +224,8 @@ fn inspect_semantics(
     source: &SourceFile,
     mode: SyntaxMode,
     format: DiagnosticFormat,
+    authority: Authority,
+    policy_selected: bool,
 ) -> ExitCode {
     let lowered = lower_program(program);
 
@@ -250,15 +247,29 @@ fn inspect_semantics(
 
     if matches!(mode, SyntaxMode::Check) {
         return match analyze_effects(&checked) {
-            Ok(requirements) => report_analysis(
-                path,
-                Some(source),
-                Vec::new(),
-                false,
-                format,
-                mode,
-                &requirements,
-            ),
+            Ok(requirements) => {
+                // A normal check reports requirements without granting anything.
+                // With an explicit policy, additionally test its ceiling.
+                let diagnostics = if policy_selected {
+                    authority
+                        .capabilities
+                        .preflight(&checked)
+                        .err()
+                        .into_iter()
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                report_analysis(
+                    path,
+                    Some(source),
+                    diagnostics,
+                    false,
+                    format,
+                    mode,
+                    &requirements,
+                )
+            }
             Err(diagnostic) => report_analysis(
                 path,
                 Some(source),
@@ -273,12 +284,12 @@ fn inspect_semantics(
 
     let mut host = StdoutHost;
 
-    // The trusted invocation explicitly grants only the existing console.
+    // Reanalysis and preflight occur in Core; the policy is only a ceiling.
     match run_program_with_capabilities(
         &checked,
         &mut host,
-        RuntimeLimits::default(),
-        CapabilitySet::console(),
+        authority.limits,
+        authority.capabilities,
     ) {
         Ok(()) => ExitCode::SUCCESS,
 
@@ -327,7 +338,7 @@ fn diagnostic_exit_code(code: DiagnosticCode) -> u8 {
         | DiagnosticCode::EndOfInput
         | DiagnosticCode::InputUnavailable => 3,
         DiagnosticCode::InvalidIndentation => 2,
-        DiagnosticCode::CapabilityDenied => 4,
+        DiagnosticCode::CapabilityDenied | DiagnosticCode::InvalidPolicy => 4,
         DiagnosticCode::InternalError => 5,
     }
 }
@@ -421,14 +432,27 @@ fn report_analysis(
 }
 
 fn inspect_syntax(path: PathBuf, mode: SyntaxMode) -> ExitCode {
-    inspect_syntax_with_format(path, mode, DiagnosticFormat::Human)
+    inspect_syntax_with_format(path, mode, DiagnosticFormat::Human, None)
 }
 
 fn inspect_syntax_with_format(
     path: PathBuf,
     mode: SyntaxMode,
     format: DiagnosticFormat,
+    policy_path: Option<&Path>,
 ) -> ExitCode {
+    let base = Authority::console();
+    let authority = if let Some(policy_path) = policy_path {
+        match policy::load(policy_path) {
+            Ok(policy) => policy.restrict(base),
+            Err(error) => {
+                return report_analysis(&path, None, vec![error], false, format, mode, &[]);
+            }
+        }
+    } else {
+        base
+    };
+
     let source = match load_source_file(&path) {
         Ok(source) => source,
 
@@ -482,9 +506,15 @@ fn inspect_syntax_with_format(
             ExitCode::SUCCESS
         }
 
-        SyntaxMode::Check | SyntaxMode::Run => {
-            inspect_semantics(program, &path, &source, mode, format)
-        }
+        SyntaxMode::Check | SyntaxMode::Run => inspect_semantics(
+            program,
+            &path,
+            &source,
+            mode,
+            format,
+            authority,
+            policy_path.is_some(),
+        ),
     }
 }
 
@@ -504,6 +534,7 @@ fn print_help() {
     println!("  check FILE --format human|json");
     println!("  run FILE --format human|json");
     println!("  FILE.abs --format human|json");
+    println!("  --policy FILE, -p FILE   Restrict check/run with an explicit TOML policy");
 }
 
 #[cfg(test)]
@@ -534,6 +565,7 @@ mod tests {
             (DiagnosticCode::EndOfInput, 3),
             (DiagnosticCode::InputUnavailable, 3),
             (DiagnosticCode::CapabilityDenied, 4),
+            (DiagnosticCode::InvalidPolicy, 4),
             (DiagnosticCode::InternalError, 5),
         ];
 

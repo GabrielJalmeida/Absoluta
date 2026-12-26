@@ -1,0 +1,10 @@
+# Explicit policy: no interactive input, output permitted within bounds.
+policy_version = 1
+
+[console]
+read = false
+write = true
+
+[limits]
+max_steps = 100000
+max_output_bytes = 65536

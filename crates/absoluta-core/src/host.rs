@@ -60,6 +60,14 @@ impl CapabilitySet {
         }
     }
 
+    /// Effective grants are the intersection of the trusted grant and the ceiling.
+    pub const fn intersection(self, ceiling: Self) -> Self {
+        Self {
+            console_read: self.console_read && ceiling.console_read,
+            console_write: self.console_write && ceiling.console_write,
+        }
+    }
+
     fn authorize(self, request: EffectRequest) -> Result<(), Diagnostic> {
         // Scope is exact for the only two implemented targets. A future
         // adapter must validate concrete resource identity as well as kind.
@@ -250,6 +258,23 @@ mod tests {
         assert!(!write.allows(Effect::ConsoleRead));
         assert!(write.allows(Effect::ConsoleWrite));
         assert_eq!(read.with(Effect::ConsoleWrite), CapabilitySet::console());
+    }
+
+    #[test]
+    fn intersection_never_amplifies_authority() {
+        let read = CapabilitySet::none().with(Effect::ConsoleRead);
+        let write = CapabilitySet::none().with(Effect::ConsoleWrite);
+        for grant in [CapabilitySet::none(), read, write, CapabilitySet::console()] {
+            for ceiling in [CapabilitySet::none(), read, write, CapabilitySet::console()] {
+                let effective = grant.intersection(ceiling);
+                for effect in [Effect::ConsoleRead, Effect::ConsoleWrite] {
+                    assert_eq!(
+                        effective.allows(effect),
+                        grant.allows(effect) && ceiling.allows(effect)
+                    );
+                }
+            }
+        }
     }
 
     #[test]

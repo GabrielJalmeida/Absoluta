@@ -2,7 +2,7 @@
 
 Linguagem de programação autoral escrita em Rust, com sintaxe simples, tipagem estática forte e execução determinística. Uma linguagem para expressar intenções com controle: código quando há certeza; IA explícita quando houver interpretação (etapa futura).
 
-**Estado:** 0.1.0 de desenvolvimento · spec 0.1-draft · F4a/S2 tecnicamente concluída; 454 testes aprovados em debug e release offline no Windows x86_64 MSVC. Catálogo RF06 consolidado (09365ec). F4b.1 concluída tecnicamente: 485 testes release offline aprovados; Core debug 400/400. Não é um release estável nem um sandbox.
+**Estado:** 0.1.0 de desenvolvimento · spec 0.1-draft · F4a/S2 tecnicamente concluída; 454 testes aprovados em debug e release offline no Windows x86_64 MSVC. Catálogo RF06 consolidado (09365ec). F4b.1 concluída tecnicamente: 485 testes release offline aprovados; Core debug 400/400, commit a801ef0. F4b.2a: política TOML de console e limites, 508 testes debug aprovados. F4b.2b: escopos lexicais, 523/523 testes release offline, Core debug 416/416, Clippy e build release aprovados; commit/push F4b.2 pendentes. Não é um release estável nem um sandbox.
 
 ## Primeiro programa
 
@@ -80,6 +80,7 @@ cargo run --quiet -p absoluta-cli -- examples/core/functions.abs
 | absoluta run FILE.abs | Executar explicitamente |
 | absoluta check FILE.abs | Verificar sintaxe/nomes/tipos sem execução ou stdin |
 | absoluta check FILE.abs --format json | Diagnósticos JSON v1 e requisitos de efeitos de console |
+| absoluta FILE.abs --policy FILE.toml | Política restritiva de console/limites (F4b.2a; -p também aceito) |
 | absoluta run FILE.abs --format json | Diagnósticos JSON Lines em stderr |
 | absoluta tokens FILE.abs | Inspecionar tokens |
 | absoluta ast FILE.abs | Inspecionar AST |
@@ -119,7 +120,7 @@ cargo test --workspace --release --locked --offline
 cargo build --workspace --release --locked --offline
 ```
 
-Último checkpoint comprovado: 485 testes release offline (400 Core + 85 CLI), 400 Core debug no trecho de log final, Clippy sem avisos e build release offline aprovados em F4b.1b. F4b.1a: 470 testes debug integrais. Commit/push F4b.1 pendentes. Linux/CI, auditoria e corpus independente não comprovados.
+Checkpoint F4b.1: 485 testes release offline (400 Core + 85 CLI), 400 Core debug no trecho de log final, Clippy sem avisos e build release offline aprovados em F4b.1b. F4b.1a: 470 testes debug integrais. Commit/push F4b.1 confirmados (a801ef0); F4b.2a: 508 testes debug aprovados (401 Core + 107 CLI), check/fmt/Clippy e autorização manual confirmados. F4b.2b: 523/523 release offline (416 Core + 107 CLI), 416 Core debug no trecho recebido, Clippy e build release offline aprovados. Linux/CI, auditoria e corpus independente não comprovados.
 
 ## Documentação e direção
 
@@ -135,6 +136,9 @@ cargo build --workspace --release --locked --offline
 - [F4b.1a — análise de efeitos](docs/F4b1_EFEITOS.md)
 - [F4b.1b — autorização de console](docs/F4b1_AUTORIZACAO.md)
 
-Próximo gate: registrar checkpoint F4b.1; depois F4b.2 (policy e flags), dry-run, filesystem seguro e F4c (CSV fictício). IA, browser, módulos, tabelas e permissões de arquivos ainda não são funcionalidades implementadas. A publicação será deliberada pelo autor após os gates; licença pública ainda não definida.
+- [F4b.2a — política TOML](docs/F4b2_POLICY.md)
+- [F4b.2b — escopos lexicais de arquivos](docs/F4b2_ESCOPO_ARQUIVOS.md)
+
+Próximo gate: commitar e publicar no remoto privado o checkpoint F4b.2; depois F4b.3 (dry-run), filesystem seguro e F4c (CSV fictício). Os nomes futuros --read/-r e --write/-w já foram aprovados, mas as flags são rejeitadas até existir adapter seguro. IA, browser, módulos, tabelas e permissões de arquivos ainda não são funcionalidades implementadas. A publicação será deliberada pelo autor após os gates; licença pública ainda não definida.
 
 Autoria: Gabriel José de Almeida, com assistência de IA.

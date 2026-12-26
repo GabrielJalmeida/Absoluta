@@ -1,0 +1,555 @@
+//! Pure, portable lexical scope decisions for future filesystem adapters.
+//!
+//! No filesystem is opened here. WithinScope means only that a validated
+//! relative name is within the requested lexical ceiling. It is not a
+//! guarantee about the identity of an opened file or directory, and must
+//! never be used alone to authorize OS I/O.
+
+pub const MAX_PATH_BYTES: usize = 4096;
+pub const MAX_PATH_COMPONENT_BYTES: usize = 255;
+pub const MAX_PATH_COMPONENTS: usize = 64;
+pub const MAX_FILE_GRANTS: usize = 64;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PathError {
+    Empty,
+    Absolute,
+    TooLong,
+    TooManyComponents,
+    InvalidComponent,
+    ReservedName,
+}
+
+/// A nonempty relative path, normalized only by treating slash and
+/// backslash as separators. No dot resolution, case folding, Unicode
+/// normalization, environment expansion or URL decoding is performed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelativePath {
+    normalized: String,
+}
+
+impl RelativePath {
+    pub fn parse(input: &str) -> Result<Self, PathError> {
+        if input.is_empty() {
+            return Err(PathError::Empty);
+        }
+        if input.len() > MAX_PATH_BYTES {
+            return Err(PathError::TooLong);
+        }
+        if input.starts_with('/') || input.starts_with('\\') {
+            return Err(PathError::Absolute);
+        }
+
+        // Reject Windows drive-relative and drive-absolute forms even on
+        // Linux, along with ADS/URI colon syntax.
+        for (index, component) in input.split(['/', '\\']).enumerate() {
+            if index >= MAX_PATH_COMPONENTS {
+                return Err(PathError::TooManyComponents);
+            }
+            validate_component(component)?;
+        }
+
+        Ok(Self {
+            normalized: input.replace('\\', "/"),
+        })
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.normalized
+    }
+
+    /// These names, not the original input and not a joined raw OS path,
+    /// are the components a future handle-relative adapter must consume.
+    pub fn components(&self) -> impl Iterator<Item = &str> {
+        self.normalized.split('/')
+    }
+
+    fn strict_descendant_of(&self, root: &Self) -> bool {
+        // A prefix alone is not enough: "entrada_extra" is not inside
+        // "entrada". Separator normalization already happened at parse.
+        self.normalized
+            .strip_prefix(root.normalized.as_str())
+            .is_some_and(|suffix| suffix.starts_with('/'))
+    }
+
+    fn overlaps_directory(&self, other: &Self) -> bool {
+        self == other || self.strict_descendant_of(other) || other.strict_descendant_of(self)
+    }
+
+    fn can_have_child(&self) -> bool {
+        // At least a separator and one byte are needed for a file name.
+        self.normalized.len() <= MAX_PATH_BYTES - 2
+            && self.components().count() < MAX_PATH_COMPONENTS
+    }
+}
+
+fn validate_component(component: &str) -> Result<(), PathError> {
+    if component.is_empty()
+        || component == "."
+        || component == ".."
+        || component.starts_with(' ')
+        || component.ends_with([' ', '.'])
+    {
+        return Err(PathError::InvalidComponent);
+    }
+    if component.len() > MAX_PATH_COMPONENT_BYTES {
+        return Err(PathError::TooLong);
+    }
+    if component.chars().any(|character| {
+        character.is_control()
+            || matches!(
+                character,
+                ':' | '*' | '?' | '"' | '<' | '>' | '|' | '~'
+                    | '\u{061c}' | '\u{200e}' | '\u{200f}'
+                    | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+            )
+    }) {
+        return Err(PathError::InvalidComponent);
+    }
+
+    // Device names remain reserved when followed by extensions and use
+    // case-insensitive matching. Reject common superscript digit forms,
+    // legacy console devices and padded stems as well.
+    let stem = component
+        .split('.')
+        .next()
+        .unwrap_or(component)
+        .trim_end_matches(' ')
+        .to_ascii_uppercase();
+    if matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" | "CLOCK$"
+    ) || stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"))
+        .is_some_and(|suffix| {
+            matches!(
+                suffix,
+                "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+            )
+        })
+    {
+        return Err(PathError::ReservedName);
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileOperation {
+    Read,
+    WriteNew,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GrantError {
+    TooManyRoots,
+    RootCannotContainFile,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DirectoryGrant {
+    operation: FileOperation,
+    root: RelativePath,
+}
+
+/// Intended for trusted host configuration only. The empty set grants
+/// nothing. Repeated identical roots are idempotent and the number of
+/// unique entries is bounded. Read and WriteNew never imply each other.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct FileGrants {
+    entries: Vec<DirectoryGrant>,
+}
+
+impl FileGrants {
+    pub fn grant_directory(
+        &mut self,
+        operation: FileOperation,
+        root: RelativePath,
+    ) -> Result<(), GrantError> {
+        if !root.can_have_child() {
+            return Err(GrantError::RootCannotContainFile);
+        }
+        let entry = DirectoryGrant { operation, root };
+        if self.entries.contains(&entry) {
+            return Ok(());
+        }
+        if self.entries.len() >= MAX_FILE_GRANTS {
+            return Err(GrantError::TooManyRoots);
+        }
+        self.entries.push(entry);
+        Ok(())
+    }
+
+    fn contains(&self, operation: FileOperation, target: &RelativePath) -> bool {
+        self.entries
+            .iter()
+            .any(|entry| entry.operation == operation && target.strict_descendant_of(&entry.root))
+    }
+
+    fn overlaps(&self, operation: FileOperation, ceiling: Option<&Self>) -> bool {
+        self.entries
+            .iter()
+            .filter(|entry| entry.operation == operation)
+            .any(|entry| {
+                ceiling.is_none_or(|ceiling| {
+                    ceiling.entries.iter().any(|other| {
+                        other.operation == operation && entry.root.overlaps_directory(&other.root)
+                    })
+                })
+            })
+    }
+}
+
+/// Whether static analysis knows the precise validated target, or must
+/// wait for a runtime value. Dynamic never means wildcard permission.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileTarget<'a> {
+    Known(&'a RelativePath),
+    Dynamic,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScopeDecision {
+    /// Lexical scope match ONLY; adapter still has to enforce real object identity.
+    WithinScope,
+    /// Potentially eligible; validate the concrete path and handle at runtime.
+    NeedsConcreteTarget,
+    Denied,
+}
+
+/// Intersection of explicit directory grants and an optional policy ceiling.
+/// None means no additional policy restriction, not an automatic grant.
+/// Some(empty) denies all. Neither a static decision nor this struct
+/// carries an OS handle or grants permission to bypass adapter checks.
+pub struct FileScope<'a> {
+    grants: &'a FileGrants,
+    ceiling: Option<&'a FileGrants>,
+}
+
+impl<'a> FileScope<'a> {
+    pub fn new(grants: &'a FileGrants, ceiling: Option<&'a FileGrants>) -> Self {
+        Self { grants, ceiling }
+    }
+
+    pub fn contains(&self, operation: FileOperation, target: &RelativePath) -> bool {
+        self.grants.contains(operation, target)
+            && self
+                .ceiling
+                .is_none_or(|ceiling| ceiling.contains(operation, target))
+    }
+
+    pub fn preflight(&self, operation: FileOperation, target: FileTarget<'_>) -> ScopeDecision {
+        match target {
+            FileTarget::Known(path) if self.contains(operation, path) => ScopeDecision::WithinScope,
+            FileTarget::Dynamic if self.grants.overlaps(operation, self.ceiling) => {
+                ScopeDecision::NeedsConcreteTarget
+            }
+            FileTarget::Known(_) | FileTarget::Dynamic => ScopeDecision::Denied,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn path(text: &str) -> RelativePath {
+        RelativePath::parse(text).unwrap()
+    }
+
+    fn grants(operation: FileOperation, root: &str) -> FileGrants {
+        let mut grants = FileGrants::default();
+        grants.grant_directory(operation, path(root)).unwrap();
+        grants
+    }
+
+    #[test]
+    fn accepts_portable_relative_paths_with_unicode_and_spaces() {
+        let validated = path("entrada/dados São Paulo.csv");
+        assert_eq!(validated.as_str(), "entrada/dados São Paulo.csv");
+        assert_eq!(
+            validated.components().collect::<Vec<_>>(),
+            ["entrada", "dados São Paulo.csv"]
+        );
+        assert_eq!(
+            path("entrada\\sub/dados.csv"),
+            path("entrada/sub/dados.csv")
+        );
+        assert_eq!(
+            path(".relatorios/2026.csv").as_str(),
+            ".relatorios/2026.csv"
+        );
+    }
+
+    #[test]
+    fn rejects_absolute_drive_relative_unc_and_device_paths() {
+        for invalid in [
+            "/etc/passwd",
+            "\\Windows\\system.ini",
+            "C:/dados.csv",
+            "c:\\dados.csv",
+            "C:dados.csv",
+            "//server/share/dados.csv",
+            "\\\\server\\share\\dados.csv",
+            "\\\\?\\C:\\dados.csv",
+            "\\\\.\\NUL",
+            "//?/GLOBALROOT/Device",
+        ] {
+            assert!(RelativePath::parse(invalid).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn rejects_traversal_instead_of_normalizing_it() {
+        for invalid in [
+            "",
+            ".",
+            "..",
+            "./entrada",
+            "../dados.csv",
+            "entrada/../segredo.csv",
+            "entrada\\..\\segredo.csv",
+            "entrada/./dados.csv",
+            "entrada//dados.csv",
+            "entrada/",
+            "entrada\\",
+            "entrada/\\dados.csv",
+        ] {
+            assert!(RelativePath::parse(invalid).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn rejects_ambiguous_windows_names_and_unsafe_characters() {
+        for invalid in [
+            "entrada/ficheiro:fluxo",
+            "entrada/*.csv",
+            "entrada/?.csv",
+            "entrada/a|b",
+            "entrada/a<b",
+            "entrada/a>b",
+            "entrada/a\"b",
+            "entrada/a.csv.",
+            "entrada/a.csv ",
+            "entrada/ nome.csv",
+            "entrada/NOME~1.CSV",
+            "entrada/a\u{0000}b",
+            "entrada/a\nb",
+            "entrada/a\u{202e}b",
+        ] {
+            assert!(RelativePath::parse(invalid).is_err(), "{invalid:?}");
+        }
+    }
+
+    #[test]
+    fn rejects_reserved_device_names_with_extensions_and_case_variants() {
+        for invalid in [
+            "CON",
+            "nul.csv",
+            "entrada/PRN.txt",
+            "entrada/aux.TXT",
+            "entrada/COM1.csv",
+            "entrada/lpt9.dat",
+            "entrada/LPT².csv",
+            "entrada/com¹.txt",
+            "entrada/COM³",
+            "entrada/CONIN$.txt",
+            "entrada/CONOUT$",
+            "entrada/CLOCK$",
+            "entrada/NUL .csv",
+        ] {
+            assert_eq!(
+                RelativePath::parse(invalid),
+                Err(PathError::ReservedName),
+                "{invalid}"
+            );
+        }
+        for valid in [
+            "conjunto.csv",
+            "entrada/com10.csv",
+            "entrada/lpt.csv",
+            "entrada/normal.txt",
+        ] {
+            assert!(RelativePath::parse(valid).is_ok());
+        }
+    }
+
+    #[test]
+    fn bounds_path_length_component_length_and_component_count() {
+        assert!(RelativePath::parse(&"a".repeat(MAX_PATH_COMPONENT_BYTES)).is_ok());
+        assert_eq!(
+            RelativePath::parse(&"a".repeat(MAX_PATH_COMPONENT_BYTES + 1)),
+            Err(PathError::TooLong)
+        );
+        assert_eq!(
+            RelativePath::parse(&"a".repeat(MAX_PATH_BYTES + 1)),
+            Err(PathError::TooLong)
+        );
+        let deep = vec!["x"; MAX_PATH_COMPONENTS].join("/");
+        assert!(RelativePath::parse(&deep).is_ok());
+        assert_eq!(
+            RelativePath::parse(&format!("{deep}/x")),
+            Err(PathError::TooManyComponents)
+        );
+        // The cap is in UTF-8 bytes, not character count.
+        assert_eq!(
+            RelativePath::parse(&"é".repeat(128)),
+            Err(PathError::TooLong)
+        );
+    }
+
+    #[test]
+    fn rejects_unusable_grant_roots_at_depth_limit() {
+        let deep = vec!["x"; MAX_PATH_COMPONENTS].join("/");
+        let mut grants = FileGrants::default();
+        assert_eq!(
+            grants.grant_directory(FileOperation::Read, path(&deep)),
+            Err(GrantError::RootCannotContainFile)
+        );
+    }
+
+    #[test]
+    fn denies_by_default_even_with_permissive_policy_ceiling() {
+        let empty = FileGrants::default();
+        let ceiling = grants(FileOperation::Read, "entrada");
+        let scope = FileScope::new(&empty, Some(&ceiling));
+        assert_eq!(
+            scope.preflight(
+                FileOperation::Read,
+                FileTarget::Known(&path("entrada/dados.csv"))
+            ),
+            ScopeDecision::Denied
+        );
+        assert_eq!(
+            scope.preflight(FileOperation::Read, FileTarget::Dynamic),
+            ScopeDecision::Denied
+        );
+    }
+
+    #[test]
+    fn grants_only_strict_descendants_and_not_similar_string_prefixes() {
+        let granted = grants(FileOperation::Read, "entrada");
+        let scope = FileScope::new(&granted, None);
+        for valid in ["entrada/a.csv", "entrada/sub/b.csv", "entrada\\sub\\c.csv"] {
+            assert!(scope.contains(FileOperation::Read, &path(valid)));
+        }
+        for invalid in [
+            "entrada",
+            "entrada2/a.csv",
+            "entrada-extra/a.csv",
+            "Entrada/a.csv",
+            "x/entrada/a.csv",
+        ] {
+            assert!(!scope.contains(FileOperation::Read, &path(invalid)));
+        }
+    }
+
+    #[test]
+    fn read_and_write_new_never_imply_each_other() {
+        let mut granted = grants(FileOperation::Read, "entrada");
+        granted
+            .grant_directory(FileOperation::WriteNew, path("saida"))
+            .unwrap();
+        let scope = FileScope::new(&granted, None);
+        assert!(scope.contains(FileOperation::Read, &path("entrada/a.csv")));
+        assert!(!scope.contains(FileOperation::WriteNew, &path("entrada/a.csv")));
+        assert!(scope.contains(FileOperation::WriteNew, &path("saida/a.csv")));
+        assert!(!scope.contains(FileOperation::Read, &path("saida/a.csv")));
+    }
+
+    #[test]
+    fn intersects_narrower_and_broader_directory_ceilings() {
+        let broad = grants(FileOperation::Read, "entrada");
+        let narrow = grants(FileOperation::Read, "entrada/2026");
+        for scope in [
+            FileScope::new(&broad, Some(&narrow)),
+            FileScope::new(&narrow, Some(&broad)),
+        ] {
+            assert!(scope.contains(FileOperation::Read, &path("entrada/2026/a.csv")));
+            assert!(!scope.contains(FileOperation::Read, &path("entrada/2025/a.csv")));
+            assert!(!scope.contains(FileOperation::Read, &path("entrada/2026")));
+        }
+    }
+
+    #[test]
+    fn empty_or_disjoint_ceiling_removes_scope_even_for_dynamic_targets() {
+        let granted = grants(FileOperation::Read, "entrada");
+        let empty = FileGrants::default();
+        let disjoint = grants(FileOperation::Read, "entrada_extra");
+        let wrong_action = grants(FileOperation::WriteNew, "entrada");
+        for ceiling in [&empty, &disjoint, &wrong_action] {
+            let scope = FileScope::new(&granted, Some(ceiling));
+            assert_eq!(
+                scope.preflight(FileOperation::Read, FileTarget::Dynamic),
+                ScopeDecision::Denied
+            );
+            assert_eq!(
+                scope.preflight(
+                    FileOperation::Read,
+                    FileTarget::Known(&path("entrada/a.csv"))
+                ),
+                ScopeDecision::Denied
+            );
+        }
+    }
+
+    #[test]
+    fn dynamic_target_requires_concrete_revalidation_and_does_not_grant_wildcard() {
+        let granted = grants(FileOperation::Read, "entrada");
+        let ceiling = grants(FileOperation::Read, "entrada/autorizado");
+        let scope = FileScope::new(&granted, Some(&ceiling));
+        assert_eq!(
+            scope.preflight(FileOperation::Read, FileTarget::Dynamic),
+            ScopeDecision::NeedsConcreteTarget
+        );
+        assert_eq!(
+            scope.preflight(
+                FileOperation::Read,
+                FileTarget::Known(&path("entrada/autorizado/a.csv"))
+            ),
+            ScopeDecision::WithinScope
+        );
+        assert_eq!(
+            scope.preflight(
+                FileOperation::Read,
+                FileTarget::Known(&path("entrada/outro/a.csv"))
+            ),
+            ScopeDecision::Denied
+        );
+        assert!(!scope.contains(FileOperation::WriteNew, &path("entrada/autorizado/a.csv")));
+    }
+
+    #[test]
+    fn no_policy_never_converts_dynamic_target_to_confirmed_permission() {
+        let granted = grants(FileOperation::Read, "entrada");
+        let scope = FileScope::new(&granted, None);
+        assert_eq!(
+            scope.preflight(FileOperation::Read, FileTarget::Dynamic),
+            ScopeDecision::NeedsConcreteTarget
+        );
+        assert_eq!(
+            scope.preflight(FileOperation::WriteNew, FileTarget::Dynamic),
+            ScopeDecision::Denied
+        );
+    }
+
+    #[test]
+    fn duplicate_grants_are_idempotent_and_distinct_roots_are_bounded() {
+        let mut granted = FileGrants::default();
+        for index in 0..MAX_FILE_GRANTS {
+            granted
+                .grant_directory(FileOperation::Read, path(&format!("dir{index}")))
+                .unwrap();
+        }
+        granted
+            .grant_directory(FileOperation::Read, path("dir0"))
+            .unwrap();
+        assert_eq!(
+            granted.grant_directory(FileOperation::Read, path("extra")),
+            Err(GrantError::TooManyRoots)
+        );
+        let scope = FileScope::new(&granted, None);
+        assert!(scope.contains(FileOperation::Read, &path("dir0/a.csv")));
+        assert!(!scope.contains(FileOperation::Read, &path("extra/a.csv")));
+    }
+}

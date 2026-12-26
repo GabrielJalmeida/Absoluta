@@ -10,6 +10,7 @@ mod token;
 
 pub mod checker;
 pub mod effects;
+pub mod file_scope;
 pub mod host;
 pub mod intent;
 pub mod interpreter;

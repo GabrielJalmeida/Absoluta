@@ -25,6 +25,7 @@ pub enum DiagnosticCode {
     InputUnavailable,
     UnsupportedFeature,
     CapabilityDenied,
+    InvalidPolicy,
 }
 
 impl DiagnosticCode {
@@ -53,6 +54,7 @@ impl DiagnosticCode {
             Self::InputUnavailable => "ABS-RUN-007",
             Self::UnsupportedFeature => "ABS-SEM-001",
             Self::CapabilityDenied => "ABS-CAP-001",
+            Self::InvalidPolicy => "ABS-CAP-004",
         }
     }
 }
@@ -142,5 +144,6 @@ mod tests {
         assert_eq!(DiagnosticCode::InputUnavailable.as_str(), "ABS-RUN-007");
         assert_eq!(DiagnosticCode::UnsupportedFeature.as_str(), "ABS-SEM-001");
         assert_eq!(DiagnosticCode::CapabilityDenied.as_str(), "ABS-CAP-001");
+        assert_eq!(DiagnosticCode::InvalidPolicy.as_str(), "ABS-CAP-004");
     }
 }

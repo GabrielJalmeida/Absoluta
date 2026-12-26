@@ -1,4 +1,4 @@
-use absoluta_core::{Diagnostic, Requirement, SourceFile};
+use absoluta_core::{Diagnostic, DiagnosticCode, Requirement, SourceFile};
 use serde_json::{Value, json};
 
 const SCHEMA_VERSION: u32 = 1;
@@ -58,13 +58,19 @@ pub fn check_report(
     truncated: bool,
     requirements: &[Requirement],
 ) -> Value {
+    let complete_requirements = !truncated
+        && diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.code == DiagnosticCode::CapabilityDenied);
     let diagnostics: Vec<Value> = diagnostics
         .iter()
         .map(|diagnostic| diagnostic_json(diagnostic, file, source))
         .collect();
 
-    // A failed check never claims a complete requirements analysis.
-    let requirements: Vec<Value> = if diagnostics.is_empty() && !truncated {
+    // A policy denial comes after successful, complete static analysis;
+    // do not discard the requirements the user needs to inspect. Other
+    // failures must not claim a complete analysis.
+    let requirements: Vec<Value> = if complete_requirements {
         requirements
             .iter()
             .map(|requirement| requirement_json(requirement, source))
