@@ -649,6 +649,54 @@ impl<'a> Resolver<'a> {
                 right: Box::new(self.expression(*right)?),
             },
 
+            LoweredExprKind::NamedCommand {
+                callee,
+                first,
+                options,
+            } => {
+                let builtin = Builtin::lookup(&callee).ok_or_else(|| {
+                    let (code, message) =
+                        if self.functions.contains_key(&callee) || self.lookup(&callee).is_some() {
+                            (
+                                DiagnosticCode::InvalidSignature,
+                                "named command options require a supported builtin",
+                            )
+                        } else {
+                            (
+                                DiagnosticCode::UndefinedName,
+                                "undefined callable in named command",
+                            )
+                        };
+                    Diagnostic::error(code, message, Some(span))
+                })?;
+                let spec = builtin.spec();
+                if spec.command_options.is_empty() || options.len() != spec.command_options.len() {
+                    return Err(Diagnostic::error(
+                        DiagnosticCode::InvalidSignature,
+                        format!("invalid named options for '{}'", spec.name),
+                        Some(span),
+                    ));
+                }
+                for (option, expected) in options.iter().zip(spec.command_options) {
+                    if option.name != *expected {
+                        return Err(Diagnostic::error(
+                            DiagnosticCode::InvalidSignature,
+                            format!("expected command option '{expected}:'"),
+                            Some(option.name_span),
+                        ));
+                    }
+                }
+                let mut args = Vec::with_capacity(1 + options.len());
+                args.push(self.expression(*first)?);
+                for option in options {
+                    args.push(self.expression(option.value)?);
+                }
+                ResolvedExprKind::Call {
+                    callee: builtin,
+                    args,
+                }
+            }
+
             LoweredExprKind::Call { callee, args } => {
                 let builtin = Builtin::lookup(&callee);
                 let function = self.functions.get(&callee).copied();

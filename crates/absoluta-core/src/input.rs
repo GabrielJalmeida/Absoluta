@@ -9,6 +9,8 @@ use crate::value::Value;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputError {
     Unavailable,
+    /// A simulated read needs a value not supplied by the fixture.
+    UnknownFixture,
     Io,
     TooLarge,
 }

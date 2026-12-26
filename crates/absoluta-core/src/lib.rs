@@ -1,4 +1,5 @@
 mod diag;
+mod file_sim;
 mod float;
 mod infer;
 mod input;
@@ -9,7 +10,15 @@ mod syntax;
 mod token;
 
 pub mod checker;
+pub mod dry_run;
 pub mod effects;
+pub mod file_budget;
+pub mod file_journal;
+#[cfg(feature = "experimental-files")]
+pub mod file_port;
+pub mod file_project;
+pub mod file_reconcile;
+pub mod file_run;
 pub mod file_scope;
 pub mod host;
 pub mod intent;
@@ -24,6 +33,10 @@ pub use checker::{
     check_program,
 };
 pub use diag::{Diagnostic, DiagnosticCode, Severity};
+pub use dry_run::{
+    DryRunReport, DryRunStatus, FileDryRunConfig, FileDryRunReport, FileFixture, FileFixtureEntry,
+    dry_run_program, dry_run_program_with_files,
+};
 pub use effects::{Condition, EffectTarget, Requirement, analyze_effects};
 pub use float::FiniteFloat;
 pub use host::CapabilitySet;
@@ -44,8 +57,8 @@ pub use resolve::{
 };
 pub use source::{FileId, MAX_SOURCE_BYTES, Position, SourceError, SourceFile, Span};
 pub use syntax::{
-    BinaryOp, CallStyle, Expr, ExprKind, FunctionDecl, Parameter, Program, ScalarType, Stmt,
-    StmtKind, TextPart, UnaryOp,
+    BinaryOp, CallStyle, Expr, ExprKind, FunctionDecl, NamedArgument, Parameter, Program,
+    ScalarType, Stmt, StmtKind, TextPart, UnaryOp,
 };
 pub use token::{Token, TokenKind};
 pub use types::Type;

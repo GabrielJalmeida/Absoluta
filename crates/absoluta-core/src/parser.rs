@@ -2,8 +2,8 @@ use crate::diag::{Diagnostic, DiagnosticCode};
 use crate::lexer::lex;
 use crate::source::{SourceFile, Span};
 use crate::syntax::{
-    BinaryOp, CallStyle, Expr, ExprKind, FunctionDecl, Parameter, Program, ScalarType, Stmt,
-    StmtKind, TextPart, UnaryOp,
+    BinaryOp, CallStyle, Expr, ExprKind, FunctionDecl, NamedArgument, Parameter, Program,
+    ScalarType, Stmt, StmtKind, TextPart, UnaryOp,
 };
 use crate::token::{Token, TokenKind};
 
@@ -23,6 +23,7 @@ const MAX_PARSE_DIAGNOSTICS: usize = 32;
 const MAX_INTERPOLATION_FIELDS: usize = 4_096;
 // Provisional bound for the future signature and frame machinery.
 const MAX_FUNCTION_PARAMETERS: usize = 32;
+const MAX_COMMAND_OPTIONS: usize = 16;
 
 #[derive(Debug)]
 pub struct ParseReport {
@@ -914,6 +915,48 @@ impl Parser<'_> {
         // with a negative argument. Use f(-b) for such calls.
         let call = self.rhs(!allow_implicit, depth)?;
 
+        // The read/from surface is a binding instruction, analogous to
+        // ask. Reuse the generic command grammar, but only at statement
+        // position. Its first argument must name a variable, not read it.
+        if let ExprKind::NamedCommand {
+            callee, options, ..
+        } = &call.expr.kind
+            && callee == "read"
+            && options.iter().any(|option| option.name == "from")
+        {
+            let span = call.expr.span;
+            let ExprKind::NamedCommand {
+                first, mut options, ..
+            } = call.expr.kind
+            else {
+                return Err(syntax_error("expected read binding", span));
+            };
+            let ExprKind::Name(name) = first.kind else {
+                return Err(syntax_error(
+                    "read requires a variable name before from:",
+                    first.span,
+                ));
+            };
+            if options.len() != 1 || options[0].name != "from" {
+                return Err(syntax_error(
+                    "read binding expects exactly one from: option",
+                    span,
+                ));
+            }
+            let option = options
+                .pop()
+                .ok_or_else(|| syntax_error("missing from: path", span))?;
+            return Ok(Stmt {
+                kind: StmtKind::Read {
+                    name,
+                    name_span: first.span,
+                    from_span: option.name_span,
+                    path: Box::new(option.value),
+                },
+                span,
+            });
+        }
+
         if self.peek()?.kind == TokenKind::Assign {
             let ExprKind::Index { target, index } = call.expr.kind else {
                 return Err(syntax_error(
@@ -942,7 +985,10 @@ impl Parser<'_> {
             });
         }
 
-        if !matches!(&call.expr.kind, ExprKind::Call { .. }) {
+        if !matches!(
+            &call.expr.kind,
+            ExprKind::Call { .. } | ExprKind::NamedCommand { .. }
+        ) {
             if allow_implicit {
                 return Ok(Stmt {
                     span: call.expr.span,
@@ -981,19 +1027,56 @@ impl Parser<'_> {
 
             let argument = self.expression(0, nesting + 1, false)?;
 
-            let span = self.join_spans(callee_token.span, argument.expr.span)?;
+            let mut last_span = argument.expr.span;
+            let mut depth = argument.depth + 1;
+            let mut options = Vec::new();
 
-            let depth = argument.depth + 1;
+            // Generic command suffix: NAME followed by a colon and a full
+            // expression. Neither the option name nor the callee is a
+            // keyword; only the semantic catalog decides which labels exist.
+            while self.peek()?.kind == TokenKind::Identifier
+                && self
+                    .peek_next()
+                    .is_some_and(|token| token.kind == TokenKind::Colon)
+            {
+                let label = self.peek()?;
+                if last_span.end_byte() >= label.span.start_byte() {
+                    return Err(syntax_error(
+                        "expected space before command option",
+                        label.span,
+                    ));
+                }
+                if options.len() >= MAX_COMMAND_OPTIONS {
+                    return Err(syntax_error("command option limit exceeded", label.span));
+                }
+                self.advance()?;
+                self.advance()?; // colon
+                let value = self.expression(0, nesting + 1, false)?;
+                depth = depth.max(value.depth + 1);
+                last_span = value.expr.span;
+                options.push(NamedArgument {
+                    name: self.token_text(label)?,
+                    name_span: label.span,
+                    value: value.expr,
+                });
+            }
 
-            return make_expr(
+            let span = self.join_spans(callee_token.span, last_span)?;
+            let kind = if options.is_empty() {
                 ExprKind::Call {
                     callee,
                     args: vec![argument.expr],
                     style: CallStyle::Command,
-                },
-                span,
-                depth,
-            );
+                }
+            } else {
+                ExprKind::NamedCommand {
+                    callee,
+                    first: Box::new(argument.expr),
+                    options,
+                }
+            };
+
+            return make_expr(kind, span, depth);
         }
 
         self.expression(0, nesting, false)

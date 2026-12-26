@@ -1,0 +1,4 @@
+# Sintaxe principal aprovada; check e simulate com --with são possíveis.
+# A execução permanece bloqueada até homologação E05.
+read dados from: "entrada/arquivo.txt"
+save dados to: "saida/arquivo.txt"

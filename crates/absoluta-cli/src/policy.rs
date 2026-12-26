@@ -66,6 +66,10 @@ fn invalid(message: &str) -> Diagnostic {
 }
 
 pub(crate) fn load(path: &Path) -> Result<Policy, Diagnostic> {
+    parse(&load_bytes(path)?)
+}
+
+fn load_bytes(path: &Path) -> Result<Vec<u8>, Diagnostic> {
     if path.extension() != Some(OsStr::new("toml")) {
         return Err(invalid("expected a .toml policy file"));
     }
@@ -95,10 +99,14 @@ pub(crate) fn load(path: &Path) -> Result<Policy, Diagnostic> {
     file.take((MAX_POLICY_BYTES + 1) as u64)
         .read_to_end(&mut bytes)
         .map_err(|_| invalid("unable to read policy file"))?;
-    parse(&bytes)
+    Ok(bytes)
 }
 
 fn parse(bytes: &[u8]) -> Result<Policy, Diagnostic> {
+    parse_base(&parse_table(bytes)?)
+}
+
+fn parse_table(bytes: &[u8]) -> Result<toml::Table, Diagnostic> {
     if bytes.len() > MAX_POLICY_BYTES {
         return Err(invalid("policy file exceeds byte limit"));
     }
@@ -107,11 +115,13 @@ fn parse(bytes: &[u8]) -> Result<Policy, Diagnostic> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     // Use the TOML parser rather than accepting a home-grown subset.
     // Its diagnostic may contain policy values: never echo it to the CLI.
-    let table = text
-        .parse::<toml::Table>()
-        .map_err(|_| invalid("invalid TOML policy (syntax or duplicate key)"))?;
+    text.parse::<toml::Table>()
+        .map_err(|_| invalid("invalid TOML policy (syntax or duplicate key)"))
+}
+
+fn parse_base(table: &toml::Table) -> Result<Policy, Diagnostic> {
     require_keys(
-        &table,
+        table,
         &["policy_version", "console", "limits"],
         "unknown top-level policy key",
     )?;
@@ -125,7 +135,7 @@ fn parse(bytes: &[u8]) -> Result<Policy, Diagnostic> {
     }
 
     let mut ceiling = CapabilitySet::none();
-    if let Some(console) = section(&table, "console")? {
+    if let Some(console) = section(table, "console")? {
         require_keys(console, &["read", "write"], "unknown console policy key")?;
         if boolean(console, "read")? {
             ceiling = ceiling.with(Effect::ConsoleRead);
@@ -136,7 +146,7 @@ fn parse(bytes: &[u8]) -> Result<Policy, Diagnostic> {
     }
 
     let mut limits = RuntimeLimits::default();
-    if let Some(configured) = section(&table, "limits")? {
+    if let Some(configured) = section(table, "limits")? {
         require_keys(
             configured,
             &[
@@ -177,6 +187,58 @@ fn parse(bytes: &[u8]) -> Result<Policy, Diagnostic> {
     }
 
     Ok(Policy { ceiling, limits })
+}
+
+/// The extended schema is accepted only by the explicitly enabled real
+/// file-run route. Ordinary check, run and simulation retain their
+/// original parser (no implicit file authority).
+#[cfg(all(feature = "experimental-files", any(windows, unix)))]
+pub(crate) fn load_for_files(
+    path: &Path,
+) -> Result<(Policy, absoluta_core::file_scope::FileGrants), Diagnostic> {
+    use absoluta_core::file_scope::{FileGrants, FileOperation, MAX_FILE_GRANTS, RelativePath};
+
+    let mut table = parse_table(&load_bytes(path)?)?;
+    let files = table.remove("fs");
+    let base = parse_base(&table)?;
+    let mut ceiling = FileGrants::default();
+    if let Some(files) = files {
+        let files = files
+            .as_table()
+            .ok_or_else(|| invalid("policy section 'fs' must be a table"))?;
+        require_keys(
+            files,
+            &["read_roots", "write_roots"],
+            "unknown filesystem policy key",
+        )?;
+        let mut count = 0;
+        for (key, op) in [
+            ("read_roots", FileOperation::Read),
+            ("write_roots", FileOperation::WriteNew),
+        ] {
+            let Some(value) = files.get(key) else {
+                continue;
+            };
+            let array = value
+                .as_array()
+                .ok_or_else(|| invalid("filesystem roots must be text arrays"))?;
+            count += array.len();
+            if count > MAX_FILE_GRANTS {
+                return Err(invalid("too many filesystem policy roots"));
+            }
+            for root in array {
+                let root = root
+                    .as_str()
+                    .ok_or_else(|| invalid("filesystem roots must be text"))?;
+                let root = RelativePath::parse(root)
+                    .map_err(|_| invalid("invalid filesystem policy root"))?;
+                ceiling
+                    .grant_directory(op, root)
+                    .map_err(|_| invalid("invalid filesystem policy root set"))?;
+            }
+        }
+    }
+    Ok((base, ceiling))
 }
 
 fn require_keys(table: &toml::Table, allowed: &[&str], message: &str) -> Result<(), Diagnostic> {

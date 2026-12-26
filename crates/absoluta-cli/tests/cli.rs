@@ -234,3 +234,32 @@ fn rejects_invalid_token_arguments() {
 
     assert_error(&run(&["tokens", "Cargo.toml"]), "ABS-CLI-001");
 }
+
+#[cfg(not(all(feature = "experimental-files", any(windows, unix))))]
+#[test]
+fn experimental_files_administration_is_absent_in_default_binary() {
+    let temp = TempDir::new();
+    fs::create_dir(temp.0.join("project")).unwrap();
+    fs::write(temp.0.join("project/main.abs"), "show 1").unwrap();
+    for action in ["init", "status"] {
+        let output = cli()
+            .current_dir(&temp.0)
+            .args(["files", action, "project/main.abs"])
+            .output()
+            .unwrap();
+        assert_error(&output, "ABS-CLI-001");
+        assert!(!temp.0.join("run-journal").exists());
+    }
+    for flag in ["-r", "--read", "-w", "--write"] {
+        let output = cli()
+            .current_dir(&temp.0)
+            .args(["project/main.abs", flag, "entrada"])
+            .output()
+            .unwrap();
+        assert_error(&output, "ABS-CLI-001");
+        assert!(!temp.0.join("run-journal").exists());
+    }
+    let help = run(&["--help"]);
+    assert_success(&help);
+    assert!(!String::from_utf8_lossy(&help.stdout).contains("files init"));
+}

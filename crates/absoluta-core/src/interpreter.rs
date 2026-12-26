@@ -87,6 +87,69 @@ pub fn run_program_with_capabilities(
     capabilities: CapabilitySet,
 ) -> Result<(), Diagnostic> {
     capabilities.preflight(program)?;
+    execute_program(program, AuthorizedHost::new(host, capabilities), limits)
+}
+
+/// Internal entry point for in-memory simulation. The public dry-run API
+/// constructs its own in-memory console; no caller can install a file adapter.
+pub(crate) fn run_program_with_simulated_files(
+    program: &CheckedProgram,
+    host: &mut impl RuntimeHost,
+    limits: RuntimeLimits,
+    capabilities: CapabilitySet,
+    files: &mut crate::file_sim::FileSimulation,
+) -> Result<(), Diagnostic> {
+    let plan = files.preflight(program, capabilities)?;
+    execute_program(
+        program,
+        AuthorizedHost::new(host, capabilities).with_files(files, plan),
+        limits,
+    )
+}
+
+/// Experimental trusted embedding and explicitly enabled local CLI only.
+/// The default CLI and dry-run never select this entry point. The supplied adapter is responsible for OS
+/// containment, physical budgets and its durable journal.
+#[cfg(feature = "experimental-files")]
+pub fn run_program_with_file_port(
+    program: &CheckedProgram,
+    host: &mut impl RuntimeHost,
+    limits: RuntimeLimits,
+    capabilities: CapabilitySet,
+    config: crate::file_port::FilePortConfig<'_>,
+) -> crate::file_port::FilePortReport {
+    use crate::file_port::{FilePortReport, FilePortSession};
+    let plan = match crate::file_sim::preflight_file_targets(
+        program,
+        capabilities,
+        config.grants,
+        config.ceiling,
+    ) {
+        Ok(plan) => plan,
+        Err(error) => {
+            return FilePortReport {
+                result: Err(error),
+                records: Vec::new(),
+            };
+        }
+    };
+    let mut session = FilePortSession::new(config);
+    let result = execute_program(
+        program,
+        AuthorizedHost::new(host, capabilities).with_files(&mut session, plan),
+        limits,
+    );
+    FilePortReport {
+        result,
+        records: session.records().to_vec(),
+    }
+}
+
+fn execute_program<'a>(
+    program: &'a CheckedProgram,
+    host: AuthorizedHost<'a, impl RuntimeHost>,
+    limits: RuntimeLimits,
+) -> Result<(), Diagnostic> {
     let mut slots = Vec::new();
 
     slots
@@ -98,7 +161,7 @@ pub fn run_program_with_capabilities(
 
     let mut interpreter = Interpreter {
         program,
-        host: AuthorizedHost::new(host, capabilities),
+        host,
         slots,
         active_calls: 0,
         limits,
@@ -499,6 +562,9 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
                     return Err(internal_error("invalid checked builtin signature", span));
                 }
                 match callee {
+                    // Only an explicitly installed, preflighted file session can authorize file calls.
+                    // The ordinary execution path still fails closed.
+                    Builtin::Read | Builtin::Save => self.file_call(*callee, args, span, depth)?,
                     Builtin::Show => {
                         let [argument] = args.as_slice() else {
                             return Err(internal_error("invalid checked show signature", span));
@@ -548,6 +614,45 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
         }
 
         Ok(result)
+    }
+
+    fn file_call(
+        &mut self,
+        callee: Builtin,
+        args: &[CheckedExpr],
+        span: Span,
+        depth: usize,
+    ) -> Result<Value, Diagnostic> {
+        self.host.require_files(span)?;
+        // The authorized host checks the actual path against the private
+        // per-site plan and the concrete scope immediately before the effect.
+        match (callee, args) {
+            (Builtin::Read, [path]) => {
+                let Value::Text(path) = self.expression(path, depth)? else {
+                    return Err(internal_error("invalid read path type", span));
+                };
+                let max_bytes = self.limits.max_text_bytes.min(self.remaining_text_bytes);
+                let text = self.host.read_file(&path, max_bytes, span)?;
+                charge_text(
+                    text.len(),
+                    self.limits.max_text_bytes,
+                    &mut self.remaining_text_bytes,
+                    span,
+                )?;
+                Ok(Value::Text(text))
+            }
+            (Builtin::Save, [content, path]) => {
+                let Value::Text(content) = self.expression(content, depth)? else {
+                    return Err(internal_error("invalid save content type", span));
+                };
+                let Value::Text(path) = self.expression(path, depth)? else {
+                    return Err(internal_error("invalid save path type", span));
+                };
+                self.host.save_file(&path, content, span)?;
+                Ok(Value::Unit)
+            }
+            _ => Err(internal_error("invalid checked filesystem call", span)),
+        }
     }
 
     fn function_call(

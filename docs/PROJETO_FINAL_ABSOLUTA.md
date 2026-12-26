@@ -1,12 +1,14 @@
 # ABSOLUTA — PROJETO FINAL
 ## Especificação mestre de produto, linguagem e engenharia de software
 
-**Versão documental:** baseline 4.0 — encerramento técnico F4b.2 (sem alterar a arquitetura mestre).\
+**Versão documental:** baseline 4.0 — checkpoint E05.7 e ampliação estratégica backend (arquitetura atual preservada).\
 **Data:** 19/12/2026 (baseline); atualização: 26/12/2026.\
 **Autor e autoridade de decisão:** Gabriel José de Almeida.\
-**Natureza:** linguagem autoral implementada em Rust, orientada a intenções, automação e dados, com IA explícita.\
-**Estado atual:** F0–F4a concluídas tecnicamente no Windows, 454 testes debug/release offline e commit/push 09365ec. F4b.1a validada: 470 testes debug, fmt, check, Clippy e relatório JSON. F4b.1b validada no Windows: capacidades de console, preflight e host autorizado, 485 testes release offline, Core debug 400/400 no trecho final, Clippy e build release offline aprovados. Commit/push F4b.1 confirmados: a801ef0. F4b.2a verificada em debug: política TOML de console e budgets, 508/508 testes aprovados, fmt/check/Clippy e execução manual. F4b.2b verificada: 523/523 testes release offline (416 Core + 107 CLI), 416/416 Core debug no trecho recebido, Clippy e build release offline aprovados; escopos lexicais sem I/O real. Commit/push F4b.2 pendentes. Último commit remoto confirmado: a801ef0. Spec 0.1-draft; versão 0.1.0. Ver docs/STATE.md.\
+**Natureza:** linguagem autoral de propósito geral com vocação backend, implementada em Rust, orientada a intenções, automação e dados, com IA explícita.\
+**Estado atual:** F0–F4a concluídas tecnicamente no Windows, 454 testes debug/release offline e commit/push 09365ec. F4b.1a validada: 470 testes debug, fmt, check, Clippy e relatório JSON. F4b.1b validada no Windows: capacidades de console, preflight e host autorizado, 485 testes release offline, Core debug 400/400 no trecho final, Clippy e build release offline aprovados. Commit/push F4b.1 confirmados: a801ef0. F4b.2a verificada em debug: política TOML de console e budgets, 508/508 testes aprovados, fmt/check/Clippy e execução manual. F4b.2b verificada: 523/523 testes release offline (416 Core + 107 CLI), 416/416 Core debug no trecho recebido, Clippy e build release offline aprovados; escopos lexicais sem I/O real. Fmt/check finais e commit/push F4b.2 confirmados: 6cdf580. F4b.3 verificada em debug: 549/549 testes, fmt/check/Clippy e exemplos manuais aprovados; release cumulativo com F4b.4a aprovado. F4b.4a verificada no Windows: 560 ativos debug/release offline, 1 symlink ignorado no padrão e aprovado separadamente em debug; build release aprovado. F4b.4b verificada em debug Windows: 572 ativos (432 Core + 140 CLI), symlink aprovado separadamente e fmt/check/Clippy, dois bloqueios de rename erro 32 observados; aprovação Windows confirmada pelo autor; Linux pendente. F4b.4c aprovada pelo autor no Windows: orçamento cumulativo, 584 ativos previstos (440 Core + 144 CLI), 1 ignorado Windows; aprovação Windows confirmada pelo autor; logs detalhados indisponíveis. F4b.4d verificada: 590 ativos release offline Windows (440 Core + 150 CLI), 1 symlink ignorado; alvo 29 ativos debug, Core 440 debug no trecho, Clippy/build release aprovados. F4b.5a verificada em release Windows: 600 ativos (440 Core + 160 CLI), 1 ignorado, Clippy/build release aprovados. F4b.5b verificada em release Windows: 613 ativos (448 Core + 165 CLI), 1 ignorado; fmt/check/Clippy aprovados após correção; E05 pendente. F4b.6a verificada em release offline Windows: 630 ativos, 1 ignorado, Clippy e check JSON aprovados. F4b.6b verificada em release Windows: 650 ativos, 1 ignorado, Clippy/build release aprovados após correção. F4b.6c verificada: 664 ativos release offline Windows, Core debug 493 no trecho, 1 ignorado, Clippy/build release/check exemplos aprovados. F4b.6d verificada: 679 ativos release offline Windows, 1 ignorado, Core debug 508 no trecho, Clippy/build release aprovados. F4b.6e verificada: 694 ativos release offline Windows; E05.1 verificada: 705 ativos release offline Windows; E05.2 verificada: 719 ativos release offline Windows, 1 ignorado, Clippy/build aprovados; E05.3 verificada: 732 ativos release offline Windows, 1 ignorado, build aprovado; E05.4 verificada: 746 ativos release offline Windows, 1 ignorado e build aprovado; E05.5 validada no recorte local observado: adapter Rust não padrão, 683 ativos nos resumos visíveis (749 previstos), 3/3 testes de API com feature, Clippy aprovado padrão/com feature. E05.6 validada no recorte local observado: 683 ativos nos resumos visíveis (750 previstos), 10/10 API/CLI com feature, check/Clippy/build experimentais e build release padrão aprovados. E05.7 validada no recorte Windows comprovado: execução controlada apenas na build experimental; 751 ativos padrão e 770 com feature em release offline; teste de symlink separado aprovado; 20/20 no alvo adapter_api; três execuções manuais independentes completas; gate E05 pendente; commits F4b.3/4a/4b/4c/4d/5a/5b/6a/6b/6c/6d/6e pendentes. Último commit remoto confirmado: 6cdf580. Spec 0.1-draft; versão 0.1.0. Ver docs/STATE.md.\
 **Horizonte estratégico:** 2026–2029 (indicativo, não promessa).
+
+**Diretriz permanente do autor (26/12/2026):** aprender com acertos e falhas de tecnologias existentes, pesquisando fontes, medindo resultados equivalentes e testando alternativas antes de decidir arquitetura/sintaxe; aplicar a dados, IA, consumo e construção de APIs, visualização e outros domínios relevantes. Excelência demonstrada em critérios explícitos, sem alegação de superioridade universal. Ver [REVISAO_ESTRATEGICA.md](REVISAO_ESTRATEGICA.md).
 
 **Como ler esta revisão:** §2.6, §5 (regras atualizadas), §14 F4a e docs/F4a_DECISOES.md prevalecem sobre propostas anteriores incompatíveis de S2. As auditorias, propostas condicionais e checkpoints históricos são preservados como histórico, não evidência de implementação. Não confundir execução local com release estável, certificação de segurança ou suporte multiplataforma.
 
@@ -39,7 +41,7 @@
 
 # 1. Decisão central
 
-Absoluta será uma **linguagem real de script e automação, com superfície intencional simples e núcleo determinístico, estaticamente tipado por inferência local**. Expressa cálculos, algoritmos e workflows sem modelos de IA. Quando há interpretação semântica, invoca intenção de IA explícita; resultados são validados e controlados independentemente do fornecedor.
+Absoluta será uma **linguagem de propósito geral com vocação backend, superfície intencional simples e núcleo determinístico, estaticamente tipado por inferência local**, útil para desenvolver software comum, automação e dados. Expressa cálculos, algoritmos e workflows sem modelos de IA. Quando há interpretação semântica, invoca intenção de IA explícita; resultados são validados e controlados independentemente do fornecedor.
 
 O diferencial não é “Python com menos caracteres”, um chatbot, nem apenas biblioteca de funções. É compor operações úteis com vocabulário estruturado, baixa cerimônia, inspeção de ações, autorização externa e tratamento honesto da incerteza. O iniciante não precisa conhecer Result<T,E>, lifetimes, schemas JSON ou protocolos de navegador, mas o motor respeita essas fronteiras.
 
@@ -59,7 +61,7 @@ Ordem: correção/segurança/autoria → semântica definida → facilidade de u
 | S5 automação | Navegador controlado com autorização e reconciliação | Sandbox |
 | S6 release | Instalação, compatibilidade, segurança e testes | Liderança de mercado |
 
-O mínimo de produto 1.0 é S3 + S4 + S6. S5 é ambição importante, mas **não bloqueará 1.0 se não atingir segurança**; nesse caso será experimental separado. S3/S4 insuficientes bloqueiam 1.0. Essa mudança explícita em relação ao roadmap evita que a maturidade de um adapter defina a da linguagem.
+O mínimo de produto 1.0 da baseline original é S3 + S4 + S6. Em 26/12/2026, o autor aprovou backend como caminho principal, com F6c–F6h antes da estabilização geral F7; ver [ROADMAP_BACKEND.md](ROADMAP_BACKEND.md). O recorte backend obrigatório para 1.0 deve ser homologado antes de congelar o release. A recomendação é exigir o recorte funcional validado para anunciar uma versão estável backend. A abertura pública após F5 continua condicionada aos gates de §17.4. S5 é ambição importante, mas **não bloqueará 1.0 se não atingir segurança**; nesse caso será experimental separado. S3/S4 insuficientes bloqueiam 1.0. Essa mudança explícita em relação ao roadmap evita que a maturidade de um adapter defina a da linguagem.
 
 # 2. Auditoria e estado real
 
@@ -199,7 +201,7 @@ Evidência: logs locais compartilhados pelo autor, arquivos de implementação e
 
 No encerramento F4a a contagem foi 454 em debug e release offline, não cumulativa entre revisões/modos. cargo fmt --all -- --check, cargo check --workspace --locked, cargo test --workspace --locked, Clippy com -D warnings, cargo test --workspace --release --locked --offline e cargo build --workspace --release --locked --offline aprovados. A instalação anterior do executável e ask interativo foram comprovados em 90336cc; não se presume reinstalação RF06. A branch main e o rastreamento origin/main foram confirmados em 90336cc; versionar a árvore local realmente testada.
 
-Decisões de superfície e limites: [F4a_DECISOES.md](F4a_DECISOES.md), [F4a_LISTAS.md](F4a_LISTAS.md), [F4a_FUNCOES.md](F4a_FUNCOES.md), [F4a_FLOAT.md](F4a_FLOAT.md), [F4a_ASK.md](F4a_ASK.md), [F4a_RF06.md](F4a_RF06.md). F4b em andamento: [análise estática](F4b1_EFEITOS.md) verificada; [autorização de console](F4b1_AUTORIZACAO.md) verificada. F4b.2a verificada em debug: [políticas](F4b2_POLICY.md); F4b.2b verificada: [escopos lexicais](F4b2_ESCOPO_ARQUIVOS.md).
+Decisões de superfície e limites: [F4a_DECISOES.md](F4a_DECISOES.md), [F4a_LISTAS.md](F4a_LISTAS.md), [F4a_FUNCOES.md](F4a_FUNCOES.md), [F4a_FLOAT.md](F4a_FLOAT.md), [F4a_ASK.md](F4a_ASK.md), [F4a_RF06.md](F4a_RF06.md). F4b em andamento: [análise estática](F4b1_EFEITOS.md) verificada; [autorização de console](F4b1_AUTORIZACAO.md) verificada. F4b.2a verificada em debug: [políticas](F4b2_POLICY.md); F4b.2b verificada: [escopos lexicais](F4b2_ESCOPO_ARQUIVOS.md); F4b.3 verificada em debug: [dry-run](F4b3_DRY_RUN.md); F4b.4a verificada no Windows: [POC leitura](F4b4_LEITURA_POC.md); F4b.4b verificada em debug Windows: [identidade](F4b4_IDENTIDADE.md); F4b.4c: [orçamento cumulativo](F4b4_LIMITES_LEITURA.md) (aprovação Windows confirmada pelo autor; logs detalhados indisponíveis); F4b.4d verificada em release Windows: [limites de trabalho e retenção](F4b4_TRABALHO_FS.md); F4b.5a verificada em release Windows: [escrita nova experimental](F4b5_ESCRITA_POC.md); F4b.5b verificada em release Windows: [journal experimental](F4b5_JOURNAL.md); F4b.6a verificada: [superfície read/save](F4b6a_SUPERFICIE.md); F4b.6b verificada: [simulador de arquivos](F4b6b_SIMULACAO.md); F4b.6c verificada: [read binding e proveniência](F4b6c_READ_BINDING.md); F4b.6d verificada: [dry-run de arquivos](F4b6d_DRY_RUN_ARQUIVOS.md); F4b.6e verificada: [simulate/--with](F4b6e_SIMULATE.md). Diretriz permanente aprovada pelo autor: [excelência e revisão estratégica](REVISAO_ESTRATEGICA.md) incluindo dados, IA, consumo de APIs, construção de APIs/servidor e visualização; [dados e visualização](REVISAO_ESTRATEGICA_DADOS.md).
 
 # 3. Visão de produto
 
@@ -210,7 +212,7 @@ Decisões de superfície e limites: [F4a_DECISOES.md](F4a_DECISOES.md), [F4a_LIS
 | Interpretativa | Classificar mensagem ambígua | IA marcada, schema, domínio, abstenção |
 | Operacional | Permissões, falha parcial, repetição | Host, preflight, quotas, registro e reconciliação |
 
-Público: Gabriel, estudantes e desenvolvedores de automação/dados; depois usuários técnicos de PMEs. Promessa: menos infraestrutura manual sem perder controle. Métrica norteadora: conclusão de tarefa real comparada a alternativa Python equivalente, incluindo configuração, erros, correção e segurança, não apenas linhas. Ainda não há evidência de vantagem/adoção.
+Público: Gabriel, estudantes, desenvolvedores de backend, software, automação e dados; depois equipes e usuários técnicos de PMEs. Aplicações sem IA devem ser plenamente úteis; IA é explícita e opcional por programa. Promessa: menos infraestrutura manual sem perder controle. Métrica norteadora: conclusão de tarefa real comparada a alternativa Python equivalente, incluindo configuração, erros, correção e segurança, não apenas linhas. Ainda não há evidência de vantagem/adoção.
 
 | Área | S1/S2 | S3 MVP | S4/1.0 | Depois |
 |---|---|---|---|---|
@@ -223,7 +225,8 @@ Público: Gabriel, estudantes e desenvolvedores de automação/dados; depois usu
 | IA classificação | Não | Não | Fake/replay/local obrigatório | Extract/summarize, avaliação própria |
 | HTTP/browser | Não | Não | Experimentais após S4 | Mais integrações |
 | TextMate VS Code | Após S2 | Opcional | Documentado | LSP/debugger |
-| Módulos simples | Não | Não | Se reuso real | Pacotes |
+| Módulos e organização de projetos | Não | Não | Mínimo necessário para F6c–h, após E11 | Evolução de pacotes |
+| Servidor HTTP, APIs, persistência e backend | Não | Não | Caminho principal F6c–h; recorte stable a homologar | Ecossistema e escala |
 | VM, GC, async, WASI, JIT | Não | Não | Não obrigatório | Prova medida |
 | Marketplace, IDE e agente livre | Fora | Fora | Fora | RFC de produto |
 
@@ -233,6 +236,7 @@ Cenários de referência:
 3. IA: classificar chamados mantendo ID e estado, queda de provedor, output inválido, abstenção, orçamento.
 4. Browser: app local de teste, campo explícito, preview e submissão separada; ambiguidade falha.
 5. Híbrido: dados + interpretação + ação supervisionada, nunca modelo escolhe autoridade.
+6. Backend: aplicação completa com regras em .abs, API, persistência, autorização, testes e operação; ERP fictício como referência em F6h.
 
 Não construir inicialmente: linguagem natural irrestrita, drivers universais, processamento arbitrário de PDFs, agentes que executem ferramentas sem autorização, shell arbitrário, desktop universal, reflection, macros, herança, multithreading exposto, FFI não confiável, IDE própria. Se S3/S4 não trouxerem diferencial, alternativa futura (depende de aprovação): biblioteca/CLI segura reaproveitando runtime, sem pivô silencioso. Visão geral de longo prazo permanece.
 
@@ -322,15 +326,27 @@ Gabriel
 15
 ~~~
 
+Leitura Text principal ratificada em F4b.6c (verificada em release Windows, sem I/O público):
+
 ~~~abs
-# S3 — contrato-alvo, após suporte a schemas
+read dados from: "entrada/arquivo.txt"
+show dados
+save dados to: "saida/arquivo.txt"
+~~~
+
+Os rascunhos históricos S3/S4 abaixo pertencem ao contrato-alvo
+anterior à revisão de read/from. Serão reavaliados com o autor nos
+gates de dados e IA; não aprovam sintaxe de schemas por antecipação.
+
+~~~abs
+# S3 — rascunho histórico, após suporte a schemas
 clientes = read "entrada/clientes.csv" schema: { id: Text, ativo: Bool, nome: Text }
 ativos = filter clientes column: "ativo" equals: true
 save ativos to: "saida/ativos.csv"
 ~~~
 
 ~~~abs
-# S4 — contrato-alvo, IA marcada explicitamente
+# S4 — rascunho histórico, IA marcada explicitamente
 chamados = read "entrada/chamados.csv" schema: { id: Text, texto: Text }
 classificados = ai.classify chamados column: "texto" into: ["Financeiro", "Suporte", "Outros"] as: "categoria" fallback: "Outros"
 save classificados to: "saida/classificados.csv"
@@ -346,7 +362,7 @@ ativos = filter(clientes, column: "ativo", equals: true)
 save(ativos, to: "saida/ativos.csv")
 ~~~
 
-Ambas baixam para Call(callee, args, named_args, span). Nenhuma regra de parser exclusiva para read, show, filter, save, classify; catálogo de assinaturas determina aridade, tipos e efeitos diretos de show/len (RF06 verificado); demais intenções são futuras. A instrução reservada ask é uma primitiva de binding com entrada do host, não uma chamada de intent; portanto não é precedente para parser por verbo. Novas intenções são entradas no catálogo/biblioteca, não frases arbitrárias. Só funções resolvidas ou formas registradas podem ser chamadas; sem eval de texto. Em S1, o argumento de command é uma expressão completa: show 10 + 10 equivale a show(10 + 10); show "10 + 10" imprime o texto literal. A chamada convencional permite múltiplos argumentos sintáticos, cuja aridade é validada depois. A desambiguação usa §5.3 e não nomes específicos.
+Ambas baixam para Call(callee, args, named_args, span). Chamadas de show, filter, save, classify e a expressão regular read usam o parser genérico; a forma principal read dados from: caminho aprovada posteriormente é um binding contextual que reutiliza a gramática de opções e baixa para o mesmo builtin; catálogo de assinaturas determina aridade, tipos e efeitos diretos de show/len (RF06 verificado); F4b.6a verificada em release acrescenta read/save de Text apenas para análise estática e sufixos nomeados genéricos. Demais intenções continuam futuras. A instrução reservada ask é uma primitiva de binding com entrada do host, não uma chamada de intent; portanto não é precedente para parser por verbo. Novas intenções são entradas no catálogo/biblioteca, não frases arbitrárias. Só funções resolvidas ou formas registradas podem ser chamadas; sem eval de texto. Em S1, o argumento de command é uma expressão completa: show 10 + 10 equivale a show(10 + 10); show "10 + 10" imprime o texto literal. A chamada convencional permite múltiplos argumentos sintáticos, cuja aridade é validada depois. A desambiguação usa §5.3 e não nomes específicos.
 
 Lowering do pipeline:
 1. desugar superfície sem materializar tipos ainda;
@@ -755,7 +771,7 @@ absoluta check examples/core/first_program.abs --format json
 absoluta run examples/core/first_program.abs --format json
 # Política e dados: exemplos futuros, não disponíveis em S1
 absoluta run examples/data/clientes.abs --read "entrada" --write "saida"
-absoluta run examples/data/clientes.abs --dry-run
+absoluta simulate examples/core/files_preview.abs --with examples/simulations/arquivos.toml
 ~~~
 
 | Comando/flag | Contrato | Fase |
@@ -768,13 +784,13 @@ absoluta run examples/data/clientes.abs --dry-run
 | --read DIR (-r), --write DIR (-w) | Nomes aprovados pelo autor; grants futuros por raiz explícita, repetíveis, sem delete/overwrite. Rejeitados até existir adapter seguro | F4b |
 | --allow-ai PROVIDER | Autoriza chamadas a provider configurado explicitamente junto com quotas e política de fluxo; não concede internet genérica | F5 |
 | --policy FILE (-p) | Política TOML externa selecionada, sem carregamento implícito; console/limites em F4b.2a | F4b |
-| --dry-run | Simulação estrita por fixture/host, sem I/O de dados, quota consumida só simulada; se dado desconhecido, estado incomplete | F4b |
+| simulate FILE [--with FILE.toml] | Interface principal aprovada; simulação estrita, dados virtuais explícitos, dado desconhecido = incomplete; --dry-run alias de compatibilidade | F4b.6e |
 | --format human/json | Implementado em check/run; JSON v1, não muda semântica de show | F3.5 |
 | explain FILE | Inspeção de intents e efeitos semelhante a check, sem execução; opcional se check já suficiente | F6a |
 | test | Test runner conformance offline; inicialmente cargo test --workspace | F6a |
 | fmt / doctor / lsp | Só após spec estável, consumidores e utilidade comprovada; não comandos fictícios | F6a+ |
 
-CLI path recebido via std::env::args_os() (suportar paths do SO) ou biblioteca avaliada, sem interpretar shell. Primeiro argumento após subcomando é arquivo, ou caminho .abs direto para executar; flags de análise JSON estão implementadas em S1; flag de policy de console --policy/-p implementada em F4b.2a; flags de filesystem permanecem reservadas; desconhecida, inválida ou duplicada quando singular → ABS-CLI-001. CLI resolve caminho da fonte a partir do cwd da invocação; paths usados pelo script são relativos à pasta da fonte (raiz de projeto definida no F4b), não cwd incidental. Grants de DIR explicitamente relatados como resolvidos a partir dessa raiz; no MVP proibir caminhos absolutos no script, glob, UNC/device path e traversal. CLI pode receber path absoluto da fonte. Acesso ao source autorizado por invocação, não dá acesso a demais arquivos. Não executar código via extensão errada; no protótipo aceitar exclusivamente .abs, diagnosticando outra extensão; checar colisão antes do Alpha.
+CLI path recebido via std::env::args_os() (suportar paths do SO) ou biblioteca avaliada, sem interpretar shell. Primeiro argumento após subcomando é arquivo, ou caminho .abs direto para executar; flags de análise JSON estão implementadas em S1; flag de policy de console --policy/-p implementada em F4b.2a; flags de filesystem permanecem bloqueadas na build padrão; E05.7 experimental aceita grants apenas na rota experimental; desconhecida, inválida ou duplicada quando singular → ABS-CLI-001. CLI resolve caminho da fonte a partir do cwd da invocação; paths usados pelo script são relativos à pasta da fonte (raiz de projeto definida no F4b), não cwd incidental. Grants de DIR explicitamente relatados como resolvidos a partir dessa raiz; no MVP proibir caminhos absolutos no script, glob, UNC/device path e traversal. CLI comum pode receber path absoluto da fonte; rota experimental de arquivos exige seleção relativa e subpasta de âncora dedicada. Acesso ao source autorizado por invocação, não dá acesso a demais arquivos. Não executar código via extensão errada; no protótipo aceitar exclusivamente .abs, diagnosticando outra extensão; checar colisão antes do Alpha.
 
 - stdout no run: saída do programa (show e prompts de ask), não logs, não banners. ask lê stdin, prompt sem LF adicional e com flush. No check: relatório de análise, nenhum output do programa.
 - stderr: diagnostics, erros/avisos/progresso da CLI. No dry-run: relatório de ações simuladas e status em stdout, saída show do programa simulada representada dentro do relatório, sem misturar streams. Sem logs brutos por padrão.
@@ -783,7 +799,7 @@ CLI path recebido via std::env::args_os() (suportar paths do SO) ou biblioteca a
 - No CI, check não lê stdin; testes run com ask devem fornecer stdin controlado e EOF. Autorizações futuras nunca devem ser confundidas com ask nem solicitadas implicitamente. Prompt opcional futuro só em TTY e com alvo/escopo claro. Programa não pode chamar prompt privilegiado para se autorizar.
 - Cancelar com Ctrl+C: token cooperativo nos pontos de checagem, cleanup dos adapters; quando operação remota pode ter sido efetivada, registrar estado incerto. Processo da CLI acompanha status; não prometer cancelamento instantâneo de biblioteca bloqueante.
 
-**Estado observado:** check human emite Check OK ou diagnósticos; check JSON emite envelope v1 em stdout, inclusive em falhas de análise/fonte cobertas pelo contrato. requirements=[] em S1 não é análise de efeitos externos. Run mantém show em stdout e diagnósticos human ou JSON Lines em stderr; objetos JSON de run incluem schema_version e truncated. Limite de diagnósticos e truncamento testados; renderer humano sanitiza controles e bidi em diagnósticos, mas show preserva texto do programa (não é sandbox de terminal). Erros de uso/flags inválidas podem permanecer em formato humano. Trechos visuais com caret, cancelamento cooperativo, dry-run e flags de política ainda não implementados. A ordenação global multi-arquivo e contratos estendidos ficam nos gates correspondentes.
+**Estado observado:** check human emite Check OK ou diagnósticos; check JSON emite envelope v1 em stdout, inclusive em falhas de análise/fonte cobertas pelo contrato. requirements=[] em S1 não é análise de efeitos externos. Run mantém show em stdout e diagnósticos human ou JSON Lines em stderr; objetos JSON de run incluem schema_version e truncated. Limite de diagnósticos e truncamento testados; renderer humano sanitiza controles e bidi em diagnósticos, mas show preserva texto do programa (não é sandbox de terminal). Erros de uso/flags inválidas podem permanecer em formato humano. Política de console implementada em F4b.2a; dry-run estrito implementado e verificado em debug em F4b.3 com JSON v1 próprio. Trechos visuais com caret, cancelamento cooperativo ainda não implementados; flags de filesystem somente na rota experimental E05.7. A ordenação global multi-arquivo e contratos estendidos ficam nos gates correspondentes.
 
 ## 7.2 Exit codes (contrato a validar em CLI test)
 
@@ -801,7 +817,7 @@ Se múltiplos diagnósticos no frontend, escolher categoria de estágio mais ced
 
 ### 7.2.1 Conformidade S1 — resolvida em F3.5
 
-O quadro normativo §7.2 foi mantido. A discrepância histórica em F3.4 (semântica = 3, runtime = 4) foi corrigida no commit 408f234: semântica, sintaxe e lexer agora usam 2; runtime usa 3. O código 4 (capacidade/política) é associado a ABS-CAP-001 na F4b.1b; F4b.2a associa também ABS-CAP-004 (política inválida) ao exit 4; o código 6 (incerteza/cancelamento) continua reservado. Uso/fonte = 1, sucesso = 0, erro interno = 5. Falha de host de saída continua classificada provisoriamente como interna; a taxonomia de adapters deve ser revista na fase de capacidades. Os códigos ABS-* permanecem distintos dos exit codes. Testes CLI de regressão e JSON aprovados em debug e release.
+O quadro normativo §7.2 foi mantido. A discrepância histórica em F3.4 (semântica = 3, runtime = 4) foi corrigida no commit 408f234: semântica, sintaxe e lexer agora usam 2; runtime usa 3. O código 4 (capacidade/política) é associado a ABS-CAP-001 na F4b.1b; F4b.2a associa também ABS-CAP-004 (política inválida) ao exit 4; o código 6 passa a representar ABS-DRY-001 (simulação incompleta) na F4b.3; demais estados incertos/cancelamento ainda reservados. Uso/fonte = 1, sucesso = 0, erro interno = 5. Falha de host de saída continua classificada provisoriamente como interna; a taxonomia de adapters deve ser revista na fase de capacidades. Os códigos ABS-* permanecem distintos dos exit codes. Testes CLI de regressão e JSON aprovados em debug e release.
 
 ## 7.3 Taxonomia mínima de erros
 
@@ -842,7 +858,7 @@ Em F3 estão exercitados ABS-CLI-001, ABS-SRC-001/002/003, ABS-LEX-001/002/003, 
 
 ## 8.1 Modelo de autoridade
 
-**Inferência ≠ concessão.** Uma intenção do script não controla a política. A cada efeito, caminho, domínio, ação e budget concretos são validados novamente pelo host. Política opcional externa explicitamente selecionada é teto; flags são concessão por sessão. Sem política, flags são o teto. Com política, a autorização efetiva é a interseção de grants das flags/política local de usuário explicitamente confiável, limites máximos e restrições do adapter. Para a primeira implementação, policy apenas restringe flags; não autoriza automaticamente e nenhuma flag ampla sobrescreve deny. Sem flag, sem grant para capacidades externas. A CLI atual concede explicitamente apenas console.read e console.write; a API restrita tem conjunto vazio por default e não delega essa concessão de compatibilidade ao script. Atualizações entre check e run não preservam grant; run reanalisa fonte e política. Não adicionar needs obrigatório. Manifesto futuro pode declarar teto extra, nunca ampliar autoridade.
+**Inferência ≠ concessão.** Uma intenção do script não controla a política. A cada efeito, caminho, domínio, ação e budget concretos são validados novamente pelo host. Política opcional externa explicitamente selecionada é teto; flags são concessão por sessão. Sem política, flags são o teto. Com política, a autorização efetiva é a interseção de grants das flags/política local de usuário explicitamente confiável, limites máximos e restrições do adapter. Para a primeira implementação, policy apenas restringe flags; não autoriza automaticamente e nenhuma flag ampla sobrescreve deny. Sem flag, sem grant para capacidades externas. A CLI padrão concede explicitamente apenas console.read e console.write; a rota experimental E05.7 experimental aceita grants adicionais explícitos; a API restrita tem conjunto vazio por default e não delega essa concessão de compatibilidade ao script. Atualizações entre check e run não preservam grant; run reanalisa fonte e política. Não adicionar needs obrigatório. Manifesto futuro pode declarar teto extra, nunca ampliar autoridade.
 
 | Capacidade | Alvo | Default |
 |---|---|---|
@@ -867,7 +883,13 @@ write = true
 [limits]
 max_steps = 100000
 ~~~
-A política não amplia autoridade. O formato de filesystem/IA permanece proposta futura, campos abaixo não são aceitos nesta entrega:
+A política não amplia autoridade. E05.7 experimental aceita, apenas
+na rota de execução experimental, a seção [fs] com read_roots e
+write_roots como arrays de diretórios; a ausência de [fs] nega
+todo grant de arquivo. Sem flags, política não autoriza arquivos.
+Campos de overwrite, IA e limites não implementados continuam
+rejeitados. O exemplo abaixo é histórico/proposta futura e não
+deve ser usado como policy válida atualmente:
 
 ~~~toml
 policy_version = 1
@@ -914,8 +936,11 @@ Plan (efeito proposto), authorize (política), execute (adapter), outcome (prova
 
 ### Dry-run honesto
 
+**F4b.3 verificada em debug (histórico):** CLI `FILE.abs --dry-run` (ou `run FILE --dry-run`), sem I/O do script. Core usa o mesmo evaluator autorizado com DryRunHost privado, fixtures explícitas em memória e sem acesso a adapter real. CLI não lê stdin nem carrega fixtures. Relatório human/JSON v1 distingue complete, incomplete e failed, inclui requisitos potenciais, prefixo simulado, contagens e diagnóstico. ABS-DRY-001/exit 6 para fixture ausente efetivamente alcançada. Policy e limites continuam aplicáveis; nenhuma autorização futura é concedida. Saída simulada pode conter dados do script e não é log redigido. Ver docs/F4b3_DRY_RUN.md; 549/549 debug, fmt/check/Clippy e testes manuais aprovados; release cumulativo com F4b.4a aprovado, commit pendente.
+
 - Default estrito: intercepta efeitos, **não executa** I/O do script, IA, browser, rede, delete/escrita. Fonte é lida porque é o comando CLI. Fixture fake passado por host de teste é permitido. Contador/valores simulados identificados.
 - Se dados necessários desconhecidos, parar naquele ponto (incomplete, exit 6); relatar requisitos potenciais do check, plano parcial, o que falta. Não inventar números, campos ou ramos.
+- Forma principal aprovada em F4b.6e: simulate FILE, simulate FILE --with FILE.toml. API Core e JSON v1 preservam nomes técnicos. Descrição virtual não concede autoridade real; policy v1 explícita restringe grants de arquivo virtuais a vazio. Ver F4b6e_SIMULATE.md.
 - Modo dry-run com leitura real poderá ser RFC posterior, separado, explícito, grant real e restrição de privacidade. Não chamar leitura real de simulação sem efeitos; GET pode alterar servidor.
 - Concessão real é checada de novo no run; preview não concede acesso nem garante estado futuro. Para escrita/submissão, confirmar plano específico se aplicável e verificar alvo/versão novamente.
 
@@ -1120,7 +1145,7 @@ Resiliência: se bug interno, erro sanitizado, issue de reprodução, interrompe
 | Cargo fmt/clippy/test, proptest/insta/cargo-fuzz/criterion (candidatos) | Qualidade, propriedades, golden, fuzz, benchmark | Testes std primeiro, adicionar só quando ROI; cobertura não prova correção. | F0+ |
 | cargo audit/deny | advisories/licenças/dependências | revisão manual + RustSec; dados atualizados em etapa com rede, fixtures offline. | primeiro dep/release |
 | VS Code + TextMate | Editor e realce | IDE própria cara; LSP depois de spans/diagnósticos estáveis, versão a verificar. | F6a |
-| WASI/Wasmtime, Cranelift, LLVM, Tokio | Investigar só por problema concreto | Capabilities inspiram design [F06], não compromisso de execução Wasm; async e backend posteriores. | pós-1.0 ou E04 |
+| WASI/Wasmtime, Cranelift, LLVM, Tokio | Investigar só por problema concreto | Capabilities inspiram design [F06], não compromisso de execução Wasm; async e alternativas de runtime conforme necessidade do backend F6c–h ou evolução posterior; compilação avançada sujeita a E04. | F6c–h ou pós-1.0/E04 |
 
 Não fixar versões a partir de latest em documentação. Registrar em Cargo.lock, rust-toolchain.toml com canal exato/testado, package.rust-version se definido e edition de cada crate. Resolver 3 global de workspace virtual deve ser explicitado mesmo com edition de membros [F01]. Dependências baixadas uma vez, execução offline possível após cache/vendor aprovado; build reprodutível no sentido de inputs/versionamento, não alegar binário byte-idêntico sem teste.
 
@@ -1219,7 +1244,7 @@ trecho compartilhado. F4b.1a já havia comprovado 470 testes debug e
 relatório JSON. Uma regressão na mensagem do host foi corrigida sem
 expor detalhes do adapter nem enfraquecer testes. A aprovação restringe-se
 ao modelo de autorização de console e não demonstra segurança de FS,
-rede ou sandbox. Commit/push a801ef0 confirmados. F4b.2a: 508/508 debug, 401 Core + 107 CLI. F4b.2b: 523/523 release offline, 416/416 Core debug no trecho recebido, Clippy e build release offline aprovados; confirmação de fmt/check finais e commit/push pendentes.
+rede ou sandbox. Commit/push a801ef0 confirmados. F4b.2a: 508/508 debug, 401 Core + 107 CLI. F4b.2b: 523/523 release offline, 416/416 Core debug no trecho recebido, Clippy e build release offline aprovados; fmt/check finais e commit/push confirmados em 6cdf580. F4b.3: 549/549 debug aprovados; F4b.4a: 560 ativos debug/release offline e symlink aprovado em debug separado; F4b.4b: 572 ativos debug e symlink separado aprovados no Windows; F4b.4c (584 ativos previstos, aprovação Windows confirmada pelo autor; logs detalhados indisponíveis); F4b.4d verificada em release Windows (590 ativos e 1 ignorado); F4b.5a verificada em release Windows (600 ativos e 1 ignorado); F4b.5b verificada (613 ativos release Windows, fmt/check/Clippy aprovados após correção).
 
 CI mínima após F0 (Windows + Linux quando runner disponível):
 ~~~powershell
@@ -1275,13 +1300,20 @@ flowchart TD
  F4D --> F5["F5 IA explícita + evals"]
  F4A --> F6A["F6a DX/documentação incremental"]
  F5 --> F6B["F6b Browser/HTTP experimental"]
- F5 --> F7["F7 Estabilizar, entregar"]
+ F5 -. "gates e aprovação" .-> PUBLIC["Abertura pública elegível"]
+ F5 --> F6C["F6c Servidor HTTP"]
+ F6C --> F6D["F6d APIs"]
+ F6D --> F6E["F6e Persistência"]
+ F6E --> F6F["F6f Segurança web"]
+ F6F --> F6G["F6g Operação e performance"]
+ F6G --> F6H["F6h Aplicação completa"]
+ F6H --> F7["F7 Estabilizar, entregar"]
  F6A --> F7
  F6B -. "Só features aprovadas" .-> F7
  F7 --> F8["F8 Manutenção/evolução"]
 ~~~
 
-A seta pontilhada indica que F6b não bloqueia release estável se excluída claramente. F6a pode começar após S2 (TextMate mínimo); formatter/LSP requerem maturidade. Docs, security review, fixtures e testes podem acompanhar cada slice; para Gabriel solo, uma tarefa de código principal em progresso. VM não está no caminho crítico.
+F6b não bloqueia release estável se excluída claramente; a abertura pública é uma decisão condicionada após F5, não dependência de engenharia. F6c–h formam o caminho principal de backend; segurança desde F6c, não apenas F6f. F6a pode começar após S2 (TextMate mínimo); formatter/LSP requerem maturidade. Docs, security review, fixtures e testes podem acompanhar cada slice; para Gabriel solo, uma tarefa de código principal em progresso. VM não está no caminho crítico.
 
 ## F0 — Preparação, aprovação e auditoria da fundação
 
@@ -1364,7 +1396,7 @@ O primeiro .abs real executou em 20/12/2026; ver §2.5. **Gate F3 local:** RF01�
 
 ## F4 — Desenvolvimento incremental de valor, subgates obrigatórios
 
-**Estado atual:** F4a concluída e versionada (09365ec). F4b.1a/1b verificadas; 485 testes release offline aprovados; commit/push a801ef0. F4b.2a aprovada em debug (508 testes); F4b.2b verificada (523 testes release offline); commit/push pendentes. F4c–F4d não iniciadas.
+**Estado atual:** F4a concluída e versionada (09365ec). F4b.1a/1b verificadas; 485 testes release offline aprovados; commit/push a801ef0. F4b.2a aprovada em debug (508 testes); F4b.2b verificada (523 testes release offline), commit/push 6cdf580. F4b.3 verificada em debug (549 testes); F4b.4a: 560 ativos debug/release offline e symlink aprovado em debug separado; F4b.4b: 572 ativos debug e symlink separado aprovados no Windows; F4b.4c (584 ativos previstos, aprovação Windows confirmada pelo autor; logs detalhados indisponíveis); F4b.4d verificada em release Windows (590 ativos e 1 ignorado); F4b.5a verificada em release Windows (600 ativos e 1 ignorado); F4b.5b verificada (613 ativos release Windows, fmt/check/Clippy aprovados após correção). F4c–F4d não iniciadas.
 
 ### F4a — Núcleo S2
 
@@ -1379,23 +1411,39 @@ O primeiro .abs real executou em 20/12/2026; ver §2.5. **Gate F3 local:** RF01�
 | RF06 — consolidar assinaturas e metadados de efeitos do catálogo, demonstrar nova entrada simulada sem regra por verbo | Implementado/testado; ver docs/F4a_RF06.md |
 | Gates finais e release offline | Aprovados no Windows; revisão documental atualizada; commit/push pendentes |
 
-**Saída:** S2 aprovado no escopo local, RF06 consolidado (show/len e entrada simulada; ask como primitiva de leitura de console). Nenhuma sintaxe aprovada foi alterada. **Próxima tarefa única:** confirmar fmt/check finais e versionar F4b.2 antes de F4b.3 (dry-run). Não introduzir operações externas antes dos respectivos gates de F4b. Core não realiza I/O diretamente; console passa pelo RuntimeHost. DX TextMate pode ser atualizado no checkpoint de ferramentas, sem alegar LSP.
+**Saída:** S2 aprovado no escopo local, RF06 consolidado (show/len e entrada simulada; ask como primitiva de leitura de console). Nenhuma sintaxe aprovada foi alterada. **Próxima tarefa única:** concluir a matriz de homologação E05 (Linux/FS, evidências Windows complementares e retenção), recorte funcional aprovado pelo autor, execução sintética Windows já comprovada, gate técnico pendente; administração do journal separada da execução, rota real de desenvolvimento não padrão; manter build padrão bloqueada. Não introduzir operações externas antes dos respectivos gates de F4b. Core não realiza I/O diretamente; console passa pelo RuntimeHost. DX TextMate pode ser atualizado no checkpoint de ferramentas, sem alegar LSP.
 
 ### F4b — Segurança/effects antes da primeira capability
 
 Entradas F4a verde e threat model §11; E05, E10 parcial. Estudar ports, authority, path vs handle, flags, race/no-clobber.
 1. F4b.1a: Requirement, análise conservadora transitiva de console e JSON check (470 testes debug aprovados). F4b.1b: CapabilitySet, EffectRequest/EffectOutcome internos de console, preflight e gateway que revalida cada efeito, FakeHost negativo; 485 testes release offline aprovados e 400 Core debug no trecho final. Alvos dinâmicos, journal e IDs de execução/efeito serão modelados quando houver adapters reais; não alegar gate filesystem.
 2. F4b.2a verificada em debug (508 testes): TOML com console e runtime limits, --policy/-p, interseção da autoridade, check com requisitos mesmo quando há negação, validação antes de executar. Nomes --read/-r e --write/-w aprovados; não aceitar grants de filesystem até adapter seguro. F4b.2b verificada (523 testes release offline): modelo puro de caminhos e escopos lexicais, interseção Read/WriteNew e distinção de alvos conhecidos/dinâmicos; ver docs/F4b2_ESCOPO_ARQUIVOS.md. Integração de flags e grants efetivos só com adapter seguro.
-3. DryRunHost com fixtures, nenhuma chamada real; sem fixture → Unknown/incomplete; teste spy.
-4. POC filesystem: primeiro read text ainda não parte da gramática estável; handle root, caminho limitado, deny links/junctions/escapes, limites; Windows e Linux. Adaptador real depende do E05, não do parser.
-5. Escrita nova no-clobber, temp/flush/commit testados, quotas, falhas e limpeza; journal antes/depois de efeitos; sem overwrite/delete.
-6. Redaction e proveniência mínima, handle opaco, testes de conteúdo importado como alvo e secret. Revisar superfícies perigosas.
+3. F4b.3 verificada em debug (549/549): DryRunHost privado com fixtures em memória, dry-run CLI/JSON, nenhuma chamada real; sem fixture alcançada → Unknown/incomplete (ABS-DRY-001/exit 6). Testes de host, controle de ramos, stdin disponível, limites e política aprovados em debug.
+4. F4b.4a verificada no Windows: POC filesystem exclusivo de integração de testes (cap-std, cap-fs-ext, winapi-util); 560 ativos debug/release offline, symlink aprovado separadamente em debug. Linux pendente. Ver docs/F4b4_LEITURA_POC.md.
+5. F4b.4b verificada em debug Windows: raízes efetivas, sessão de fixture por handles retidos, rechecagem de identidade; 572 ativos, symlink debug separado, duas mutações bloqueadas pelo Windows (erro 32). Ver docs/F4b4_IDENTIDADE.md. Mutação observada não equivale a garantia atômica.
+6. F4b.4c aprovada pelo autor no Windows: Core orçamento puro por payload, total de bytes observados por Read (incluindo sonda EOF) e tentativas; sessão de fixture com quota cumulativa sem reembolso; 8 Core + 4 CLI novos, 584 ativos previstos. Ver docs/F4b4_LIMITES_LEITURA.md. Manter CLI/read/grant real bloqueado, adapter depende de E05 e sintaxe de aprovação.
+7. F4b.4d verificada em release Windows: teto cumulativo experimental de metadata e retenção de raízes, 590 ativos aprovados, 1 symlink ignorado. Core 440 debug no trecho, alvo 29 ativos debug, Clippy/build release aprovados. Ver docs/F4b4_TRABALHO_FS.md. Symlink separado nesta revisão e Linux pendentes; sem afirmação de sandbox.
+8. F4b.5a verificada em release Windows: POC isolado de estágio, flush/sync_all e publicação hard_link sem clobber, quotas, falhas simuladas, cleanup e Unknown que bloqueia a sessão. 600 ativos, 1 ignorado, Clippy/build release aprovados. Ver docs/F4b5_ESCRITA_POC.md.
+9. F4b.5b verificada em release Windows: modelo puro de journal limitado/versionado, registro antes/depois da operação de escrita apenas em fixtures, bloqueio de efeito incerto ou sem conclusão. 613 ativos release offline Windows, fmt/check/Clippy aprovados após correção; build release anterior aprovado. Ver docs/F4b5_JOURNAL.md; integração de leitura, reconciliação real, retenção/reinício, garantias de durabilidade, recorte E05 e autorização efetiva de leitura/escrita continuam pendentes; sem overwrite/delete de destino.
+10. F4b.6a verificada em release Windows: Gabriel aprovou a superfície então principal read Text e save conteúdo to: destino (leitura revista em F4b.6c). Parser genérico de opções, resolução pelo catálogo, tipagem, efeitos independentes e preflight sempre nega filesystem. 630 ativos release offline, 1 ignorado, Clippy/check JSON aprovados; sem I/O de script. Ver [F4b6a_SUPERFICIE.md](F4b6a_SUPERFICIE.md).
+11. F4b.6b verificada em release Windows: simulador privado cfg(test), caminhos literais, preflight por site, escopos, UTF-8, escrita nova, quotas e journal, 650 ativos, 1 ignorado, Clippy/build release aprovados. Ver [F4b6b_SIMULACAO.md](F4b6b_SIMULACAO.md).
+12. F4b.6c verificada: autor aprovou read dados from: caminho como binding Text, criação/atualização sem exibição/releitura implícita. save dados to: preservado. Proveniência de variável limitada a até 16 caminhos literais por slot/frame, autorização de todos os candidatos e revalidação por site no simulador; 664 ativos release offline Windows, 1 ignorado, Clippy/build/check exemplos aprovados, sem I/O real de script ou flags. Ver [F4b6c_READ_BINDING.md](F4b6c_READ_BINDING.md).
+13. F4b.6d verificada: dry-run com snapshots virtuais explícitos pela API Rust do Core. Ausência comprovada é falha conhecida; fixture desconhecida é incomplete. 15 testes de integração novos, 679 ativos release offline Windows, Clippy/build release aprovados; CLI de arquivos bloqueada neste checkpoint. Ver [F4b6d_DRY_RUN_ARQUIVOS.md](F4b6d_DRY_RUN_ARQUIVOS.md).
+14. F4b.6e verificada: simulate/--with aprovado pelo autor, descrição TOML virtual com dados/grants explícitos, alias --dry-run e JSON v1 compatíveis. 15 testes CLI adicionais, 694 ativos release offline Windows aprovados; I/O real e flags bloqueados. Ver [F4b6e_SIMULATE.md](F4b6e_SIMULATE.md).
+15. E05.1 verificada: port experimental Rust não padrão, preflight e revalidação compartilhados, erros tipados, journal em memória e POCs integrados em fixtures com journal comum. Contrato local restrito aprovado, gate técnico e produção pendentes, 705 testes ativos release offline Windows, Clippy/build aprovados. Ver [F4b_E05_1_PORT.md](F4b_E05_1_PORT.md). Redaction, Secret, bootstrap, reconciliação e validação física ainda exigem revisão. Recorte E05 e sequência em [F4b_E05.md](F4b_E05.md), sem liberação de FS.
+
+16. E05.2 verificada: envelope de run puro, selo terminal, store de fixture limitado a 16 runs, recuperação read-only; bloquear novo run após interrupção, Unknown ou journal inválido. Sem retry, rotação automática ou garantia de durabilidade de diretório. 719 ativos release offline Windows, 1 ignorado, Clippy/build aprovados. Ver [F4b_E05_2_RECUPERACAO.md](F4b_E05_2_RECUPERACAO.md).
+17. E05.3 verificada: bootstrap da fonte em âncora confiável de fixture, raiz relativa à pasta da fonte, identidade observada do projeto/store e vínculo de cada run; revalidar fonte/store/journal. 732 ativos release offline Windows, 1 ignorado, build aprovado; fmt/check/debug integral e Clippy não aparecem no log. Ver [F4b_E05_3_VINCULO.md](F4b_E05_3_VINCULO.md).
+18. E05.4 verificada: evidência de objeto/tamanho antes de publicação, formato POC-3 vinculado, inspeção read-only de histórico e de metadados de candidato com grant explícito, sem replay nem mudança de estado. 746 ativos release offline Windows, 1 ignorado, build aprovado; fmt/check/debug integral e Clippy não aparecem no log. Ver [F4b_E05_4_RECONCILIACAO.md](F4b_E05_4_RECONCILIACAO.md).
+19. E05.5 validada no recorte local observado: adapter consolidado em src/file_adapter, biblioteca Rust não padrão no mesmo crate CLI, API com âncora aberta por host, grants/teto e limites explícitos; preserva testes históricos, sem rota no binário naquele checkpoint. 749 ativos padrão previstos, 683 nos resumos do log truncado, 3/3 testes com feature, Clippy padrão/com feature aprovado após correção de lint. Ver [F4b_E05_5_ADAPTER.md](F4b_E05_5_ADAPTER.md).
+20. E05.6 validada no recorte local observado: administração explícita do journal por files init/status com feature, fonte em subpasta dedicada; 750 ativos padrão previstos, 683 nos resumos visíveis, 10/10 testes no alvo com feature; check/Clippy/build experimentais e build padrão aprovados. Ver [F4b_E05_6_BOOTSTRAP.md](F4b_E05_6_BOOTSTRAP.md).
+21. E05.7 validada no recorte Windows comprovado: execução real somente em build experimental explícita, âncora e store já preparados; grants independentes -r/-w relativos à fonte, policy [fs] restritiva, preflight antes de reserva e execução revalida, namespace temporário interno proibido. CLI padrão, check e simulate não selecionam adapter; 751 ativos padrão e 770 com feature em release offline; teste de symlink separado aprovado; 20/20 no alvo adapter_api; três execuções manuais independentes completas. Ver [F4b_E05_7_EXECUCAO.md](F4b_E05_7_EXECUCAO.md). Completar [retenção operacional e matriz OS/FS](F4b_E05_HOMOLOGACAO.md) antes de promover.
 
 Arquivos effects/host/diag e CLI host/local_fs, policy, journal; testes adversariais. **Gate:** RF07–09/19/20 aplicáveis, path/host negative verde, comportamento e limites documentados; risco de race não resolvido bloqueia publicação de FS. Não adicionar CSV real até read/write seguro. **Próximo F4c.**
 
 ### F4c — Dados: MVP prático S3
 
-Entradas F4b; fixture real desidentificada escolhida. Fazer:
+Entradas F4b; fixture real desidentificada escolhida. Diretriz aprovada em 26/12/2026: antes de implementar F4c, pesquisar e comparar pandas, Polars, DuckDB e tecnologias relevantes, realizar experimentos/benchmarks e decidir por ADR com o autor. Avaliar ergonomia, correção, tipos, memória, segurança, licenças e processamento de dados; sem escolha antecipada de engine ou sintaxe. Ver [REVISAO_ESTRATEGICA_DADOS.md](REVISAO_ESTRATEGICA_DADOS.md). Fazer após a revisão e aprovação:
 1. Definir Table/Cell/schema literal, type checker de coluna/assinatura; sem tipos arbitrários. Testes duplicatas, schema/context.
 2. read CSV, parser bounded, header estrito, bool/int/text, UTF-8/Crlf e delimitador; fixtures malformadas/oversize, formula e IDs com zeros.
 3. filter determinístico e len; devolver ordem; erro estático de coluna/tipo quando schema conhecido.
@@ -1404,11 +1452,15 @@ Entradas F4b; fixture real desidentificada escolhida. Fazer:
 
 Arquivos core table/value/intent/types/stdlib, CLI data adapters, examples/data, tests/fixtures. **Gate S3:** RF10, 07–09, 19–20 verdes; usuário faz workflow e entende erro. Se ergonomia falhar, revisar açúcar/defaults por ADR, não relaxar segurança. Próximo F4d.
 
+A visualização de dados exigirá revisão estratégica própria antes da implantação futura (Matplotlib, Plotly, gramáticas declarativas e alternativas), conforme decisão do autor; não é requisito novo de F4c.
+
 ### F4d — Dados estruturados e extensões necessárias
 
 Entradas S3; implementar JSON array de records, XLSX read-only se E06 comprovar limite e parser; adaptar formato sem quebrar schema ou permissões. Testar sheet ausente, zip bomb com fixture limitada e segura, fórmulas/regras de data/locks, PT-BR locale e controle de memória. Decimal/Date só se caso escolhido os exige: decidir E03; sem cálculo Float monetário. Se XLSX não seguro, rotular adapter experimental/desabilitado, documentar e replanejar prioridade com autor; CSV válido não autoriza planilha arbitrária. RF11 deve ser verde no subconjunto liberado antes de S4; não ocultar formato indisponível. Arquivos adapters/fixtures/examples; **gate:** zero execução de externo durante check, nenhum output corrompido em negativos, compatibilidade. Próximo F5.
 
 ## F5 — Testes/validação contínua e IA explícita
+
+Antes de iniciar F5/S4: revisão comparativa de implementação de IA (modelos/provedores locais e remotos, schemas/saída estruturada, orquestração, segurança, fake/replay, avaliação e custo), com protótipos e ADR conforme [REVISAO_ESTRATEGICA.md](REVISAO_ESTRATEGICA.md), aprovada pelo autor. Não impor dependência ou fornecedor; nenhuma chamada paga sem consentimento.
 
 F5 reforça testes já em todas fases, adiciona risco semântico. **Entradas:** F4d (ao menos formato validado para tarefas S4), catálogo, grants, orçamento e proveniência E10. **Conhecimentos:** schemas, JSON, provider port, incerteza, avaliação ML, chaves e limites.
 
@@ -1419,9 +1471,9 @@ F5 reforça testes já em todas fases, adiciona risco semântico. **Entradas:** 
 5. Fluxo completo chamados read → ai.classify → save; avaliação de classe, fallback, abstenção; validar segurança de saídas e falha parcial. Review de privacy e supply chain.
 6. Regressão F0–F5, fix de falhas, auditoria das dependências novas.
 
-Arquivos core intent/effect/types + AI outcome conforme necessário; CLI host/ai, provider fake/replay/test adapters, fixtures/evals, report. **Gate S4:** RF12–13/20, E07/E10, contrato offline verde sem credenciais, dataset e resultado real registrados (não presumidos), nenhum secret/extra effect. Falha de qualidade bloqueia claim de readiness; modelo local impraticável pode exigir revisão de requisito pelo dono, sem forçar API paga. **Próximo F6/F7.**
+Arquivos core intent/effect/types + AI outcome conforme necessário; CLI host/ai, provider fake/replay/test adapters, fixtures/evals, report. **Gate S4:** RF12–13/20, E07/E10, contrato offline verde sem credenciais, dataset e resultado real registrados (não presumidos), nenhum secret/extra effect. Falha de qualidade bloqueia claim de readiness; modelo local impraticável pode exigir revisão de requisito pelo dono, sem forçar API paga. **Próximo F6.** Abertura pública elegível após F5 somente mediante §17.4.
 
-## F6 — Integração, estabilização e tooling
+## F6 — Integração, desenvolvimento backend e tooling
 
 ### F6a — Developer experience
 
@@ -1434,11 +1486,26 @@ Pode iniciar TextMate/snippets após F4a; F7 precisa README, help, diagnóstico 
 
 ### F6b — Integração de navegador / HTTP (experimental)
 
-Entradas F5 e E08/E09, threat model adapter. POC JSON-RPC/sidecar numa aplicação local, protocolo, lifecycle, request/response validation, cancelamento/limites; autorização origem e método, teste de ambiguous locator, submit separado com revisão, Unknown no erro. Testar árvore de processos Windows/Linux; context dedicado e egress. HTTP read restrito em adapter separado, sem permitir POST genérico antes de segurança. Não usar credenciais reais/fazer ações reais durante POC. Arquivos integrations/browser + CLI browser adapter; testes local server e fake. **Gate:** RF15/RF19/RF20, limitações escritas; se não passar fica experimental e excluído de 1.0. Paralelo a docs apenas se capacidade. **Próximo F7.**
+Antes do consumo HTTP/API: revisão comparativa de clientes, contratos, erros, segurança de rede, retries e desempenho, conforme [REVISAO_ESTRATEGICA.md](REVISAO_ESTRATEGICA.md). Construção de APIs/servidor é domínio distinto, aprovado como caminho principal F6c–h; não ampliar F6b para confundir consumo com servidor.
+
+Entradas F5 e E08/E09, threat model adapter. POC JSON-RPC/sidecar numa aplicação local, protocolo, lifecycle, request/response validation, cancelamento/limites; autorização origem e método, teste de ambiguous locator, submit separado com revisão, Unknown no erro. Testar árvore de processos Windows/Linux; context dedicado e egress. HTTP read restrito em adapter separado, sem permitir POST genérico antes de segurança. Não usar credenciais reais/fazer ações reais durante POC. Arquivos integrations/browser + CLI browser adapter; testes local server e fake. **Gate:** RF15/RF19/RF20, limitações escritas; se não passar fica experimental e excluído de 1.0. Paralelo a docs apenas se capacidade. **Próximo:** trilha principal F6c–h, independentemente do sucesso de F6b.
+
+### F6c–F6h — Desenvolvimento de software backend
+
+| Etapa | Entrega planejada |
+|---|---|
+| F6c | Servidor HTTP local; revisar lacunas estruturais do núcleo e arquitetura do host |
+| F6d | APIs REST, validação, contratos e testes |
+| F6e | Banco de dados, persistência, migrations e transações |
+| F6f | Autenticação, autorização e segurança web; controles desde F6c |
+| F6g | Concorrência, limites, performance, observabilidade e deploy |
+| F6h | Aplicação backend completa, com ERP web fictício como referência |
+
+Ver [ROADMAP_BACKEND.md](ROADMAP_BACKEND.md) para gates, requisitos de linguagem (módulos, tipos, erros, organização e testes), benchmark e critérios de aplicação. Nenhuma sintaxe, framework ou plataforma está escolhida; pesquisar e aprovar ADR em cada etapa.
 
 ## F7 — Entrega privada, alpha, beta, 1.0
 
-Entradas S3/S4 e DX base, F6b somente features aprovadas. Fazer:
+Entradas S3/S4, DX base e trilha principal F6c–h; F6b somente features aprovadas. Homologar o recorte backend do candidato 1.0 antes de congelar a versão, mantendo os gates originais. Fazer:
 1. Congelar snapshot spec da versão (sem P/O bloqueadores), release notes, docs de instalação, matriz de plataformas/adapter support, limitations; tag e lockfile.
 2. Build release no CI, artefatos de SO/arquitetura, hash, teste instalação em ambiente limpo sem Rust, uninstall/recovery, configuração segura default, compatibilidade fixtures.
 3. Segurança: threat model/negative/fuzz/regression, dependências, provenance, revisão de segredos/licença; zero críticos aplicáveis abertos, não publicar se falhar. Cloud/modelos/browser não compulsórios para core.
@@ -1463,7 +1530,7 @@ Entradas release e issues; triagem bug/segurança/requisito; reproduzir com fixt
 | P7 dados, P8 CLI | CLI mínima F1/F3, dados F4b–d |
 | P9 browser/P10 IA | IA F5 primeiro, browser F6b |
 | P11 explicitness/P12 permissions | superfície F2, efeito/permissions F4b antes de I/O |
-| P13 DX/P14 módulo/pacote | F6a; módulos só após E11, registry pós 1.0 |
+| P13 DX/P14 módulo/pacote | F6a e F6c–h conforme necessidade; módulos após E11, registry público não obrigatório |
 | P15 Alpha/P16 Beta/P17 1.0 | F7 |
 
 A antiga ordem de browser antes de IA e permissões depois de automação é substituída, pois efeitos e policy são dependências fundamentais. O velho scaffold permanece histórico. Fases inteiras não são implementadas de uma vez; cada tarefa inclui código/teste/registro/revisão.
@@ -1587,15 +1654,16 @@ Versões abaixo são **rótulos planejados**, não releases existentes. A spec p
 | data-0.x | F4c/d | tabela/CSV, effects/policy, formatos validados |
 | ai-0.x | F5 | classify, fake/replay/local validado, avaliação |
 | experimental-automation | F6b condicional | browser/HTTP isolado, não stable |
+| backend-0.x | F6c–h | servidor, APIs, persistência, segurança, operação e aplicação de referência; planejado |
 | alpha/beta | F7 | usuários controlados, feedback e compatibilidade |
 | 1.0 candidate | F7 final | spec estável definida, testada, doc/instalação, segurança |
-| pós-1.0 | F8/RFC | módulos, advanced types/erro, async, tooling, novas intents, VM se evidência |
+| pós-1.0 | F8/RFC | ampliar módulos, tipos/erro, concorrência, tooling, catálogo e ecossistema; VM se evidência |
 
 Antes de 1.0, mudanças incompatíveis permitidas se deliberadas, changelog, exemplos corrigidos e migração. Após congelamento: depreciação e compat profile; SemVer sobre interface pública definida (CLI/stdlib API), major para quebra; spec versionada explicitamente e runtimes declaram intervalo suportado; evitar “spec 1.0” implicar runtime 1.0. Não aceitar bytecode não verificado. Formato de arquivo, policy e RPC versionados independentemente; config desconhecida = erro; rollback de binário não reverte ações já feitas. Manter testes de versões publicadas e notas de migração.
 
 ## 17.2 Roadmap indicativo 2026–2029
 
-2026: F0–F3 concluídas tecnicamente e S1 executável em 20/12/2026; F4a/S2 tecnicamente concluída, 454 testes debug/release offline aprovados, ask executado e RF06 consolidado. F4b.1 tecnicamente concluída, 485 testes release offline aprovados; F4b.2a debug aprovado; F4b.2b release offline aprovado (523 testes); próximo gate F4b.3. 2027: núcleo útil e MVP dados; IA fake/local na sequência após gates. 2028: maturidade, adapters, DX, beta, segurança e distribuição, conforme aprendizado. 2029: candidato 1.0 se evidências justificarem. Não estimar horas/datas finais sem capacidade/velocidade medidas. Recalcular cronograma a cada marco (horas efetivas, tarefas restantes, riscos); retirar recursos opcionais se cronograma inviável, nunca teste obrigatório. A construção por menor fatia é mais importante que anunciar “lançamento em 2029”.
+2026: F0–F3 concluídas tecnicamente e S1 executável em 20/12/2026; F4a/S2 tecnicamente concluída, 454 testes debug/release offline aprovados, ask executado e RF06 consolidado. F4b.1 tecnicamente concluída, 485 testes release offline aprovados; F4b.2a debug aprovado; F4b.2b release offline aprovado (523 testes); commit/push 6cdf580; F4b.3 debug aprovada; F4b.4a aprovada em debug/release offline Windows, symlink debug separado; F4b.4b debug aprovada; F4b.4c (aprovação Windows confirmada pelo autor; logs detalhados indisponíveis); F4b.4d verificada em release Windows; F4b.5a verificada em release Windows; F4b.5b verificada em release Windows, 613 ativos, fmt/check/Clippy aprovados após correção. 2027: núcleo útil e MVP dados; IA fake/local na sequência após gates. 2028: maturidade, adapters, DX, trilha backend e estabilização, conforme aprendizado; reestimar beta, segurança e distribuição após medir o escopo. 2029: candidato 1.0 se evidências justificarem. Não estimar horas/datas finais sem capacidade/velocidade medidas. Recalcular cronograma a cada marco (horas efetivas, tarefas restantes, riscos); retirar recursos opcionais se cronograma inviável, nunca teste obrigatório. A construção por menor fatia é mais importante que anunciar “lançamento em 2029”.
 
 ## 17.3 Plano de custo e sustentabilidade
 
@@ -1620,7 +1688,7 @@ As decisões R e P são recomendações de engenharia, não aprovação presumid
 | ADR | Tema e estado | Escolha e justificativa | Alternativa não escolhida / revisão |
 |---|---|---|---|
 | 01 | Rust A | Manter núcleo nativo aceito M1; enums/Cargo/checked, fit ensino/controle | Python/C/Go não oferecem ganho demonstrado; revisar só bloqueio material |
-| 02 | Escopo R | Linguagem script/dados intencional, propósito geral longo prazo; 1.0 data+AI, browser condicional | plataforma universal/DSL config ou agente; S3/S4 demo |
+| 02 | Escopo A (direção 26/12/2026) | Propósito geral com vocação backend, dados/automação e IA explícita; F6c–h no caminho principal, recorte 1.0 a homologar; browser condicional | plataforma universal/DSL config ou agente; S3/S4 demo |
 | 03 | Superfície A (S1) | Açúcar único command com expressão + chamada regular, lowering, catálogo futuro; = cria ou atualiza slot, sem var/set. Equivalência de expressões tecnicamente verificada. | ADR 0002 sucede a restrição atômica de ADR 0001; sem prosa livre ou parser por verbo. |
 | 04 | Blocos/comentários A (delimitação) | Indentação + dois-pontos para blocos; else/else if alinhados; NL/; e # em S1, ASCII identifiers, UTF-8 conteúdo | chaves para blocos rejeitadas; layout detalhado INDENT/DEDENT implementado em F4a; ADR 0001 e F4a_DECISOES. Chaves de schema não são blocos. |
 | 05 | Sistema de tipos A (S1/S2 superfície) / algoritmo S2 implementado | Estática forte, inferência local, sem coerção e tipo fixado na primeira atribuição; forma principal de função sem anotação obrigatória. | E02 implementado e tecnicamente validado para S1 em F3; inferência de assinatura monomórfica implementada em F4a, sem dinâmica/gradual implícita. |
@@ -1647,7 +1715,7 @@ As decisões R e P são recomendações de engenharia, não aprovação presumid
 | 26 | Documentação/metodologia A/R | baseline, STATE, ADR, conformance e gates; autoria A | monólito contraditório, auto-codificação sem entendimento |
 | 27 | Licença O | escolha anterior à publicação, repo privado | MIT automática; E12 |
 | 28 | Versionamento R | CLI/spec e protocolo separados, SemVer explícito, migração | exemplos de versões como fatos |
-| 29 | Release/VM D | backend avançado não necessário 1.0; safety gates | otimização para benchmark sem dados |
+| 29 | Release/VM D | backend de compilação avançado (VM/JIT) não obrigatório; safety gates | otimização para benchmark sem dados |
 | 30 | Agentes X (1.0) | IA não aciona tools arbitrárias | loop autônomo/linguagem natural X, RFC futuro de capacidade útil |
 | 31 | Arquivo .abs P | extensão usada nos protótipos, palavras inglesas | materializar extensão sem ver colisão; E12 |
 | 32 | Calendário R | roadmap 2026–29 indicativo e capacidade declarada | prazo como gate, escopo gigantesco |
@@ -1674,7 +1742,7 @@ Timeboxes são propostas por sessão, não estimativa definitiva de engenharia. 
 | E11 | Precisa extrair crate, módulo local, erros avançados, LSP, async? | caso real com segundo consumidor/reuso, avaliar complexidade de interface, source identity, resolução import com cycles, lifecycle de recursos | nova fronteira justificada e testes/migração; senão manter módulos e sync | somente respectivo recurso |
 | E12 | Nome/extensão/licença e publicação? | verificação atual de nomes e marcas, revisão de deps/licenças, escolha de autor, disclosure e histórico | autorização explícita, sem segredo/licença incompatível, revisão legal quando necessário | publicação |
 
-Pendências de operação: confirmar fmt/check finais, revisar diff, commitar/push F4b.2 (release offline aprovado); manter visibilidade privada do remoto e somente avançar após o gate. Dedicação semanal variável, sem carga obrigatória; CSV fictício aprovado como primeiro caso de dados. Todas as escolhas condicionais continuam vinculadas aos respectivos gates. Não impor VM, Decimal, módulos, browser, plugin ou modelo pago como dívida obrigatória.
+Pendências de operação: fmt --check, build release e symlink separado da revisão corretiva F4b.5b; validação Linux e autoridade/FS/risco residual de E05 pendentes; E05.7 já comprovada em release Windows e três testes manuais; completar a matriz em F4b_E05_HOMOLOGACAO.md e homologar tecnicamente o recorte aprovado em F4b_E05.md; antes de F4c, revisão de dados; antes de IA, consumo/construção de APIs e visualização, revisões respectivas aprovadas pelo autor; revisar diff, commitar/push após gate; manter visibilidade privada do remoto e somente avançar após o gate. Dedicação semanal variável, sem carga obrigatória; CSV fictício aprovado como primeiro caso de dados. Todas as escolhas condicionais continuam vinculadas aos respectivos gates. Não impor VM, Decimal, módulos, browser, plugin ou modelo pago como dívida obrigatória.
 
 # 19. Referências técnicas
 

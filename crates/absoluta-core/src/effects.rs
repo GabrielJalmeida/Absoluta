@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 
 use crate::checker::{CheckedExpr, CheckedExprKind, CheckedProgram, CheckedStmt, CheckedStmtKind};
 use crate::diag::{Diagnostic, DiagnosticCode};
-use crate::intent::{Effect, ask_effects};
+use crate::intent::{Builtin, Effect, ask_effects};
 use crate::resolve::FunctionId;
 use crate::source::Span;
 use crate::syntax::{BinaryOp, TextPart};
@@ -30,12 +30,13 @@ impl Condition {
     }
 }
 
-/// Only actual, fixed console targets exist in S2. Future data adapters
-/// will require a separate representation of known and dynamic targets.
+/// Console targets are fixed. File paths are deliberately unresolved in
+/// this static-only slice, including literals; no path is granted or logged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EffectTarget {
     Stdin,
     Stdout,
+    FilePathUnresolved,
 }
 
 impl EffectTarget {
@@ -43,6 +44,16 @@ impl EffectTarget {
         match self {
             Self::Stdin => "stdin",
             Self::Stdout => "stdout",
+            Self::FilePathUnresolved => "unresolved-file-path",
+        }
+    }
+
+    /// File targets need concrete validation at a later gate. Treat them
+    /// conservatively as dynamic, even when the source contains a literal.
+    pub fn target_kind(self) -> &'static str {
+        match self {
+            Self::Stdin | Self::Stdout => "known",
+            Self::FilePathUnresolved => "dynamic",
         }
     }
 }
@@ -62,10 +73,12 @@ impl Requirement {
     }
 }
 
-struct Analysis {
+struct Analysis<F> {
+    visit_call: F,
+    frame: Option<FunctionId>,
     // One representative requirement per effect/target pair. Do not expand
     // the call graph into all execution paths: that can be exponential.
-    requirements: [Option<Requirement>; 2],
+    requirements: [Option<Requirement>; 4],
     reachability: Vec<Option<Condition>>,
     pending: VecDeque<(FunctionId, Condition)>,
 }
@@ -78,11 +91,23 @@ struct Analysis {
 /// returns are conservatively included, as possible effects. Declarations
 /// unreachable from top-level calls do not contribute requirements.
 ///
-/// The result contains at most one requirement per fixed console target,
-/// ordered read then write, with an origin from the strongest known route.
+/// The result contains at most one representative per effect, ordered
+/// console read/write then file read/write; not a list of concrete paths.
 pub fn analyze_effects(program: &CheckedProgram) -> Result<Vec<Requirement>, Diagnostic> {
+    analyze_effects_with_calls(program, |_, _, _, _| Ok(()))
+}
+
+// Internal traversal hook: callers can validate every potential builtin site
+// before the representative requirements are collapsed. It does not grant
+// authority and never evaluates arguments.
+pub(crate) fn analyze_effects_with_calls(
+    program: &CheckedProgram,
+    visit_call: impl FnMut(Option<FunctionId>, Builtin, &[CheckedExpr], Span) -> Result<(), Diagnostic>,
+) -> Result<Vec<Requirement>, Diagnostic> {
     let mut analysis = Analysis {
-        requirements: [None, None],
+        visit_call,
+        frame: None,
+        requirements: [None; 4],
         reachability: vec![None; program.functions().len()],
         pending: VecDeque::new(),
     };
@@ -108,17 +133,23 @@ pub fn analyze_effects(program: &CheckedProgram) -> Result<Vec<Requirement>, Dia
                 Some(function.span()),
             ));
         }
+        analysis.frame = Some(id);
         analysis.block(function.statements(), condition)?;
     }
 
     Ok(analysis.requirements.into_iter().flatten().collect())
 }
 
-impl Analysis {
+impl<F> Analysis<F>
+where
+    F: FnMut(Option<FunctionId>, Builtin, &[CheckedExpr], Span) -> Result<(), Diagnostic>,
+{
     fn record(&mut self, effect: Effect, condition: Condition, origin: Span) {
         let (index, target) = match effect {
             Effect::ConsoleRead => (0, EffectTarget::Stdin),
             Effect::ConsoleWrite => (1, EffectTarget::Stdout),
+            Effect::FileRead => (2, EffectTarget::FilePathUnresolved),
+            Effect::FileWriteNew => (3, EffectTarget::FilePathUnresolved),
         };
         let entry = &mut self.requirements[index];
         if entry.as_ref().is_none_or(|previous| {
@@ -268,6 +299,7 @@ impl Analysis {
                 for argument in args {
                     self.expression(argument, condition)?;
                 }
+                (self.visit_call)(self.frame, *callee, args, expression.span)?;
                 for &effect in callee.spec().effects {
                     self.record(effect, condition, expression.span);
                 }
@@ -458,7 +490,9 @@ mod tests {
             check_program(resolve_program(lower_program(parse_program(&source).unwrap())).unwrap())
                 .unwrap();
         let mut analysis = Analysis {
-            requirements: [None, None],
+            visit_call: |_: Option<FunctionId>, _: Builtin, _: &[CheckedExpr], _: Span| Ok(()),
+            frame: None,
+            requirements: [None; 4],
             reachability: vec![None; checked.functions().len()],
             pending: VecDeque::new(),
         };

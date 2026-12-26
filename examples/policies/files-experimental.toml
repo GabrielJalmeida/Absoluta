@@ -1,0 +1,14 @@
+# Only for an explicitly enabled E05.7 experimental real file run.
+# Never grants authority by itself. All paths are relative to the source parent.
+policy_version = 1
+
+[console]
+read = false
+write = true
+
+[fs]
+read_roots = ["entrada"]
+write_roots = ["saida"]
+
+[limits]
+max_steps = 100000

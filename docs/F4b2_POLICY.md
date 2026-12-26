@@ -4,7 +4,7 @@ Checkpoint base confirmado: a801ef0 (main/origin/main), F4b.1 concluída.
 485 testes release offline, 400 Core debug no trecho final, fmt/check,
 Clippy e build release offline aprovados. F4b.2a: 508/508 testes debug
 (401 Core + 107 CLI), fmt/check e Clippy aprovados. Cargo.lock atualizado
-pelo Cargo; revisão cumulativa F4b.2b aprovada em release offline (523/523).
+pelo Cargo; revisão cumulativa F4b.2b aprovada em release offline (523/523). F4b.2 commit/push confirmado em 6cdf580.
 
 ## Decisão de ergonomia (26/12/2026)
 
@@ -102,6 +102,6 @@ seguem o formato selecionado. Erros de uso da CLI continuam humanos.
 
 Os gates de debug e a execução manual de console-output.toml (show
 permitido, ask negado) foram confirmados. F4b.2b verificada modela os
-escopos lexicais; ver F4b2_ESCOPO_ARQUIVOS.md. Dry-run e adaptadores
+escopos lexicais; ver F4b2_ESCOPO_ARQUIVOS.md. Dry-run estrito em candidata F4b.3 (ver F4b3_DRY_RUN.md); adaptadores
 reais continuam pendentes.
 A aprovação de F4b.2a não é aprovação de filesystem, rede ou sandbox.

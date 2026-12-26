@@ -9,6 +9,8 @@ pub const MAX_PATH_BYTES: usize = 4096;
 pub const MAX_PATH_COMPONENT_BYTES: usize = 255;
 pub const MAX_PATH_COMPONENTS: usize = 64;
 pub const MAX_FILE_GRANTS: usize = 64;
+/// Internal publication namespace, inaccessible to both script reads and writes.
+pub const RESERVED_STAGE_PREFIX: &str = ".absoluta-poc-stage-";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PathError {
@@ -105,6 +107,13 @@ fn validate_component(component: &str) -> Result<(), PathError> {
             )
     }) {
         return Err(PathError::InvalidComponent);
+    }
+
+    if component
+        .get(..RESERVED_STAGE_PREFIX.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(RESERVED_STAGE_PREFIX))
+    {
+        return Err(PathError::ReservedName);
     }
 
     // Device names remain reserved when followed by extensions and use
@@ -238,6 +247,43 @@ impl<'a> FileScope<'a> {
                 .is_none_or(|ceiling| ceiling.contains(operation, target))
     }
 
+    /// Concrete lexical directory roots of the grant/ceiling intersection.
+    /// Each overlapping pair contributes the more restrictive directory.
+    /// This is configuration data for a host; it conveys no OS authority.
+    /// Order is deterministic, duplicates removed, nested roots preserved.
+    /// At most twice MAX_FILE_GRANTS distinct names are possible, because
+    /// every result is one of the input roots.
+    pub fn effective_directories(&self, operation: FileOperation) -> Vec<&RelativePath> {
+        let mut roots = Vec::new();
+        for grant in self
+            .grants
+            .entries
+            .iter()
+            .filter(|entry| entry.operation == operation)
+        {
+            match self.ceiling {
+                None => roots.push(&grant.root),
+                Some(ceiling) => {
+                    for limit in ceiling
+                        .entries
+                        .iter()
+                        .filter(|entry| entry.operation == operation)
+                    {
+                        if grant.root == limit.root || grant.root.strict_descendant_of(&limit.root)
+                        {
+                            roots.push(&grant.root);
+                        } else if limit.root.strict_descendant_of(&grant.root) {
+                            roots.push(&limit.root);
+                        }
+                    }
+                }
+            }
+        }
+        roots.sort_unstable_by(|left, right| left.as_str().cmp(right.as_str()));
+        roots.dedup();
+        roots
+    }
+
     pub fn preflight(&self, operation: FileOperation, target: FileTarget<'_>) -> ScopeDecision {
         match target {
             FileTarget::Known(path) if self.contains(operation, path) => ScopeDecision::WithinScope,
@@ -261,6 +307,117 @@ mod tests {
         let mut grants = FileGrants::default();
         grants.grant_directory(operation, path(root)).unwrap();
         grants
+    }
+
+    #[test]
+    fn effective_directories_pin_the_narrower_root_of_each_overlap() {
+        let mut requested = grants(FileOperation::Read, "entrada");
+        requested
+            .grant_directory(FileOperation::Read, path("outros/sub"))
+            .unwrap();
+        requested
+            .grant_directory(FileOperation::Read, path("disjunto"))
+            .unwrap();
+        let mut ceiling = grants(FileOperation::Read, "entrada/sub");
+        ceiling
+            .grant_directory(FileOperation::Read, path("outros"))
+            .unwrap();
+        let scope = FileScope::new(&requested, Some(&ceiling));
+        let roots = scope.effective_directories(FileOperation::Read);
+        assert_eq!(
+            roots
+                .into_iter()
+                .map(RelativePath::as_str)
+                .collect::<Vec<_>>(),
+            ["entrada/sub", "outros/sub"]
+        );
+    }
+
+    #[test]
+    fn effective_directories_distinguish_no_ceiling_from_empty_and_operations() {
+        let mut requested = grants(FileOperation::Read, "entrada");
+        requested
+            .grant_directory(FileOperation::WriteNew, path("saida"))
+            .unwrap();
+        let empty = FileGrants::default();
+        let scope = FileScope::new(&requested, None);
+        assert_eq!(
+            scope.effective_directories(FileOperation::Read),
+            [&path("entrada")]
+        );
+        assert_eq!(
+            scope.effective_directories(FileOperation::WriteNew),
+            [&path("saida")]
+        );
+        assert!(
+            FileScope::new(&requested, Some(&empty))
+                .effective_directories(FileOperation::Read)
+                .is_empty()
+        );
+        let write_only = grants(FileOperation::WriteNew, "entrada");
+        assert!(
+            FileScope::new(&requested, Some(&write_only))
+                .effective_directories(FileOperation::Read)
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn effective_directories_are_sorted_unique_and_preserve_nested_roots() {
+        let mut requested = grants(FileOperation::Read, "entrada/sub");
+        requested
+            .grant_directory(FileOperation::Read, path("entrada"))
+            .unwrap();
+        let mut ceiling = grants(FileOperation::Read, "entrada");
+        ceiling
+            .grant_directory(FileOperation::Read, path("entrada/sub"))
+            .unwrap();
+        let scope = FileScope::new(&requested, Some(&ceiling));
+        assert_eq!(
+            scope.effective_directories(FileOperation::Read),
+            [&path("entrada"), &path("entrada/sub")]
+        );
+    }
+
+    #[test]
+    fn effective_directories_match_lexical_authorization_on_path_matrix() {
+        let mut requested = grants(FileOperation::Read, "entrada");
+        requested
+            .grant_directory(FileOperation::Read, path("outros/sub"))
+            .unwrap();
+        requested
+            .grant_directory(FileOperation::WriteNew, path("saida"))
+            .unwrap();
+        let mut ceiling = grants(FileOperation::Read, "entrada/sub");
+        ceiling
+            .grant_directory(FileOperation::Read, path("outros"))
+            .unwrap();
+        ceiling
+            .grant_directory(FileOperation::WriteNew, path("saida/final"))
+            .unwrap();
+        let empty = FileGrants::default();
+        for limit in [None, Some(&ceiling), Some(&empty)] {
+            let scope = FileScope::new(&requested, limit);
+            for operation in [FileOperation::Read, FileOperation::WriteNew] {
+                let roots = scope.effective_directories(operation);
+                for root in [
+                    "entrada",
+                    "entrada/sub",
+                    "entrada/sub_extra",
+                    "outros",
+                    "outros/sub",
+                    "saida",
+                    "saida/final",
+                    "fora",
+                ] {
+                    for suffix in ["", "/dados.txt", "/sub/dados.txt"] {
+                        let target = path(&format!("{root}{suffix}"));
+                        let by_roots = roots.iter().any(|root| target.strict_descendant_of(root));
+                        assert_eq!(scope.contains(operation, &target), by_roots, "{target:?}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -372,6 +529,18 @@ mod tests {
         ] {
             assert!(RelativePath::parse(valid).is_ok());
         }
+    }
+
+    #[test]
+    fn rejects_internal_staging_namespace_for_all_grants_and_targets() {
+        for path in [
+            ".absoluta-poc-stage-0001",
+            "entrada/.ABSOLUTA-POC-STAGE-temp",
+            "entrada/.Absoluta-Poc-Stage-dir/file.txt",
+        ] {
+            assert_eq!(RelativePath::parse(path), Err(PathError::ReservedName));
+        }
+        assert!(RelativePath::parse("entrada/stage-report.txt").is_ok());
     }
 
     #[test]

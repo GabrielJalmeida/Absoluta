@@ -246,3 +246,89 @@ fn requires_toml_extension_and_regular_file() {
         assert_failure(&d.run(&["test.abs", "-p", file]), 4, "ABS-CAP-004");
     }
 }
+
+#[test]
+fn checks_file_commands_without_opening_paths_or_echoing_them() {
+    let d = TestDir::new();
+    d.source("read conteudo from: \"entrada/PRIVATE_READ_SENTINEL.txt\"\nsave conteudo to: \"saida/PRIVATE_WRITE_SENTINEL.txt\"");
+    let out = d.run(&["check", "test.abs", "--format", "json"]);
+    let report = check_json(&out, 0);
+    assert_eq!(report["ok"], true);
+    let requirements = report["requirements"].as_array().unwrap();
+    assert_eq!(requirements.len(), 2);
+    assert_eq!(requirements[0]["kind"], "fs.read");
+    assert_eq!(requirements[1]["kind"], "fs.write.new");
+    for requirement in requirements {
+        assert_eq!(requirement["target"], "unresolved-file-path");
+        assert_eq!(requirement["target_kind"], "dynamic");
+    }
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("SENTINEL"));
+    assert!(!d.0.join("saida").exists());
+}
+
+#[test]
+fn run_denies_files_before_show_or_ask_and_never_creates_output() {
+    let d = TestDir::new();
+    fs::create_dir(d.0.join("saida")).unwrap();
+    d.source("show \"before\"\nask nome\nsave \"new\" to: \"saida/data.txt\"");
+    let out = d.run(&["test.abs"]);
+    assert_failure(&out, 4, "ABS-CAP-001");
+    assert!(!d.0.join("saida/data.txt").exists());
+}
+
+#[test]
+fn file_commands_never_overwrite_existing_fixture() {
+    let d = TestDir::new();
+    fs::create_dir(d.0.join("saida")).unwrap();
+    d.write("saida/data.txt", "original");
+    d.source("save \"changed\" to: \"saida/data.txt\"");
+    assert_failure(&d.run(&["run", "test.abs"]), 4, "ABS-CAP-001");
+    assert_eq!(
+        fs::read(d.0.join("saida/data.txt")).unwrap().as_slice(),
+        b"original"
+    );
+    assert_failure(&d.run(&["test.abs", "-w", "saida"]), 1, "ABS-CLI-001");
+    assert_eq!(
+        fs::read(d.0.join("saida/data.txt")).unwrap().as_slice(),
+        b"original"
+    );
+}
+
+#[test]
+fn strict_dry_run_does_not_claim_file_execution_or_simulate_preview() {
+    let d = TestDir::new();
+    d.source("show \"before\"\nread value from: \"entrada/absent.txt\"\nsave value to: \"saida/data.txt\"");
+    let out = d.run(&["test.abs", "--dry-run", "--format", "json"]);
+    let report = check_json(&out, 4);
+    assert_eq!(report["status"], "failed");
+    assert_eq!(report["real_script_effects"], false);
+    assert_eq!(report["simulated_output"], "");
+    assert_eq!(report["diagnostics"][0]["code"], "ABS-CAP-001");
+    assert!(!d.0.join("saida").exists());
+}
+
+#[test]
+fn check_with_explicit_console_policy_denies_file_effects() {
+    let d = TestDir::new();
+    d.source("save \"x\" to: \"saida/data.txt\"");
+    d.policy("policy_version = 1\n[console]\nwrite = true");
+    let report = check_json(
+        &d.run(&["check", "test.abs", "-p", "policy.toml", "--format", "json"]),
+        4,
+    );
+    assert_eq!(report["ok"], false);
+    assert_eq!(report["requirements"][0]["kind"], "fs.write.new");
+    assert_eq!(report["diagnostics"][0]["code"], "ABS-CAP-001");
+}
+
+#[test]
+fn read_binding_with_path_variables_is_checked_but_not_executed() {
+    let d = TestDir::new();
+    d.source("origem = \"entrada/a.txt\"\ndestino = \"saida/a.txt\"\nread dados from: origem\nsave dados to: destino");
+    let report = check_json(&d.run(&["check", "test.abs", "--format", "json"]), 0);
+    assert_eq!(report["ok"], true);
+    assert_eq!(report["requirements"][0]["kind"], "fs.read");
+    assert_eq!(report["requirements"][1]["kind"], "fs.write.new");
+    assert_failure(&d.run(&["test.abs"]), 4, "ABS-CAP-001");
+    assert!(!d.0.join("saida").exists());
+}

@@ -4,7 +4,7 @@ Data: 26/12/2026. Base confirmada: a801ef0. F4b.2a passou em
 508/508 testes debug, fmt/check, Clippy e verificação manual das políticas.
 Entrega verificada: 15 testes adicionais, 523/523 release offline,
 416/416 Core debug no trecho enviado, Clippy e build release offline
-aprovados. Commit/push do checkpoint ainda pendentes.
+aprovados. Commit/push do checkpoint confirmados: 6cdf580 (main/origin/main).
 
 ## Contrato do modelo (não é autorização de I/O)
 
@@ -82,8 +82,8 @@ documentação Rust std::fs (https://doc.rust-lang.org/stable/std/fs/).
 
 ## Próximo gate
 
-Confirmar fmt --check/check finais, revisar diff, commitar e enviar F4b.2
-ao remoto privado. Testes release offline, Clippy e build release
-offline já aprovados conforme registro de validação. Em seguida F4b.3 — dry-run
+Fmt --check/check finais, diff, commit e push confirmados em 6cdf580.
+Testes release offline, Clippy e build release offline aprovados
+conforme registro de validação. Em seguida F4b.3 — dry-run
 com host simulado, fixtures e resultados honestos. O adapter real de
 filesystem permanece bloqueado até seus próprios gates.

@@ -55,6 +55,14 @@ pub enum TextPart<T> {
     Value(T),
 }
 
+/// A command option retains its source label until semantic resolution.
+#[derive(Debug, PartialEq, Eq)]
+pub struct NamedArgument<T> {
+    pub name: String,
+    pub name_span: Span,
+    pub value: T,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum ExprKind {
     Integer(String),
@@ -73,6 +81,12 @@ pub enum ExprKind {
         callee: String,
         args: Vec<Expr>,
         style: CallStyle,
+    },
+
+    NamedCommand {
+        callee: String,
+        first: Box<Expr>,
+        options: Vec<NamedArgument<Expr>>,
     },
 
     Unary {
@@ -124,6 +138,13 @@ pub struct FunctionDecl {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum StmtKind {
+    /// File read binding. The path is evaluated before introducing the name.
+    Read {
+        name: String,
+        name_span: Span,
+        from_span: Span,
+        path: Box<Expr>,
+    },
     Ask {
         annotation: Option<ScalarType>,
         name: String,

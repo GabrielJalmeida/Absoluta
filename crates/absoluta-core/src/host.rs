@@ -16,6 +16,7 @@ pub trait RuntimeHost {
     /// Never materialize more than max_bytes bytes of line payload.
     /// Unavailable denotes an unsupported or unavailable input capability,
     /// without consuming input.
+    /// UnknownFixture is simulation-only: no concrete value is known.
     /// Io and TooLarge may have consumed part of a response.
     fn read_input(&mut self, _max_bytes: usize) -> Result<Option<Vec<u8>>, InputError> {
         Err(InputError::Unavailable)
@@ -45,10 +46,14 @@ impl CapabilitySet {
             .with(Effect::ConsoleWrite)
     }
 
+    /// Add a supported console grant. File effects remain ungrantable
+    /// in this static slice; requesting one never broadens authority.
     pub const fn with(mut self, effect: Effect) -> Self {
         match effect {
             Effect::ConsoleRead => self.console_read = true,
             Effect::ConsoleWrite => self.console_write = true,
+            // Filesystem authority cannot be represented or granted yet.
+            Effect::FileRead | Effect::FileWriteNew => {}
         }
         self
     }
@@ -57,6 +62,7 @@ impl CapabilitySet {
         match effect {
             Effect::ConsoleRead => self.console_read,
             Effect::ConsoleWrite => self.console_write,
+            Effect::FileRead | Effect::FileWriteNew => false,
         }
     }
 
@@ -130,10 +136,27 @@ impl<T> EffectOutcome<T> {
     }
 }
 
+/// Private evaluator boundary. Implementations still recheck concrete scope.
+pub(crate) trait FileAccess {
+    fn read(&mut self, path: &str, max_bytes: usize, span: Span) -> Result<String, Diagnostic>;
+    fn save(&mut self, path: &str, text: String, span: Span) -> Result<(), Diagnostic>;
+}
+
+impl FileAccess for crate::file_sim::FileSimulation {
+    fn read(&mut self, path: &str, max_bytes: usize, span: Span) -> Result<String, Diagnostic> {
+        crate::file_sim::FileSimulation::read(self, path, max_bytes, span)
+    }
+
+    fn save(&mut self, path: &str, text: String, span: Span) -> Result<(), Diagnostic> {
+        crate::file_sim::FileSimulation::save(self, path, text, span)
+    }
+}
+
 /// No evaluator code gets direct access to the raw adapter.
 pub(crate) struct AuthorizedHost<'a, H: RuntimeHost> {
     adapter: &'a mut H,
     capabilities: CapabilitySet,
+    files: Option<(&'a mut dyn FileAccess, crate::file_sim::FileTargetPlan)>,
 }
 
 impl<'a, H: RuntimeHost> AuthorizedHost<'a, H> {
@@ -141,7 +164,65 @@ impl<'a, H: RuntimeHost> AuthorizedHost<'a, H> {
         Self {
             adapter,
             capabilities,
+            files: None,
         }
+    }
+
+    pub(crate) fn with_files(
+        mut self,
+        files: &'a mut dyn FileAccess,
+        plan: crate::file_sim::FileTargetPlan,
+    ) -> Self {
+        self.files = Some((files, plan));
+        self
+    }
+
+    pub(crate) fn require_files(&self, origin: Span) -> Result<(), Diagnostic> {
+        if self.files.is_some() {
+            Ok(())
+        } else {
+            Err(Diagnostic::error(
+                DiagnosticCode::CapabilityDenied,
+                "filesystem execution is not available yet",
+                Some(origin),
+            ))
+        }
+    }
+
+    pub(crate) fn read_file(
+        &mut self,
+        path: &str,
+        max_bytes: usize,
+        origin: Span,
+    ) -> Result<String, Diagnostic> {
+        self.require_files(origin)?;
+        let (files, plan) = self.files.as_mut().ok_or_else(|| {
+            Diagnostic::error(
+                DiagnosticCode::InternalError,
+                "missing file session",
+                Some(origin),
+            )
+        })?;
+        plan.authorize(crate::file_scope::FileOperation::Read, path, origin)?;
+        files.read(path, max_bytes, origin)
+    }
+
+    pub(crate) fn save_file(
+        &mut self,
+        path: &str,
+        text: String,
+        origin: Span,
+    ) -> Result<(), Diagnostic> {
+        self.require_files(origin)?;
+        let (files, plan) = self.files.as_mut().ok_or_else(|| {
+            Diagnostic::error(
+                DiagnosticCode::InternalError,
+                "missing file session",
+                Some(origin),
+            )
+        })?;
+        plan.authorize(crate::file_scope::FileOperation::WriteNew, path, origin)?;
+        files.save(path, text, origin)
     }
 
     pub(crate) fn write(&mut self, text: &str, origin: Span) -> Result<(), Diagnostic> {
@@ -188,6 +269,11 @@ impl<'a, H: RuntimeHost> AuthorizedHost<'a, H> {
         }
         match self.adapter.read_input(max_bytes) {
             Ok(value) => EffectOutcome::Confirmed(value),
+            Err(InputError::UnknownFixture) => EffectOutcome::Unknown(Diagnostic::error(
+                DiagnosticCode::DryRunIncomplete,
+                "dry-run needs a simulated input response; no real input was read",
+                Some(origin),
+            )),
             Err(InputError::Unavailable) => EffectOutcome::FailedKnown(Diagnostic::error(
                 DiagnosticCode::InputUnavailable,
                 "input host unavailable or read failed",
@@ -347,6 +433,7 @@ mod tests {
             InputError::Unavailable,
             InputError::Io,
             InputError::TooLarge,
+            InputError::UnknownFixture,
         ] {
             let mut spy = Spy {
                 fail_input: Some(failure),
@@ -358,7 +445,7 @@ mod tests {
                 InputError::Unavailable => {
                     assert!(matches!(outcome, EffectOutcome::FailedKnown(_)))
                 }
-                InputError::Io | InputError::TooLarge => {
+                InputError::Io | InputError::TooLarge | InputError::UnknownFixture => {
                     assert!(matches!(outcome, EffectOutcome::Unknown(_)))
                 }
             }

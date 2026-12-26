@@ -1,0 +1,7 @@
+# Caminhos guardados em variáveis de origem literal.
+# A execução real permanece bloqueada até homologação E05.
+origem = "entrada/arquivo.txt"
+destino = "saida/arquivo.txt"
+
+read dados from: origem
+save dados to: destino

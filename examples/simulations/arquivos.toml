@@ -1,0 +1,10 @@
+simulation_version = 1
+directories = ["entrada", "saida"]
+absent = ["saida/arquivo.txt"]
+
+[files]
+"entrada/arquivo.txt" = "Dados fictícios da Absoluta"
+
+[grants]
+read = ["entrada"]
+write = ["saida"]

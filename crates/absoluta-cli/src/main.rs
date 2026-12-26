@@ -1,11 +1,16 @@
+#[cfg(all(feature = "experimental-files", any(windows, unix)))]
+mod files_admin;
+#[cfg(all(feature = "experimental-files", any(windows, unix)))]
+mod files_run;
 mod input;
 mod load;
 mod policy;
 mod render;
+mod simulation;
 
 use absoluta_core::{
-    InputError, Requirement, RuntimeHost, analyze_effects, check_program, resolve_program,
-    run_program_with_capabilities,
+    FileDryRunReport, InputError, Requirement, RuntimeHost, analyze_effects, check_program,
+    dry_run_program, resolve_program, run_program_with_capabilities,
 };
 
 use policy::Authority;
@@ -31,6 +36,7 @@ enum SyntaxMode {
     Lowered,
     Check,
     Run,
+    DryRun,
 }
 
 fn main() -> ExitCode {
@@ -40,12 +46,21 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     };
 
-    if argument == "run" || argument == "check" {
+    if argument == "files" {
+        #[cfg(all(feature = "experimental-files", any(windows, unix)))]
+        return files_admin::command(args);
+        #[cfg(not(all(feature = "experimental-files", any(windows, unix))))]
+        return usage_error("experimental filesystem administration is disabled");
+    }
+
+    if argument == "run" || argument == "check" || argument == "simulate" {
         let Some(path) = args.next() else {
             return usage_error("missing source file");
         };
         let mode = if argument == "run" {
             SyntaxMode::Run
+        } else if argument == "simulate" {
+            SyntaxMode::DryRun
         } else {
             SyntaxMode::Check
         };
@@ -86,11 +101,16 @@ fn main() -> ExitCode {
 
 fn analysis_command(
     path: PathBuf,
-    mode: SyntaxMode,
+    mut mode: SyntaxMode,
     mut args: impl Iterator<Item = OsString>,
 ) -> ExitCode {
     let mut format = None;
     let mut policy_path = None;
+    let mut simulation_path = None;
+    #[cfg(all(feature = "experimental-files", any(windows, unix)))]
+    let mut file_grants = absoluta_core::file_scope::FileGrants::default();
+    #[cfg(all(feature = "experimental-files", any(windows, unix)))]
+    let mut grant_count = 0;
 
     while let Some(option) = args.next() {
         match option.to_str() {
@@ -119,13 +139,72 @@ fn analysis_command(
                 }
                 policy_path = Some(PathBuf::from(value));
             }
+            Some("--with") => {
+                if simulation_path.is_some() {
+                    return usage_error("duplicate simulation file");
+                }
+                let Some(value) = args.next() else {
+                    return usage_error("missing simulation file");
+                };
+                if value.is_empty() || value.to_string_lossy().starts_with('-') {
+                    return usage_error("missing simulation file");
+                }
+                simulation_path = Some(PathBuf::from(value));
+            }
+            Some("--dry-run") => {
+                if !matches!(mode, SyntaxMode::Run) {
+                    return usage_error("--dry-run is only accepted once on run or FILE.abs");
+                }
+                mode = SyntaxMode::DryRun;
+            }
             Some("--read" | "-r" | "--write" | "-w") => {
-                // Fail closed, rather than accepting a grant that has no
-                // corresponding safe filesystem adapter yet.
-                return usage_error("filesystem permissions are not implemented yet");
+                #[cfg(all(feature = "experimental-files", any(windows, unix)))]
+                {
+                    use absoluta_core::file_scope::{FileOperation, MAX_FILE_GRANTS, RelativePath};
+                    grant_count += 1;
+                    if grant_count > MAX_FILE_GRANTS {
+                        return usage_error("too many filesystem grants");
+                    }
+                    let Some(value) = args.next() else {
+                        return usage_error("missing filesystem grant directory");
+                    };
+                    let Some(value) = value.to_str().filter(|value| !value.starts_with('-')) else {
+                        return usage_error("expected a relative UTF-8 grant directory");
+                    };
+                    let Ok(root) = RelativePath::parse(value) else {
+                        return usage_error("invalid filesystem grant directory");
+                    };
+                    let operation = if matches!(option.to_str(), Some("--read" | "-r")) {
+                        FileOperation::Read
+                    } else {
+                        FileOperation::WriteNew
+                    };
+                    if file_grants.grant_directory(operation, root).is_err() {
+                        return usage_error("invalid filesystem grant set");
+                    }
+                }
+                #[cfg(not(all(feature = "experimental-files", any(windows, unix))))]
+                return usage_error("filesystem permissions are not implemented in this build");
             }
             _ => return usage_error("unexpected argument"),
         }
+    }
+
+    if simulation_path.is_some() && !matches!(mode, SyntaxMode::DryRun) {
+        return usage_error("--with requires simulate");
+    }
+
+    #[cfg(all(feature = "experimental-files", any(windows, unix)))]
+    if grant_count != 0 {
+        if !matches!(mode, SyntaxMode::Run) || simulation_path.is_some() {
+            return usage_error("filesystem grants require real experimental run");
+        }
+        return files_run::execute(
+            &path,
+            format.unwrap_or(DiagnosticFormat::Human),
+            policy_path.as_deref(),
+            &file_grants,
+        );
     }
 
     inspect_syntax_with_format(
@@ -133,6 +212,7 @@ fn analysis_command(
         mode,
         format.unwrap_or(DiagnosticFormat::Human),
         policy_path.as_deref(),
+        simulation_path.as_deref(),
     )
 }
 
@@ -218,15 +298,25 @@ impl RuntimeHost for StdoutHost {
     }
 }
 
+struct ExecutionOptions<'a> {
+    authority: Authority,
+    policy_selected: bool,
+    simulation_path: Option<&'a Path>,
+}
+
 fn inspect_semantics(
     program: absoluta_core::Program,
     path: &Path,
     source: &SourceFile,
     mode: SyntaxMode,
     format: DiagnosticFormat,
-    authority: Authority,
-    policy_selected: bool,
+    options: ExecutionOptions<'_>,
 ) -> ExitCode {
+    let ExecutionOptions {
+        authority,
+        policy_selected,
+        simulation_path,
+    } = options;
     let lowered = lower_program(program);
 
     let checked = match resolve_program(lowered).and_then(check_program) {
@@ -280,6 +370,49 @@ fn inspect_semantics(
                 &[],
             ),
         };
+    }
+
+    if matches!(mode, SyntaxMode::DryRun) {
+        // No live adapter is constructed, and stdin is not a fixture source.
+        let mut report = if let Some(simulation_path) = simulation_path {
+            let simulation = match simulation::load(simulation_path) {
+                Ok(simulation) => simulation,
+                Err(error) => {
+                    return report_analysis(
+                        path,
+                        Some(source),
+                        vec![error],
+                        false,
+                        format,
+                        mode,
+                        &[],
+                    );
+                }
+            };
+            simulation.run(
+                &checked,
+                authority.limits,
+                authority.capabilities,
+                policy_selected,
+            )
+        } else {
+            // No implicit fixtures or grants, even if a file with a
+            // conventional name happens to exist beside the program.
+            FileDryRunReport {
+                dry_run: dry_run_program(&checked, &[], authority.limits, authority.capabilities),
+                file_records: Vec::new(),
+                missing_file_fixture: false,
+            }
+        };
+        let diagnostics = report.dry_run.diagnostic.take().into_iter().collect();
+        return report_dry_run(
+            path,
+            Some(source),
+            diagnostics,
+            false,
+            format,
+            Some(&report),
+        );
     }
 
     let mut host = StdoutHost;
@@ -336,10 +469,12 @@ fn diagnostic_exit_code(code: DiagnosticCode) -> u8 {
         | DiagnosticCode::IndexOutOfBounds
         | DiagnosticCode::InvalidInput
         | DiagnosticCode::EndOfInput
-        | DiagnosticCode::InputUnavailable => 3,
+        | DiagnosticCode::InputUnavailable
+        | DiagnosticCode::FileOperationFailed => 3,
         DiagnosticCode::InvalidIndentation => 2,
         DiagnosticCode::CapabilityDenied | DiagnosticCode::InvalidPolicy => 4,
         DiagnosticCode::InternalError => 5,
+        DiagnosticCode::DryRunIncomplete | DiagnosticCode::FileOutcomeUnknown => 6,
     }
 }
 
@@ -372,6 +507,86 @@ fn report_diagnostic(diagnostic: Diagnostic, source: Option<&SourceFile>) -> Exi
     ExitCode::from(exit_code)
 }
 
+fn report_dry_run(
+    path: &Path,
+    source: Option<&SourceFile>,
+    diagnostics: Vec<Diagnostic>,
+    truncated: bool,
+    format: DiagnosticFormat,
+    report: Option<&FileDryRunReport>,
+) -> ExitCode {
+    let exit_code = diagnostics
+        .iter()
+        .map(|diagnostic| diagnostic_exit_code(diagnostic.code))
+        .max()
+        .unwrap_or(0);
+
+    match format {
+        DiagnosticFormat::Json => {
+            let file = path.to_string_lossy();
+            println!(
+                "{}",
+                render::dry_run_report(file.as_ref(), source, &diagnostics, truncated, report)
+            );
+        }
+        DiagnosticFormat::Human => {
+            println!(
+                "Simulation: {}",
+                report.map_or("failed", |r| r.dry_run.status.as_str())
+            );
+            println!("No real script effects executed.");
+            if let Some(files) = report {
+                let report = &files.dry_run;
+                if report.requirements_complete {
+                    println!("Potential requirements: {}", report.requirements.len());
+                    for requirement in &report.requirements {
+                        println!(
+                            "  {} -> {} ({})",
+                            requirement.kind(),
+                            requirement.target.as_str(),
+                            requirement.condition.as_str()
+                        );
+                    }
+                } else {
+                    println!("Potential requirements: unknown");
+                }
+                println!("Simulated writes: {}", report.simulated_writes);
+                println!("Fixture responses: {}", report.fixture_responses);
+                println!(
+                    "Simulated output (escaped): {}",
+                    render::human_message(&report.simulated_output)
+                );
+                if report.missing_input {
+                    println!("Missing simulated input; execution stopped.");
+                }
+                if !files.file_records.is_empty() {
+                    println!("Simulated file operations: {}", files.file_records.len());
+                    for record in &files.file_records {
+                        println!(
+                            "  #{} {}: {}",
+                            record.id,
+                            render::file_operation_name(record.operation),
+                            render::file_outcome_name(record.outcome)
+                        );
+                    }
+                }
+                if files.missing_file_fixture {
+                    println!("Missing virtual file state; execution stopped.");
+                }
+            } else {
+                println!("Potential requirements: unknown");
+            }
+            for diagnostic in diagnostics {
+                let _ = report_diagnostic(diagnostic, source);
+            }
+            if truncated {
+                eprintln!("Analysis stopped: diagnostic limit reached");
+            }
+        }
+    }
+    ExitCode::from(exit_code)
+}
+
 fn report_analysis(
     path: &Path,
     source: Option<&SourceFile>,
@@ -381,6 +596,10 @@ fn report_analysis(
     mode: SyntaxMode,
     requirements: &[Requirement],
 ) -> ExitCode {
+    if matches!(mode, SyntaxMode::DryRun) {
+        return report_dry_run(path, source, diagnostics, truncated, format, None);
+    }
+
     let exit_code = diagnostics
         .iter()
         .map(|diagnostic| diagnostic_exit_code(diagnostic.code))
@@ -432,7 +651,7 @@ fn report_analysis(
 }
 
 fn inspect_syntax(path: PathBuf, mode: SyntaxMode) -> ExitCode {
-    inspect_syntax_with_format(path, mode, DiagnosticFormat::Human, None)
+    inspect_syntax_with_format(path, mode, DiagnosticFormat::Human, None, None)
 }
 
 fn inspect_syntax_with_format(
@@ -440,6 +659,7 @@ fn inspect_syntax_with_format(
     mode: SyntaxMode,
     format: DiagnosticFormat,
     policy_path: Option<&Path>,
+    simulation_path: Option<&Path>,
 ) -> ExitCode {
     let base = Authority::console();
     let authority = if let Some(policy_path) = policy_path {
@@ -506,14 +726,17 @@ fn inspect_syntax_with_format(
             ExitCode::SUCCESS
         }
 
-        SyntaxMode::Check | SyntaxMode::Run => inspect_semantics(
+        SyntaxMode::Check | SyntaxMode::Run | SyntaxMode::DryRun => inspect_semantics(
             program,
             &path,
             &source,
             mode,
             format,
-            authority,
-            policy_path.is_some(),
+            ExecutionOptions {
+                authority,
+                policy_selected: policy_path.is_some(),
+                simulation_path,
+            },
         ),
     }
 }
@@ -535,6 +758,17 @@ fn print_help() {
     println!("  run FILE --format human|json");
     println!("  FILE.abs --format human|json");
     println!("  --policy FILE, -p FILE   Restrict check/run with an explicit TOML policy");
+    println!("  simulate FILE           Simulate without real script effects");
+    println!("  simulate FILE --with FILE.toml   Use explicit virtual data and grants");
+    println!("  simulate FILE --format human|json");
+    println!("  FILE.abs --dry-run       Compatibility alias for simulate");
+    #[cfg(all(feature = "experimental-files", any(windows, unix)))]
+    {
+        println!("  files init FILE.abs     Prepare an experimental local journal");
+        println!("  files status FILE.abs   Inspect the journal without execution");
+        println!("  FILE.abs -r DIR -w DIR  Experimental controlled local files");
+        println!("  --read DIR, --write DIR  Aliases; requires a prepared journal");
+    }
 }
 
 #[cfg(test)]
@@ -564,9 +798,12 @@ mod tests {
             (DiagnosticCode::InvalidInput, 3),
             (DiagnosticCode::EndOfInput, 3),
             (DiagnosticCode::InputUnavailable, 3),
+            (DiagnosticCode::FileOperationFailed, 3),
             (DiagnosticCode::CapabilityDenied, 4),
             (DiagnosticCode::InvalidPolicy, 4),
             (DiagnosticCode::InternalError, 5),
+            (DiagnosticCode::DryRunIncomplete, 6),
+            (DiagnosticCode::FileOutcomeUnknown, 6),
         ];
 
         for (code, expected) in cases {

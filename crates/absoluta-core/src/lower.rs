@@ -1,6 +1,7 @@
 use crate::source::Span;
 use crate::syntax::{
-    BinaryOp, Expr, ExprKind, Parameter, Program, ScalarType, Stmt, StmtKind, TextPart, UnaryOp,
+    BinaryOp, Expr, ExprKind, NamedArgument, Parameter, Program, ScalarType, Stmt, StmtKind,
+    TextPart, UnaryOp,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -98,6 +99,12 @@ pub enum LoweredExprKind {
         callee: String,
         args: Vec<LoweredExpr>,
     },
+
+    NamedCommand {
+        callee: String,
+        first: Box<LoweredExpr>,
+        options: Vec<NamedArgument<LoweredExpr>>,
+    },
 }
 
 pub fn lower_program(program: Program) -> LoweredProgram {
@@ -112,6 +119,27 @@ pub fn lower_program(program: Program) -> LoweredProgram {
 
 fn lower_statement(statement: Stmt) -> LoweredStmt {
     let kind = match statement.kind {
+        StmtKind::Read {
+            name,
+            name_span,
+            path,
+            ..
+        } => {
+            // The binding surface and the regular builtin share the exact
+            // same typed call, assignment semantics and effect gateway.
+            LoweredStmtKind::Binding {
+                annotation: None,
+                name,
+                name_span,
+                value: LoweredExpr {
+                    kind: LoweredExprKind::Call {
+                        callee: "read".into(),
+                        args: vec![lower_expression(*path)],
+                    },
+                    span: statement.span,
+                },
+            }
+        }
         StmtKind::Ask {
             annotation,
             name,
@@ -245,6 +273,23 @@ fn lower_expression(expression: Expr) -> LoweredExpr {
         ExprKind::Group(inner) => {
             return lower_expression(*inner);
         }
+
+        ExprKind::NamedCommand {
+            callee,
+            first,
+            options,
+        } => LoweredExprKind::NamedCommand {
+            callee,
+            first: Box::new(lower_expression(*first)),
+            options: options
+                .into_iter()
+                .map(|option| NamedArgument {
+                    name: option.name,
+                    name_span: option.name_span,
+                    value: lower_expression(option.value),
+                })
+                .collect(),
+        },
 
         ExprKind::Call { callee, args, .. } => LoweredExprKind::Call {
             callee,

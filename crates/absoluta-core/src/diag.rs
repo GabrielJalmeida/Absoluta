@@ -23,9 +23,12 @@ pub enum DiagnosticCode {
     InvalidInput,
     EndOfInput,
     InputUnavailable,
+    FileOperationFailed,
+    FileOutcomeUnknown,
     UnsupportedFeature,
     CapabilityDenied,
     InvalidPolicy,
+    DryRunIncomplete,
 }
 
 impl DiagnosticCode {
@@ -52,9 +55,12 @@ impl DiagnosticCode {
             Self::InvalidInput => "ABS-RUN-005",
             Self::EndOfInput => "ABS-RUN-006",
             Self::InputUnavailable => "ABS-RUN-007",
+            Self::FileOperationFailed => "ABS-RUN-008",
+            Self::FileOutcomeUnknown => "ABS-RUN-009",
             Self::UnsupportedFeature => "ABS-SEM-001",
             Self::CapabilityDenied => "ABS-CAP-001",
             Self::InvalidPolicy => "ABS-CAP-004",
+            Self::DryRunIncomplete => "ABS-DRY-001",
         }
     }
 }

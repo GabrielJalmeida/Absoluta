@@ -1,0 +1,130 @@
+# Absoluta — Desenvolvimento de software e backend
+
+**Decisão estratégica do autor — 26/12/2026:** tornar a Absoluta uma
+linguagem de propósito geral com vocação backend, além de automação,
+dados e IA explícita. Desenvolver aplicações completas é parte do
+caminho principal, não uma extensão opcional esquecida no backlog.
+
+**Estado:** direção e trilha F6c–F6h aprovadas; implementação planejada.
+Contratos, sintaxe, tecnologias, recorte de versões e métricas numéricas
+ainda dependem de pesquisa, protótipos, ADR e aprovação. O checkpoint
+técnico permanece F4b.4c. Não há servidor HTTP, banco de dados ou
+backend pronto para produção comprovado.
+
+## 1. Identidade
+
+- A linguagem deve ser útil para software comum, inclusive quando não há
+  nenhuma tarefa de IA. IA, automação e dados são diferenciais, não
+  pré-condições para escrever um programa.
+- A aplicação backend deve poder ter regras de negócio e coordenação de
+  operações escritas em .abs, com bibliotecas e adapters auditáveis.
+- Sintaxe principal simples, forma avançada quando necessária,
+  sem duplicar a semântica. Tipagem estática forte, inferência,
+  privacidade por padrão e autorização explícita permanecem.
+- Competir por utilidade, correção, segurança, ergonomia, desempenho,
+  previsibilidade, manutenção, interoperabilidade e ecossistema.
+  Igualdade ou superioridade em relação a linguagens maduras é meta,
+  não propriedade demonstrada; não há garantia de adoção.
+- A superfície deve favorecer tanto desenvolvedores humanos quanto
+  ferramentas de IA: regras claras, exemplos válidos, diagnósticos
+  acionáveis, documentação consultável e APIs estáveis.
+
+## 2. Trilha principal
+
+A abertura do repositório continua elegível após F5, condicionada aos
+gates de publicação e à autorização explícita do autor. Não depende da
+conclusão de F6, nem equivale ao lançamento estável. F4b, F4c, F4d e F5
+continuam na ordem já definida. F6a (DX) é incremental; F6b (cliente
+HTTP e navegador) não substitui a trilha servidor.
+
+| Etapa | Objetivo e entrega mínima planejada | Gate de evidência |
+|---|---|---|
+| F6c — Servidor HTTP | POC local, roteamento, requests/responses, lifecycle, aplicação organizada; revisar lacunas do núcleo e arquitetura do host. | Servidor de fixture em loopback, parsing e limites, métodos/status, rejeição de entradas inválidas, shutdown e testes negativos. |
+| F6d — APIs | Rotas, parâmetros, JSON, contratos tipados, validação, tratamento de erros, documentação de contrato e testes de API. | CRUD de domínio fictício inicialmente em memória; contratos testados, inclusive entradas inválidas e compatibilidade. |
+| F6e — Persistência | Banco de dados, consultas parametrizadas, tipos, migrations, transações, tratamento de falha; escolher primeiro adapter por evidência. | CRUD persistente, rollback, constraints, concorrência de acesso aplicável, restart, backups/restauração testados conforme escopo. |
+| F6f — Segurança web | Identidade, autenticação, autorização por recurso, integração com capabilities, segredos e medidas de segurança HTTP adequadas; amadurecer controles iniciados em F6c. | Casos não autorizados rejeitados, isolamento e ausência de vazamentos nos testes, threat model atualizado, revisão de dependências. |
+| F6g — Operação e performance | Modelo de concorrência/cancelamento, isolamento entre requests, quotas, observabilidade, instalação, empacotamento e deploy. | Testes de carga e falha reproduzíveis, serviço reinicia e encerra adequadamente, recursos limitados, suporte de plataforma explicitado. |
+| F6h — Aplicação de referência | Construir um sistema backend completo, preferencialmente um recorte de ERP web com dados fictícios, código de negócio em Absoluta. | Fluxo ponta a ponta por cliente web/API, persistência, autorização, regras de domínio, testes, deploy em ambiente controlado e documentação de operação. |
+
+A segurança começa em F6c (e nos fundamentos atuais), não apenas em
+F6f. Protótipos ficam locais e com fixtures até passar pelas avaliações
+necessárias; nenhum serviço experimental deve ser exposto a tráfego
+não confiável antes disso. Dependências reais entre etapas serão
+refinadas por checkpoint, sem implementar todas juntas.
+
+## 3. Recursos para software sustentável
+
+Antes de F6c, identificar lacunas por tarefas representativas e
+priorizar o mínimo necessário em fatias verificáveis dentro de F6c–h
+ou em F6a quando pertinente. Não são novas sintaxes homologadas:
+
+- Módulos/importação, visibilidade interna por padrão e pub explícito
+  (decisão prévia), organização de projetos, resolução e versionamento
+  de dependências, builds reproduzíveis.
+- Tipos compostos e modelagem de domínio, ausência/erro e propagação,
+  coleções adequadas, conversões e precisão quando requeridas.
+- Testes de código .abs, biblioteca padrão e documentação de contratos,
+  configuração, integração com editor, diagnósticos e depuração.
+- Estado de aplicação, lifecycle, ownership/isolamento, concorrência e
+  limites. Escolher modelo de execução por correção e experimentação,
+  não por imitação de Rust, Go ou JavaScript.
+- Interfaces estreitas entre código .abs, host Rust e serviços externos;
+  segredos e permissões não pertencem a instruções de IA nem a código
+  arbitrário. Erros públicos não devem expor informações internas.
+- Distribuição de bibliotecas, política de compatibilidade e migração.
+  Registry público, FFI geral, macros, JIT ou VM não são exigências
+  automáticas; só avançam mediante necessidade comprovada.
+
+## 4. Comparação antes de cada decisão
+
+Seguir [REVISAO_ESTRATEGICA.md](REVISAO_ESTRATEGICA.md).
+Comparar referências relevantes em Python (FastAPI/Django), Rust
+(Axum/Actix), Go, Java/Kotlin, C#/.NET e TypeScript/Node, entre outras.
+Não presumir versões, comportamentos ou defeitos atuais. Pesquisar
+documentação, padrões, código, incidentes e medições na ocasião.
+Comparar também opções de bancos de dados, drivers, testes, contratos,
+autenticação, deploy e operações, sem aprovar bibliotecas antecipadamente.
+
+Workloads equivalentes: serviço CRUD simples, regras de negócio, dados
+inválidos, API autenticada, transação interrompida, carga concorrente,
+restart e integração de dados/IA quando o caso exigir. Igualar
+invariantes e requisitos de segurança. Registrar:
+
+- esforço de configuração, implementação e manutenção; compreensão,
+  diagnóstico, tempo para corrigir falhas e qualidade dos exemplos;
+- testes funcionais, erros, segurança, isolamento e recuperação;
+- latência, throughput, pico de RAM, startup e recursos sob carga;
+- versões, plataforma, cenário, código/fixtures, repetições e limites;
+- interoperabilidade, portabilidade, lock-in, dependências e custo.
+
+Para ferramentas de IA, construir tarefas de referência e medir
+percentual de programas válidos/corretos, uso apropriado das APIs,
+capacidade de corrigir diagnóstico e ausência de efeitos imprevistos.
+Publicar exemplos testados e documentação de versão consultável,
+inclusive contratos estruturados quando úteis. Não otimizar por
+recomendação de um modelo específico nem alegar preferência de mercado
+sem evidência.
+
+## 5. Marco de aplicação e release
+
+O ERP é um teste de realidade, não toda a definição da linguagem.
+Selecionar um domínio pequeno (por exemplo clientes, produtos e pedidos
+fictícios) com regras de negócio, validação, autenticação/autorização,
+persistência e interface web consumindo a API. Frontend pode usar
+tecnologia web existente; adapters de infraestrutura são permitidos,
+mas as regras e o backend demonstrado não serão substituídos por uma
+aplicação Python/JS/Rust escondida. Usar dados fictícios, sem operação
+financeira real. Validar opções de deploy; Vercel é objetivo do autor
+a investigar, não suporte prometido.
+
+F6c–h integram o caminho principal antes da estabilização geral F7.
+A baseline anterior definiu o mínimo 1.0 como S3, S4 e S6, com browser
+experimental condicional. Recomenda-se tornar obrigatório um recorte
+backend validado para a versão estável anunciada como linguagem backend;
+homologar o escopo exato e os gates de 1.0 com o autor antes de
+congelar a versão em F7. Não confundir código público após F5 com
+backend estável, nem equiparação funcional com paridade total de
+ecossistema ou maturidade de concorrentes.
+
+Não alterar a próxima tarefa técnica, os gates de segurança
+existentes, a arquitetura Core/CLI ou a linguagem atual por esta decisão.

@@ -7,6 +7,8 @@ use crate::types::Type;
 pub enum Effect {
     ConsoleRead,
     ConsoleWrite,
+    FileRead,
+    FileWriteNew,
 }
 
 impl Effect {
@@ -14,6 +16,8 @@ impl Effect {
         match self {
             Self::ConsoleRead => "console.read",
             Self::ConsoleWrite => "console.write",
+            Self::FileRead => "fs.read",
+            Self::FileWriteNew => "fs.write.new",
         }
     }
 }
@@ -56,6 +60,8 @@ pub struct BuiltinSpec {
     pub parameters: &'static [ParameterSpec],
     pub result: Type,
     pub effects: &'static [Effect],
+    /// Ordered labels after the first positional argument of a command.
+    pub command_options: &'static [&'static str],
 }
 
 impl BuiltinSpec {
@@ -84,6 +90,8 @@ impl BuiltinSpec {
 pub enum Builtin {
     Show,
     Len,
+    Read,
+    Save,
     // A simulated catalog extension, compiled only into Core unit tests.
     #[cfg(test)]
     Rf06Probe,
@@ -97,6 +105,7 @@ static SHOW: BuiltinSpec = BuiltinSpec {
     }],
     result: Type::Unit,
     effects: &[Effect::ConsoleWrite],
+    command_options: &[],
 };
 
 static LEN: BuiltinSpec = BuiltinSpec {
@@ -107,6 +116,37 @@ static LEN: BuiltinSpec = BuiltinSpec {
     }],
     result: Type::Int,
     effects: &[],
+    command_options: &[],
+};
+
+// Static signatures only; the evaluator and capability gateway deliberately
+// do not expose a filesystem adapter until E05 is homologated.
+static READ: BuiltinSpec = BuiltinSpec {
+    name: "read",
+    parameters: &[ParameterSpec {
+        types: ArgumentTypes::Exact(Type::Text),
+        diagnostic: "read expects a Text path",
+    }],
+    result: Type::Text,
+    effects: &[Effect::FileRead],
+    command_options: &[],
+};
+
+static SAVE: BuiltinSpec = BuiltinSpec {
+    name: "save",
+    parameters: &[
+        ParameterSpec {
+            types: ArgumentTypes::Exact(Type::Text),
+            diagnostic: "save expects Text content",
+        },
+        ParameterSpec {
+            types: ArgumentTypes::Exact(Type::Text),
+            diagnostic: "save expects a Text destination",
+        },
+    ],
+    result: Type::Unit,
+    effects: &[Effect::FileWriteNew],
+    command_options: &["to"],
 };
 
 #[cfg(test)]
@@ -124,13 +164,16 @@ static RF06_PROBE: BuiltinSpec = BuiltinSpec {
     ],
     result: Type::Int,
     effects: &[],
+    command_options: &[],
 };
 
-/// The only production entries are show and len. New native operations
-/// must be registered here and have an evaluator implementation.
+/// All native signatures are registered here. Filesystem signatures are
+/// static-only until the authorized evaluator/adapter is homologated.
 pub const BUILTINS: &[Builtin] = &[
     Builtin::Show,
     Builtin::Len,
+    Builtin::Read,
+    Builtin::Save,
     #[cfg(test)]
     Builtin::Rf06Probe,
 ];
@@ -147,6 +190,8 @@ impl Builtin {
         match self {
             Self::Show => &SHOW,
             Self::Len => &LEN,
+            Self::Read => &READ,
+            Self::Save => &SAVE,
             #[cfg(test)]
             Self::Rf06Probe => &RF06_PROBE,
         }

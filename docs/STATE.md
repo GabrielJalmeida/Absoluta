@@ -1,13 +1,15 @@
 # ABSOLUTA — Estado de desenvolvimento
 
-Data: 26/12/2026 (encerramento técnico F4b.2).\
+Data: 26/12/2026 (E05.7 validada no Windows no recorte comprovado; gate E05 pendente).\
 Baseline: 4.0 | Spec: 0.1-draft | CLI/Core: 0.1.0.
 
-**Fase: F4b.2 — implementação e validação concluídas no Windows; commit/push pendentes.** F4b.2a: 508/508 debug aprovados, check/fmt/Clippy e política de console verificados. F4b.2b: 523/523 release offline, 416/416 Core debug no trecho recebido, Clippy e build release offline aprovados. Próximo subgate: F4b.3 — dry-run.
+**Fase: E05.7 — execução controlada de arquivos experimental (validada no Windows no recorte comprovado); E05 pendente.** F4b.2: 523/523 release offline, commit/push 6cdf580. F4b.3: 549/549 debug e exemplos manuais comprovados. F4b.4a: 560 ativos debug/release offline aprovados (428 Core + 132 CLI), 1 symlink ignorado por padrão e aprovado separadamente em debug, fmt/check/Clippy/build release aprovados no Windows. F4b.4b: 572 ativos debug (432 Core + 140 CLI), symlink aprovado separadamente, fmt/check/Clippy aprovados no Windows; dois bloqueios de mutação pelo SO (erro 32); aprovação Windows confirmada pelo autor. F4b.4c: 584 ativos previstos (440 Core + 144 CLI), 1 ignorado no Windows; modelo puro Core e I/O exclusivo de testes. Aprovação de toda F4b.4 no Windows confirmada expressamente pelo autor em 26/12/2026; logs detalhados de F4b.4c indisponíveis. F4b.4d: 590 ativos release offline Windows (440 Core + 150 CLI), 1 symlink ignorado, Core 440 debug no trecho recebido, alvo 29 ativos debug, Clippy e build release aprovados. F4b.5a: 600 ativos release offline Windows (440 Core + 160 CLI), 1 ignorado, Core 440 e alvo 39 debug no trecho, Clippy/build release aprovados. F4b.5b: 613 ativos release offline Windows (448 Core + 165 CLI), 1 ignorado; Core 448 e alvo 44 debug no trecho anterior; build release aprovado antes da correção. Fmt/check/Clippy e release offline aprovados após correção de chunks_exact_to_as_chunks. F4b.6a: 630 ativos release offline Windows, 1 ignorado, Clippy/check JSON aprovados. F4b.6b: 650 ativos release offline Windows, 1 ignorado, Clippy/build release aprovados após correção. F4b.6c: 664 ativos release offline Windows aprovados, Core debug 493 no trecho, 1 symlink ignorado, Clippy/build release e checks dos exemplos aprovados. F4b.6d: 679 ativos release offline Windows, 1 ignorado, Core debug 508 no trecho, Clippy/build release aprovados. F4b.6e: 694 ativos release offline Windows aprovados, 1 symlink ignorado, Clippy/build e exemplos simulate aprovados. E05.1 verificada: 705 ativos release offline Windows, 1 ignorado, Clippy/build aprovados; E05.2 verificada: 719 ativos release offline Windows, 1 ignorado, Clippy/build aprovados; E05.3 verificada: 732 ativos release offline Windows, 1 ignorado, build release aprovado; fmt/check/debug integral e Clippy não aparecem no log. E05.4 verificada: 746 ativos release offline Windows, 1 ignorado, build aprovado; fmt/check/debug integral e Clippy não aparecem no log. E05.5 validada no recorte local observado: 749 ativos padrão previstos (683 nos resumos visíveis do log truncado), 3/3 adapter_api com feature, builds release e check com feature aprovados antes da correção de lint; Clippy padrão/com feature aprovado após a correção, testes release observados aprovados. E05.6 validada no recorte local observado: bootstrap/status na CLI experimental, 750 ativos padrão previstos (683 nos resumos visíveis do log truncado), 10/10 adapter_api com feature; check/Clippy/build com feature e build padrão aprovados. E05.7: grants -r/-w e policy restritiva, apenas build não padrão; 751 ativos padrão e 770 com feature em release offline; teste de symlink separado aprovado; 20/20 no alvo adapter_api; três execuções manuais independentes completas. Check/Clippy/build experimentais e build padrão aprovados.
 
-Branch: main (último estado confirmado). Último commit local/remoto comprovado: `a801ef0` — feat(core): implement effect analysis and capability authorization. Remoto: `origin/main` (GabrielJalmeida/Absoluta). F4b.2a/2b verificadas conforme logs, ainda sem commit confirmado; atualizar o hash após confirmação. Repositório deve permanecer privado conforme decisão do autor.
+Branch: main (último estado confirmado). Último commit local/remoto comprovado: `6cdf580` — feat(core): implement restrictive policies and filesystem scope model. Remoto: `origin/main` (GabrielJalmeida/Absoluta). Árvore limpa no último git status -sb confirmado (main...origin/main); F4b.3/4a/4b/4c/4d e 5a/5b/6a/6b/6c/6d/6e ainda sem commit confirmado. Repositório deve permanecer privado conforme decisão do autor.
 
 ## Histórico
+
+Em 26/12/2026, Gabriel confirmou expressamente a aprovação de toda a F4b.4 no Windows, inclusive os checkpoints cujos logs não conseguiu compartilhar. Isso encerra a validação local informada, não a homologação E05 nem a validação Linux.
 
 | Marco | Evidência |
 |---|---|
@@ -24,13 +26,32 @@ Branch: main (último estado confirmado). Último commit local/remoto comprovado
 | F4b.1a — análise de efeitos | 470 testes debug, JSON manual, fmt, check e Clippy aprovados; incorporada no release F4b.1b |
 | F4b.1b — autorização de console | 485 testes release offline (400 Core, 85 CLI), 400 Core em debug, Clippy e build release offline aprovados; commit/push a801ef0 |
 | F4b.2a — política TOML | 508/508 debug (401 Core + 107 CLI), fmt, check, Clippy e autorização manual verificados; revisão cumulativa release em F4b.2b |
-| F4b.2b — escopo lexical | 523/523 release offline (416 Core + 107 CLI), 416 Core debug no trecho recebido, Clippy e build release offline aprovados; sem I/O de script |
+| F4b.2b — escopo lexical | 523/523 release offline (416 Core + 107 CLI), 416 Core debug no trecho recebido, Clippy e build release offline aprovados; sem I/O de script; commit/push 6cdf580 |
+| F4b.3 — dry-run | 549/549 debug (428 Core + 121 CLI), fmt/check/Clippy e dois testes manuais aprovados; release cumulativo F4b.4a aprovado; commit pendente |
+| F4b.4a — POC de leitura | 560 ativos debug/release offline Windows, 1 symlink aprovado em debug separado; Linux pendente |
+| F4b.4b — identidade | 572 ativos debug Windows, symlink separado aprovado, fmt/check/Clippy; aprovação Windows confirmada pelo autor; Linux pendente |
+| F4b.4c — orçamento | 584 ativos previstos, 1 ignorado no Windows; aprovação Windows confirmada pelo autor; logs detalhados indisponíveis; Linux pendente |
+| F4b.4d — trabalho do FS | 590 ativos release offline Windows, 1 ignorado, alvo 29 debug, Clippy e build release aprovados |
+| F4b.5a — escrita nova | 600 ativos release offline Windows, 1 ignorado; Clippy/build release aprovados; Linux pendente |
+| F4b.5b — journal | 613 ativos release offline Windows, 1 ignorado; fmt/check/Clippy aprovados após correção; Linux pendente |
+| F4b.6a — read/save estático | 630 ativos release offline Windows, 1 ignorado; Clippy/check JSON aprovados; sem I/O |
+| F4b.6b — read/save simulado | 650 ativos release offline, 1 ignorado, Clippy/build release aprovados após correção |
+| F4b.6c — read binding e caminhos por variável | 664 ativos release offline, 1 ignorado; Clippy/build e check exemplos aprovados |
+| F4b.6d — dry-run de arquivos em memória | 679 ativos release offline Windows, 1 ignorado, Clippy/build release aprovados |
+| F4b.6e — simulate/--with | 694 ativos release offline Windows; CLI sem efeitos reais de arquivo |
+| E05.1 — port experimental | 705 ativos release offline Windows, 1 ignorado, Clippy/build aprovados |
+| E05.2 — recuperação de run | 719 ativos release offline Windows; Clippy/build aprovados, 1 ignorado |
+| E05.3 — vínculo de fonte e journal | 732 ativos release offline Windows, 1 ignorado, build aprovado |
+| E05.4 — reconciliação e retenção | 746 ativos release offline Windows, 1 ignorado, build aprovado |
+| E05.5 — adapter Rust experimental | 683 ativos nos resumos visíveis (749 previstos); 3/3 API com feature; Clippy aprovado nos dois modos |
+| E05.6 — bootstrap e status | 683 ativos nos resumos visíveis (750 previstos); 10/10 com feature; Clippy/check/build experimentais aprovados |
+| E05.7 — execução controlada experimental | Windows: 751 padrão/770 feature release offline, 20/20 adapter_api, symlink separado e três execuções manuais aprovadas; gate E05 pendente |
 
 ## Implementado e verificado
 
 - Core/CLI em Rust Edition 2024, resolver Cargo 3, Rust/Cargo 1.100.1 fixados.
 - Pipeline: SourceFile/Span → Lexer/Tokens → Parser/AST → Lowering → Resolver → Inferência/Checker → CheckedProgram → análise de requisitos → Interpretador → host autorizado → RuntimeHost.
-- CLI: absoluta FILE.abs, run, check (sem execução), tokens, ast, lowered, source, help/version; JSON v1 para run/check; exits 0/1/2/3/5 e mapeamento de ABS-CAP-001 ao exit 4 verificado por teste unitário. 6 ainda reservado.
+- CLI: absoluta FILE.abs, run, check (sem execução), tokens, ast, lowered, source, help/version; JSON v1 para run/check; exits 0/1/2/3/5 e mapeamento de ABS-CAP-001 ao exit 4 verificado por teste unitário. 6 associado a ABS-DRY-001 na F4b.3 verificada em debug (incomplete); cancelamento e demais incertezas de adapters permanecem futuros.
 - UTF-8, CRLF/BOM, limites de fonte 1 MiB e tokens 200.000, diagnósticos com posição, sem AST parcial executável.
 - Blocos por quatro espaços e dois-pontos, indent/dedent, if/else if/else, for; Bool estrito, and/or com curto-circuito e not; escopo de bloco e locais frescos em iteração.
 - Escalares: int (i64 checked), float (f64 finito), text (UTF-8), bool; Unit interno. Inferência local com tipo fixado na primeira atribuição. = cria/atualiza, sem var/set e coerções implícitas.
@@ -68,8 +89,8 @@ Evidência de 26/12/2026: cargo test --workspace --release --locked --offline
 cargo clippy --workspace --all-targets --locked -- -D warnings aprovado.
 O log debug recebido inicia no meio da suíte do Core e confirma 416/416;
 não contém a saída CLI inicial. F4b.2a anterior: 508/508 debug completos.
-Repetir fmt --check e check --locked finais antes do commit; o trecho
-mais recente não inclui suas saídas. Nenhum resultado Linux/CI ou
+Fmt --check e check --locked finais, diff --cached --check, commit e push
+confirmados no log complementar do checkpoint 6cdf580. Nenhum resultado Linux/CI ou
 auditoria independente é inferido deste gate.
 
 ## Qualidade — checkpoint release anterior (F4b.1)
@@ -120,13 +141,140 @@ Release offline: contagem integral confirmada na revisão final F4b.1b. Debug: o
 - Modelo puro, sem operação no SO, integração de CLI/policy ou declaração de novo builtin. Flags de filesystem continuam rejeitadas.
 - 15 testes novos aprovados em release como parte dos 523. Ver [F4b2_ESCOPO_ARQUIVOS.md](F4b2_ESCOPO_ARQUIVOS.md).
 
+## F4b.3 — Verificada em debug
+
+- CLI `absoluta FILE.abs --dry-run` ou `absoluta run FILE.abs --dry-run`; aceita --format e --policy/-p, rejeita check com dry-run e duplicatas.
+- Core `dry_run_program` recebe programa checado, fixtures in-memory, limites e capacidades. Nenhum adapter real é recebido ou acionado. A CLI não recebe fixtures nem lê stdin em dry-run.
+- Requisitos potenciais continuam conservadores; somente o caminho simulado produz transcript. Falta de fixture ao alcançar ask = incomplete, ABS-DRY-001/exit 6; não inventa valor nem EOF.
+- Complete/failed/incomplete no relatório; saída show/prompts simulada rotulada, sem mistura com stdout bruto de run; formato JSON v1 em objeto único, diagnósticos inclusos. Política e budgets são respeitados, mesmo em simulação.
+- 12 testes Core e 14 testes CLI adicionais; 549/549 debug aprovados, fmt/check/Clippy limpos. first_program: complete, 5 escritas simuladas; ask: incomplete, somente prompt simulado, ABS-DRY-001 em 1:5, sem entrada real. Release cumulativo com F4b.4a aprovado; commit pendente. Ver [F4b3_DRY_RUN.md](F4b3_DRY_RUN.md).
+
+## F4b.4a — POC de leitura (verificada no Windows)
+
+- Experimento isolado em `crates/absoluta-cli/tests/file_read_poc.rs`, não integrado ao CLI/Core/runtime. cap-std, cap-fs-ext e winapi-util são dependências de desenvolvimento; aquisição e compilação confirmadas pelo Cargo; lockfile local deve ser preservado.
+- Escopo lexical seguido por abertura relativa a handles, componente único e sem seguir symlink; metadata do handle, tipo/volume/nlink e limites de bytes reais. Teste somente em fixtures controladas.
+- 11 casos ativos aprovados no Windows (10 comuns e junction), symlinks Windows ignorado no padrão e aprovado separadamente em debug. Total cumulativo: 560 ativos em debug e release offline; build release, fmt/check e Clippy aprovados. Linux pendente.
+- Não constitui adapter de produção, contenção sob mutação concorrente nem sandbox. Flags filesystem continuam rejeitadas. Ver [F4b4_LEITURA_POC.md](F4b4_LEITURA_POC.md).
+
+## F4b.4b — Identidade (verificada em debug no Windows)
+
+- Core: raízes efetivas da interseção lexical para operação solicitada, ordenadas e sem duplicatas, sem I/O.
+- Sessão de fixture mantém handles das raízes e ancestrais, seleciona raiz mais específica sem fallback, revalida cadeia e folha antes da leitura e retorno. Não garante contenção atômica.
+- 4 novos testes Core e 8 CLI; 572 ativos debug aprovados. Testes de symlinks/junction ampliados para a sessão fixada, aprovados (symlink separadamente). Mutações controladas distinguem alteração observada de operação impedida pelo SO; log registrou dois bloqueios erro 32. Fmt/check/Clippy aprovados; aprovação Windows confirmada pelo autor; Linux pendente; ver [F4b4_IDENTIDADE.md](F4b4_IDENTIDADE.md).
+- Não habilita read/save nem flags filesystem. Nenhuma nova dependência; lockfile local de F4b.4a preservado.
+
+## F4b.4c — Contabilidade cumulativa (aprovada pelo autor no Windows)
+
+- Core file_budget.rs: limites puros por payload, bytes reportados por Read e tentativas; interseção por mínimos e tetos candidatos. Reserva headroom de 1 byte para EOF sem ultrapassar total; contabiliza sonda, não reembolsa falhas.
+- Sessão de teste retém orçamento; 8 testes Core e 4 CLI novos; 584 ativos previstos. Dois testes existentes de mutação também verificam contabilidade. Autor confirmou aprovação em 26/12/2026; log detalhado não disponível.
+- Nenhuma integração de produção, nova dependência ou formato de política. Ver [F4b4_LIMITES_LEITURA.md](F4b4_LIMITES_LEITURA.md).
+
+## F4b.4d — Trabalho de metadata e retenção de raízes (verificada em release Windows)
+
+- Orçamento exclusivo da sessão do POC: teto experimental de 2.000.000 operações/avanços explícitos de metadata e 256 componentes de cadeias de raízes fixadas; sem reset entre tentativas; contabiliza setup, falhas e verificações posteriores. Não é contagem de syscalls/descritores globais nem timeout.
+- Limite anterior de 4.096 avanços por busca preservado. Alvo negado antes de lookup; falhas não reembolsam trabalho/bytes e esgotamento antes do retorno rejeita payload.
+- Seis testes adicionais somente CLI/file_read_poc: 590 ativos aprovados em release Windows, 29 ativos no alvo debug Windows e um symlink ignorado; Clippy/build release aprovados. Core 440/440 no trecho debug recebido. Dois bloqueios de mutação erro 32 no log intercalado. Symlink separado desta revisão e Linux pendentes. Ver [F4b4_TRABALHO_FS.md](F4b4_TRABALHO_FS.md).
+- Nenhuma alteração de código de produção, dependências, lockfile, flags ou sintaxe. F4b.4a original continua como POC de referência. Não é sandbox, read/save continuam bloqueados.
+
+## F4b.5a — Escrita nova (verificada em release Windows)
+
+- Alvo file_read_poc, módulo tests/support/file_write_noclobber.rs; reusa fixação de raízes por operação explícita, sem conceder Read a WriteNew ou vice-versa.
+- Estágio interno exclusivo via create_new, gravação e sync_all, publicação por hard_link sem clobber, checagem de identidade e cleanup exclusivamente do estágio; Unknown bloqueia a sessão. Orçamento experimental de payload, tentativas, metadata e cleanup. Não é transação durável, sandbox ou autorização de produção.
+- Dez testes novos: 600 ativos release offline aprovados (440 Core, 160 CLI); alvo 39 ativos + 1 symlink ignorado em debug Windows. Core 440 debug no trecho recebido; Clippy/build release aprovados; fmt/check e debug integral não aparecem no trecho. Symlink separado e Linux pendentes. Ver [F4b5_ESCRITA_POC.md](F4b5_ESCRITA_POC.md).
+- Nenhuma alteração na linguagem, Cargo.lock ou dependências. Flags/read/save seguem bloqueados.
+
+## F4b.5b — Journal experimental (verificada em release Windows)
+
+- Modelo puro file_journal.rs: 128 operações, IDs sequenciais locais, Begin/Finish, estados de falha conhecida, negação, confirmação e Unknown; recuperação estrutural limitada e bloqueio de efeito pendente/incerto.
+- POC de escrita registra início antes do I/O do alvo e resultado após a operação, sincronizando o arquivo de journal em fixture confiável fora da raiz do projeto. Falha de registro bloqueia a sessão; falha após publicação não remove o destino.
+- Sem caminhos/conteúdo no journal; sem promessa de persistência após crash, autenticação, proteção de reinício ou reconciliação real. Read representável, não integrado à leitura do POC. Sem nova dependência, flag, builtin ou sintaxe.
+- 13 novos testes: 613 ativos release offline aprovados (448 Core + 165 CLI), 1 symlink ignorado; Core 448 e alvo 44 ativos debug no trecho. Build release aprovado antes da correção. A substituição por as_chunks foi validada com fmt/check/Clippy e test release offline (613 ativos), sem falhas. Ver [F4b5_JOURNAL.md](F4b5_JOURNAL.md), incluindo proposta de recorte E05; sintaxe principal posteriormente aprovada.
+
+## F4b.6a — Superfície e efeitos estáticos de arquivos (verificada em release)
+
+- Gabriel aprovou a opção A em 26/12/2026: `conteudo = read "entrada/arquivo.txt"` e `save conteudo to: "saida/arquivo.txt"`.
+- A regra genérica de sufixo nomeado conserva label/span na AST e lowering; resolver valida opções de catálogo e normaliza para Call. to não é palavra reservada; chamadas regulares equivalentes mantidas como alternativa.
+- read(Text) → Text e save(Text, Text) → Unit; efeitos fs.read e fs.write.new independentes. check JSON resume alvos conservadoramente como dinâmicos/não resolvidos, sem caminho ou payload no relatório de requisitos. Run/dry-run negam preflight antes de efeitos; não existe grant de arquivos na API ou flags.
+- 12 testes de integração Core e 5 CLI novos: 630 ativos release offline Windows, 1 symlink ignorado; Clippy e check JSON manual aprovados. Core debug 460 no trecho, sem log CLI debug completo, fmt/check/build release finais. [F4b6a_SUPERFICIE.md](F4b6a_SUPERFICIE.md).
+
 ## Decisões de linguagem aprovadas
 
-Ver [F4a_DECISOES.md](F4a_DECISOES.md) para registro consolidado e os documentos [listas](F4a_LISTAS.md), [funções](F4a_FUNCOES.md), [float](F4a_FLOAT.md) e [ask](F4a_ASK.md). Mantém-se a simplificação sem abdicar de tipagem e validação. Funções internas por padrão e pub explícito serão implementados apenas na fase de módulos. Convenções futuras de tuplas, dicionários, listas heterogêneas, conversões, Decimal e visibilidade ainda não concretizadas.
+Ver [F4a_DECISOES.md](F4a_DECISOES.md) para registro consolidado e os documentos [listas](F4a_LISTAS.md), [funções](F4a_FUNCOES.md), [float](F4a_FLOAT.md) e [ask](F4a_ASK.md). Mantém-se a simplificação sem abdicar de tipagem e validação. Funções internas por padrão e pub explícito serão implementados apenas na fase de módulos. Convenções futuras de tuplas, dicionários, listas heterogêneas, conversões, Decimal e visibilidade ainda não concretizadas. Diretriz permanente aprovada pelo autor em 26/12/2026: aprender com acertos e falhas de linguagens, bibliotecas e frameworks; pesquisa, comparação, benchmarks, protótipos, ADR e testes antes dos respectivos domínios de dados (antes de F4c), IA (antes de F5), consumo HTTP/API, construção de APIs/servidores e visualização. Ver [REVISAO_ESTRATEGICA.md](REVISAO_ESTRATEGICA.md) e [REVISAO_ESTRATEGICA_DADOS.md](REVISAO_ESTRATEGICA_DADOS.md). ERP web como caso futuro de validação; servidor/API de construção é distinto de F6b HTTP de consumo. Decisão do autor em 26/12/2026: backend de propósito geral no caminho principal F6c–h (servidor, APIs, persistência, segurança, operação e aplicação completa). Ver [ROADMAP_BACKEND.md](ROADMAP_BACKEND.md). A abertura pública após F5 continua condicionada aos gates; recorte de backend estável 1.0 a homologar. Nenhuma engine, framework, novo recurso ou sintaxe aprovados por esta diretriz.
+
+## F4b.6b — Execução simulada (verificada em release)
+
+- Simulador privado cfg(test), percurso real do interpretador, preflight por chamada potencial, grant/ceiling por operação e revalidação lexical no gateway. Caminhos exclusivamente literais; dados de ask/read autorizados como payload, não como caminho.
+- Snapshot em memória, leitura Text UTF-8, escrita nova sem clobber, quotas, journal puro e ABS-RUN-008 candidato. Nenhuma API pública aceita simulador de arquivos; CLI/dry-run e flags continuam bloqueados.
+- 20 novos testes unitários, 650 ativos release offline Windows (468 unitários Core + 12 integração Core + 170 CLI), 1 ignorado; Clippy/build release aprovados após correção da inicialização de Analysis no teste. Trecho debug confirma 480 Core. Ver [F4b6b_SIMULACAO.md](F4b6b_SIMULACAO.md).
+
+
+## F4b.6c — Read binding e caminhos em variáveis (verificada em release)
+
+- Autor aprovou nova forma principal read dados from: caminho. Cria ou atualiza a variável Text, sem show/releitura implícitos. AST Read desce para binding com builtin read; expressões existentes seguem compatibilidade técnica. save dados to: caminho preservado.
+- Simulação privada admite variáveis com atribuições exclusivamente literais, até 16 valores distintos por slot, todos preflightados por operação/frame e revalidados contra prova de site e scope no gateway. Ask, read, parâmetros, iteração e expressões calculadas não são origem autorizável inicial.
+- 14 novos testes; 664 ativos release offline Windows (476 Core unitários + 17 Core integração + 171 CLI), 1 ignorado. Core debug 493 no trecho, Clippy/build release e checks dos exemplos aprovados. [F4b6c_READ_BINDING.md](F4b6c_READ_BINDING.md).
+
+
+## F4b.6d — Dry-run de arquivos em memória (verificada em release)
+
+- API Rust dry_run_program_with_files, snapshot por chamada, fixtures explícitas Directory/File/Absent, distinção de desconhecido (incomplete) e ausência comprovada (failed). Nenhum host externo, carregador de fixtures do SO ou adapter real.
+- Preflight de todos os alvos potenciais, grants/ceiling por operação e revalidação preservados; journal virtual sem paths/payloads, quotas e no-clobber. Ausência de fixture não concede autorização.
+- CLI, run comum e dry-run de console continuam negando read/save; flags de arquivo ainda bloqueadas. 15 testes novos de integração Core sem cfg(test); 679 ativos release offline Windows (476 Core unitários + 32 integração Core + 171 CLI), 1 ignorado, Clippy/build release aprovados. Core debug 508 no trecho. Ver [F4b6d_DRY_RUN_ARQUIVOS.md](F4b6d_DRY_RUN_ARQUIVOS.md).
+
+## F4b.6e — Comando simulate (verificada)
+
+- Autor aprovou absoluta simulate FILE e absoluta simulate FILE --with FILE.toml. Alias --dry-run mantido por compatibilidade; JSON v1 preserva mode=dry-run, inclui file_records e missing_file_fixture.
+- Descrição TOML explícita (1 MiB, 128 entradas e 128 respostas), conteúdo virtual inline, grants read/write separados de fixtures, nenhum fallback para OS/stdin. Seleção de policy v1 nega file grants virtuais por ausência de permissões de arquivo.
+- 15 testes CLI novos; 694 ativos release offline Windows (476 Core unitários + 32 integração Core + 186 CLI), 1 ignorado. Clippy/build release e demonstrações simulate aprovados. Sem mudança de dependências/Core. Run e -r/-w ainda negam acesso externo. Ver [F4b6e_SIMULATE.md](F4b6e_SIMULATE.md).
+
+## E05.1 — Port experimental de arquivos (verificada)
+
+- Recorte aprovado pelo autor em 26/12/2026: flags futuras -r/-w independentes, raízes relativas à fonte, local controlado, sem overwrite/delete/mkdir, sem retry de Unknown. Gate técnico segue pendente.
+- Autoridade compartilhada com simulador; adapter confiável sob feature experimental-files, ativada nos testes. POCs de leitura/escrita conectados ao interpreter em fixtures, journal de fixture comum com begin/finish; journal Core em memória; erros tipados inclusive ABS-RUN-009. CLI real e flags permanecem bloqueadas. 11 testes adicionais, 705 ativos release offline Windows aprovados (483 Core unitários + 32 integração Core + 190 CLI), Clippy/build aprovados, 1 symlink ignorado. Trecho debug file_surface 17/17; fmt/check/debug integral e symlink separado não aparecem no log.
+- Ver [F4b_E05_1_PORT.md](F4b_E05_1_PORT.md) para contrato, validação e limites.
+
+## E05.2 — Recuperação do journal e retenção (verificada)
+
+- Core file_run: envelope de run versionado, ID local, selo terminal Completed/Stopped, recuperação read-only. Sem selo, Unknown ou histórico malformado, bloquear novas admissões. Nenhum replay.
+- Store de fixtures separado da pasta do script: histórico limitado a 16 runs, nomes exatos, nofollow, identidade e links, IDs contíguos, reserva exclusiva, persistência begin/finish/seal. Sem deleção/rotação automática. Sem garantir durabilidade após queda elétrica, segurança contra adulteração ou reconciliação automática.
+- 6 testes Core e 8 CLI novos; 719 ativos release offline Windows (489 Core unitários + 32 integração Core + 198 CLI), 0 falhas, 1 ignorado. Clippy/build aprovados; trecho debug file_surface 17/17. Fmt/check/debug integral e symlink separado não aparecem no log recebido. Ver [F4b_E05_2_RECUPERACAO.md](F4b_E05_2_RECUPERACAO.md).
+
+## E05.3 — Vínculo de fonte, raiz e journal (verificada)
+
+- Modelo puro file_project.rs: marcador versionado com identidades de âncora, raiz e store distintos no mesmo dispositivo. Não é autenticação.
+- Bootstrap relativo a uma âncora confiável de fixture: abre fonte .abs por handles, limita bytes, verifica metadados e usa sua pasta como raiz dos grants; vincula marker e cada run ao store, sem migração automática.
+- Revalidação de fonte, cadeias e journal antes/depois de efeitos, sem selo se resultado incerto. Preserva isolamento do port e política; nenhum acesso real da CLI habilitado.
+- 4 testes Core + 9 CLI; 732 ativos release offline Windows (493 Core unitários + 32 integração Core + 207 CLI), zero falhas, 1 ignorado. Build release aprovado; fmt/check/debug integral, Clippy e symlink separado não aparecem no trecho. Ver [F4b_E05_3_VINCULO.md](F4b_E05_3_VINCULO.md).
+
+## E05.4 — Reconciliação e retenção (verificada)
+
+- Modelo puro file_reconcile.rs, envelope POC-3 para runs vinculados, evidencia identidade/tamanho da publicação preparada antes de hard_link, sem path/payload. Formato anterior apenas para a prova não vinculada; sem migração automática.
+- Review do histórico limitado a 16 runs, Available/NeedsReview/Full; histórico inválido bloqueia, sem rotação/deleção/alteração. Compare candidato explicitamente autorizado para metadados, sem ler conteúdo; correspondência não comprova sucesso, destino original ou integridade.
+- Falha de registro de evidência impede publicação, mantém run não selado; nenhuma inspeção desbloqueia run incerto. 7 testes Core + 7 CLI; 746 ativos release offline Windows (500 Core unitários + 32 integração Core + 214 CLI), zero falhas, 1 ignorado, build aprovado. Fmt/check/debug integral, Clippy e symlink separado não comprovados nesse log. Ver [F4b_E05_4_RECONCILIACAO.md](F4b_E05_4_RECONCILIACAO.md).
+
+## E05.5 — Adapter Rust experimental (validada no recorte local observado)
+
+- O código de handle/identidade, read/write, journal e reconciliação muda para src/file_adapter no crate CLI, com a feature não padrão experimental-files e dependências opcionais nas versões já usadas em testes. Nenhum novo crate de workspace.
+- API Rust ControlledProject recebe âncora Dir já aberta por host confiável, fonte relativa, grants/teto, capacidades e limites, sem inferir permissões. Inicialização explícita; abertura não recria store; review sem alterar estado. Códigos de fault injection e fixtures somente em build de testes.
+- 73 testes de filesystem existentes preservados (72 ativos Windows + 1 symlink ignorado); 3 testes novos do host no conjunto padrão, mais 3 no alvo adapter_api com feature. 749 ativos padrão previstos (500 Core unitários + 32 integração Core + 217 CLI). Sem rota no executável naquele checkpoint, sem liberação das flags. 683 ativos nos resumos do log truncado e 3/3 testes de API comprovados; Clippy padrão/com feature aprovado após correção de lint. Ver [F4b_E05_5_ADAPTER.md](F4b_E05_5_ADAPTER.md).
+
+## E05.6 — Administração experimental do journal (validada no recorte local observado)
+
+- Sob a feature não padrão, comandos files init FILE.abs e files status FILE.abs. Âncora é o diretório atual escolhido pelo operador; fonte relativa obrigatoriamente abaixo de uma subpasta dedicada. Store fixo run-journal ao lado da árvore de fonte, nunca criado automaticamente; não usar diretório de trabalho hostil.
+- Init cria store novo exclusivamente e valida abertura e histórico vazio; não sobrescreve nem restaura. Falha após criação bloqueia confiança e preserva registros. Status lista estado (available/needs-review/full), IDs, estado do run e efeito/outcome, sem path, payload ou detalhes de identidade; exit 0 só significa inspeção válida.
+- Nenhum script é executado ou recebe grants. CLI padrão rejeita a administração, e ambas as builds mantêm bloqueio de -r/-w/--read/--write. Sem mudança de sintaxe .abs, lock ou novos pacotes.
+- 750 ativos padrão previstos (500 Core unitários + 32 integração Core + 218 CLI), 1 ignorado Windows; 10 testes no alvo adapter_api com feature (3 existentes + 7 novos). 683 ativos nos resumos do log truncado e 10/10 testes de API/CLI comprovados; check/Clippy/build experimental e build padrão aprovados. Ver [F4b_E05_6_BOOTSTRAP.md](F4b_E05_6_BOOTSTRAP.md).
+
+## E05.7 — Execução controlada experimental (validada no recorte Windows comprovado)
+
+- Apenas build com feature: run FILE.abs ou FILE.abs com -r/--read DIR e -w/--write DIR seleciona adapter real confiável e store inicializado em E05.6. No máximo 64 concessões explícitas, relativas ao pai da fonte. Sem flags usa rota comum de console e nega efeitos de arquivo; build padrão mantém bloqueio inclusive se journal existir. Check/simulate/--dry-run não aceitam grants reais.
+- Policy opcional explicitamente selecionada aceita [fs] read_roots/write_roots somente nessa rota. Omissão nega, interseção não amplia; console/limites restringidos como antes. Proibido overwrite, delete e mkdir. Reservado o namespace .absoluta-poc-stage-* inclusive para leitura/grants e simulação.
+- Preflight estático de proveniência e grants antes de pinagem/reserva, repetido no Core na execução. Dado vindo de ask/read não é caminho autorizado. Fonte e diagnóstico usam o mesmo snapshot; sem reabrir caminho ambiente para executar. Journal mantém no-clobber, erros tipados, bloqueio após Unknown, limite 16 sem rotação; após reserva, falha de verificação tratada como Unknown.
+- 751 ativos padrão (501 Core unitários + 32 integração Core + 218 CLI) e 770 com feature em release offline; 1 symlink ignorado nas suítes e aprovado em teste release separado duas vezes; 20/20 adapter_api e três execuções manuais independentes confirmados. Check/Clippy/build com feature e build padrão aprovados. Sem alteração de sintaxe, Cargo.lock ou dependências resolvidas. Ver [F4b_E05_7_EXECUCAO.md](F4b_E05_7_EXECUCAO.md).
 
 ## Limitações
 
-- RF06 declara efeitos diretos; F4b.1a analisa requisitos transitivos de console. F4b.1b autoriza apenas console. F4b.2a inclui policy externa para console; F4b.2b modela escopos lexicais de diretório sem grants efetivos no host. Ainda sem dry-run, arquivos/rede, CSV/tabelas, IA, browser ou módulos.
+- RF06 declara efeitos diretos; F4b.1a analisa requisitos transitivos de console. F4b.1b autoriza apenas console. F4b.2a inclui policy externa para console; F4b.2b modela escopos lexicais de diretório sem grants efetivos no host. F4b.3 adiciona dry-run de console/puro; F4b.4a/4b/4c/4d e 5a têm I/O exclusivo de testes; F4b.5b acrescenta modelo puro e journal só em testes; F4b.6a introduz análise estática read/save; F4b.6b executa apenas em memória nos testes; F4b.6c acrescenta binding e proveniência limitada; F4b.6d disponibiliza simulação virtual pela API Rust; F4b.6e verificada integra a CLI de simulação. E05.7 permite I/O real restrito somente na build experimental em âncora controlada; build padrão ainda sem I/O real de scripts. Rede, CSV/tabelas, IA, browser ou módulos ainda não implementados.
 - ask é leitura de console, não autorização; pode bloquear indefinidamente; limites de bytes não são timeout; sem retry automático ou modo secreto.
 - Sem recursão, closures, while, listas aninhadas/heterogêneas, expansão de listas, fatiamento, indexação Text, operações mistas int/float, expoente decimal ou arredondamento monetário exato.
 - Não afirmar que runtime seja sandbox ou linguagem pronta para produção. Os diagnósticos humanos escapam controles perigosos, mas stdout de programa não é sanitização universal.
@@ -135,12 +283,13 @@ Ver [F4a_DECISOES.md](F4a_DECISOES.md) para registro consolidado e os documentos
 
 ## Próxima tarefa única
 
-Encerrar o checkpoint versionado F4b.2: confirmar fmt --check e check --locked finais (não visíveis no trecho mais recente), revisar diff, commitar incluindo Cargo.lock atualizado pelo Cargo, e push. Próxima implementação: F4b.3 (dry-run com host simulado e resultados honestos); não liberar adaptadores externos antes dos próprios gates.
+Completar as evidências de qualidade Windows faltantes (fmt --check, check/Clippy padrão da revisão, debug integral das duas builds e identificação do FS), homologar Linux em FS local nativo e deliberar sobre retenção operacional antes da promoção. Ver [F4b_E05_HOMOLOGACAO.md](F4b_E05_HOMOLOGACAO.md). As suítes release das duas builds, symlink separado e teste real sintético Windows já foram comprovados. Não promover execução real de scripts à build padrão ou distribuição antes dos gates.
 
 ## Próximas etapas dependentes
 
 1. F4b — modelo de autoridade/capabilities, análise de requisitos, autorização pelo host, dry-run honesto e testes negativos. Sem leitura/escrita externa antes do gate.
-2. F4c — primeira automação de valor com CSV fictício e schema, validação, filtro e saída autorizada.
-3. F4d, F5, F6, F7 e F8 conforme plano mestre; não ampliar escopo antecipadamente.
+2. Antes de F4c, revisão estratégica de dados aprovada pelo autor; depois primeira automação de valor com CSV fictício, schema, validação, filtro e saída autorizada. Repetir revisão nos gates de IA, APIs de consumo, futura construção de APIs e visualização.
+3. F4d e F5; abertura pública elegível após F5 mediante gates e autorização.
+4. F6a DX incremental, F6b experimental e caminho principal F6c–h conforme [ROADMAP_BACKEND.md](ROADMAP_BACKEND.md); F7 estabilização e F8 evolução. Não antecipar implementação.
 
 Autoria: Gabriel José de Almeida, com assistência de IA. Evidências registradas a partir de logs locais compartilhados, não de auditoria independente.

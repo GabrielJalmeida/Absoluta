@@ -1,0 +1,6 @@
+//! Experimental host library target. The default binary has no script
+//! file execution route. Experimental local CLI is not a stable API or sandbox.
+#![forbid(unsafe_code)]
+
+#[cfg(all(feature = "experimental-files", any(windows, unix)))]
+pub mod file_adapter;
