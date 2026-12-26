@@ -9,6 +9,8 @@ mod syntax;
 mod token;
 
 pub mod checker;
+pub mod effects;
+pub mod host;
 pub mod intent;
 pub mod interpreter;
 pub mod lower;
@@ -21,12 +23,14 @@ pub use checker::{
     check_program,
 };
 pub use diag::{Diagnostic, DiagnosticCode, Severity};
+pub use effects::{Condition, EffectTarget, Requirement, analyze_effects};
 pub use float::FiniteFloat;
+pub use host::CapabilitySet;
 pub use input::InputError;
 pub use intent::{
     ArgumentTypes, BUILTINS, Builtin, BuiltinSpec, Effect, ParameterSpec, ask_effects,
 };
-pub use interpreter::{RuntimeHost, RuntimeLimits, run_program};
+pub use interpreter::{RuntimeHost, RuntimeLimits, run_program, run_program_with_capabilities};
 pub use lexer::lex;
 pub use lower::{
     LoweredExpr, LoweredExprKind, LoweredFunction, LoweredProgram, LoweredStmt, LoweredStmtKind,

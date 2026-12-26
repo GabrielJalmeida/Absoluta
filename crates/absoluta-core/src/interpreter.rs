@@ -1,6 +1,8 @@
 use crate::checker::{CheckedExpr, CheckedExprKind, CheckedProgram, CheckedStmt, CheckedStmtKind};
 use crate::diag::{Diagnostic, DiagnosticCode};
-use crate::input::{InputError, parse_input};
+pub use crate::host::RuntimeHost;
+use crate::host::{AuthorizedHost, CapabilitySet};
+use crate::input::parse_input;
 use crate::intent::Builtin;
 use crate::resolve::{AssignmentKind, FunctionId, SlotId};
 use crate::source::Span;
@@ -16,17 +18,6 @@ const MAX_CALL_DEPTH: usize = 32;
 const MAX_EVAL_DEPTH: usize = 136;
 const MAX_INPUT_BYTES: usize = 64 * 1024;
 const MAX_TOTAL_INPUT_BYTES: usize = 1024 * 1024;
-
-pub trait RuntimeHost {
-    fn emit_output(&mut self, text: &str) -> Result<(), String>;
-
-    /// Return one line without LF/CRLF, None at EOF, or a typed failure.
-    /// Never materialize more than max_bytes bytes of line payload.
-    /// Hosts without input capability fail closed by default.
-    fn read_input(&mut self, _max_bytes: usize) -> Result<Option<Vec<u8>>, InputError> {
-        Err(InputError::Unavailable)
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuntimeLimits {
@@ -65,7 +56,7 @@ enum Flow {
 
 struct Interpreter<'a, H: RuntimeHost> {
     program: &'a CheckedProgram,
-    host: &'a mut H,
+    host: AuthorizedHost<'a, H>,
     // Only the currently executing frame is visible to expressions.
     slots: Vec<Option<Value>>,
     active_calls: usize,
@@ -77,11 +68,25 @@ struct Interpreter<'a, H: RuntimeHost> {
     remaining_list_items: usize,
 }
 
+/// Compatibility entry point, granting only the existing console operations.
+/// Restricted embeddings should use run_program_with_capabilities instead.
 pub fn run_program(
     program: &CheckedProgram,
     host: &mut impl RuntimeHost,
     limits: RuntimeLimits,
 ) -> Result<(), Diagnostic> {
+    run_program_with_capabilities(program, host, limits, CapabilitySet::console())
+}
+
+/// Strict entry point: the trusted caller supplies the entire grant set.
+/// Preflight rejects missing grants before evaluating any statement.
+pub fn run_program_with_capabilities(
+    program: &CheckedProgram,
+    host: &mut impl RuntimeHost,
+    limits: RuntimeLimits,
+    capabilities: CapabilitySet,
+) -> Result<(), Diagnostic> {
+    capabilities.preflight(program)?;
     let mut slots = Vec::new();
 
     slots
@@ -93,7 +98,7 @@ pub fn run_program(
 
     let mut interpreter = Interpreter {
         program,
-        host,
+        host: AuthorizedHost::new(host, capabilities),
         slots,
         active_calls: 0,
         limits,
@@ -304,13 +309,7 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
             "runtime output limit exceeded",
             span,
         )?;
-        self.host.emit_output(text).map_err(|message| {
-            Diagnostic::error(
-                DiagnosticCode::InternalError,
-                format!("output host failed: {message}"),
-                Some(span),
-            )
-        })
+        self.host.write(text, span)
     }
 
     fn read_input(&mut self, ty: ScalarType, span: Span) -> Result<Value, Diagnostic> {
@@ -325,27 +324,13 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
                 .min(self.limits.max_text_bytes)
                 .min(self.remaining_text_bytes);
         }
-        let bytes = self
-            .host
-            .read_input(limit)
-            .map_err(|error| match error {
-                InputError::TooLarge => limit_error(
-                    "runtime input size or cumulative budget exceeded",
-                    Some(span),
-                ),
-                InputError::Unavailable | InputError::Io => Diagnostic::error(
-                    DiagnosticCode::InputUnavailable,
-                    "input host unavailable or read failed",
-                    Some(span),
-                ),
-            })?
-            .ok_or_else(|| {
-                Diagnostic::error(
-                    DiagnosticCode::EndOfInput,
-                    "end of input before a response",
-                    Some(span),
-                )
-            })?;
+        let bytes = self.host.read(limit, span)?.ok_or_else(|| {
+            Diagnostic::error(
+                DiagnosticCode::EndOfInput,
+                "end of input before a response",
+                Some(span),
+            )
+        })?;
 
         // Recheck the bound even for a custom or misbehaving host.
         if bytes.len() > limit {
@@ -854,13 +839,7 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
 
         text.push('\n');
 
-        self.host.emit_output(&text).map_err(|message| {
-            Diagnostic::error(
-                DiagnosticCode::InternalError,
-                format!("output host failed: {message}"),
-                Some(span),
-            )
-        })
+        self.host.write(&text, span)
     }
 
     fn step(&mut self, span: Span) -> Result<(), Diagnostic> {
@@ -1094,6 +1073,7 @@ fn internal_error(message: &str, span: Span) -> Diagnostic {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Effect, InputError};
     use crate::{FileId, SourceFile, check_program, lower_program, parse_program, resolve_program};
 
     #[derive(Default)]
@@ -2507,6 +2487,149 @@ mod tests {
             // second validation even when the host violates its contract.
             Ok(self.input.pop_front())
         }
+    }
+
+    fn run_restricted(
+        text: &str,
+        host: &mut impl RuntimeHost,
+        capabilities: CapabilitySet,
+    ) -> Result<(), Diagnostic> {
+        let source = SourceFile::from_bytes(
+            FileId::new(1),
+            "test.abs".to_string(),
+            text.as_bytes().to_vec(),
+        )
+        .unwrap();
+        let checked = check_program(resolve_program(lower_program(parse_program(&source)?))?)?;
+        run_program_with_capabilities(&checked, host, RuntimeLimits::default(), capabilities)
+    }
+
+    #[test]
+    fn restricted_pure_program_needs_no_permissions() {
+        let mut host = InputHost::default();
+        run_restricted("x = len([1, 2]) + 1", &mut host, CapabilitySet::none()).unwrap();
+        assert!(host.output.is_empty());
+        assert!(host.read_limits.is_empty());
+    }
+
+    #[test]
+    fn missing_write_grant_prevents_any_output() {
+        let mut host = InputHost::default();
+        let error = run_restricted("show 42", &mut host, CapabilitySet::none()).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::CapabilityDenied);
+        assert_eq!(error.code.as_str(), "ABS-CAP-001");
+        assert!(error.message.contains("console.write"));
+        assert_eq!(error.primary_span.unwrap().start_byte(), 0);
+        assert!(host.output.is_empty());
+        assert!(host.read_limits.is_empty());
+    }
+
+    #[test]
+    fn missing_read_grant_prevents_even_earlier_allowed_output() {
+        let mut host = InputHost::with_lines(&["Gabriel"]);
+        let error = run_restricted(
+            "show 1\nask nome = \"Nome? \"",
+            &mut host,
+            CapabilitySet::none().with(Effect::ConsoleWrite),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::CapabilityDenied);
+        assert_eq!(error.primary_span.unwrap().start_byte(), 7);
+        assert!(error.message.contains("console.read"));
+        assert!(host.output.is_empty());
+        assert!(host.read_limits.is_empty());
+        assert_eq!(host.input.len(), 1);
+    }
+
+    #[test]
+    fn read_grant_does_not_allow_prompt() {
+        let mut host = InputHost::with_lines(&["Gabriel"]);
+        let error = run_restricted(
+            "ask nome = \"Nome? \"",
+            &mut host,
+            CapabilitySet::none().with(Effect::ConsoleRead),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::CapabilityDenied);
+        assert!(error.message.contains("console.write"));
+        assert!(host.output.is_empty());
+        assert!(host.read_limits.is_empty());
+    }
+
+    #[test]
+    fn conservative_preflight_checks_potentially_unexecuted_effects() {
+        for text in [
+            "if false:\n    ask nome",
+            "int itens = []\nfor item in itens:\n    ask int numero",
+            "fn teste():\n    ask bool resposta\n    return resposta\nx = false and teste()",
+        ] {
+            let mut host = InputHost::default();
+            let error = run_restricted(text, &mut host, CapabilitySet::none()).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::CapabilityDenied, "{text}");
+            assert!(host.read_limits.is_empty());
+            assert!(host.output.is_empty());
+        }
+    }
+
+    #[test]
+    fn restricted_run_follows_reachable_functions_transitively() {
+        let mut host = InputHost::default();
+        let error = run_restricted(
+            "fn a():\n    b()\nfn b():\n    ask nome\nshow 1\na()",
+            &mut host,
+            CapabilitySet::none().with(Effect::ConsoleWrite),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::CapabilityDenied);
+        assert!(host.output.is_empty());
+        assert!(host.read_limits.is_empty());
+    }
+
+    #[test]
+    fn uncalled_function_does_not_require_authority() {
+        let mut host = InputHost::default();
+        run_restricted(
+            "fn unused():\n    ask nome\n    show nome\nx = 1",
+            &mut host,
+            CapabilitySet::none(),
+        )
+        .unwrap();
+        assert!(host.output.is_empty());
+        assert!(host.read_limits.is_empty());
+    }
+
+    #[test]
+    fn restricted_run_can_grant_read_or_write_separately() {
+        let mut host = InputHost::with_lines(&["Gabriel"]);
+        run_restricted(
+            "ask nome",
+            &mut host,
+            CapabilitySet::none().with(Effect::ConsoleRead),
+        )
+        .unwrap();
+        assert_eq!(host.read_limits.len(), 1);
+        assert!(host.output.is_empty());
+        run_restricted(
+            "show 42",
+            &mut host,
+            CapabilitySet::none().with(Effect::ConsoleWrite),
+        )
+        .unwrap();
+        assert_eq!(host.output, "42\n");
+        assert_eq!(host.read_limits.len(), 1);
+    }
+
+    #[test]
+    fn explicit_console_grants_preserve_interactive_execution() {
+        let mut host = InputHost::with_lines(&["42"]);
+        run_restricted(
+            "ask int numero = \"Numero? \"\nshow numero",
+            &mut host,
+            CapabilitySet::console(),
+        )
+        .unwrap();
+        assert_eq!(host.output, "Numero? 42\n");
+        assert_eq!(host.output_at_read, ["Numero? "]);
     }
 
     #[test]

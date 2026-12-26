@@ -49,6 +49,7 @@ fn reports_semantic_error_with_span() {
     let report = parse_report(&output, 2);
 
     assert_eq!(report["ok"], false);
+    assert_eq!(report["requirements"], serde_json::json!([]));
 
     let diagnostics = report["diagnostics"].as_array().unwrap();
 
@@ -358,4 +359,72 @@ fn json_run_reports_errors_with_spans_inside_function_bodies() {
     assert_eq!(diagnostics[0]["code"], "ABS-RUN-002");
     assert_eq!(diagnostics[0]["line"], 3);
     assert_eq!(diagnostics[0]["column"], 12);
+}
+
+#[test]
+fn reports_console_requirements_without_executing_output() {
+    let report = parse_report(&invoke(&["check", FIRST_PROGRAM, "--format", "json"]), 0);
+    let requirements = report["requirements"].as_array().unwrap();
+    assert_eq!(requirements.len(), 1);
+    assert_eq!(requirements[0]["kind"], "console.write");
+    assert_eq!(requirements[0]["target"], "stdout");
+    assert_eq!(requirements[0]["target_kind"], "known");
+    assert_eq!(requirements[0]["condition"], "always");
+    assert_eq!(requirements[0]["origin"]["line"], 1);
+    assert_eq!(requirements[0]["origin"]["column"], 1);
+}
+
+#[test]
+fn reports_conditional_transitive_requirements_without_prompt_or_stdin() {
+    let output = invoke(&[
+        "check",
+        "tests/fixtures/effects_conditional.abs",
+        "--format",
+        "json",
+    ]);
+    let report = parse_report(&output, 0);
+    assert!(report["ok"].as_bool().unwrap());
+    let requirements = report["requirements"].as_array().unwrap();
+    assert_eq!(requirements.len(), 2);
+    assert_eq!(requirements[0]["kind"], "console.read");
+    assert_eq!(requirements[0]["target"], "stdin");
+    assert_eq!(requirements[0]["origin"]["line"], 2);
+    assert_eq!(requirements[1]["kind"], "console.write");
+    assert_eq!(requirements[1]["target"], "stdout");
+    assert!(
+        requirements
+            .iter()
+            .all(|requirement| requirement["condition"] == "may")
+    );
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("Prompt nao executado"));
+}
+
+#[test]
+fn reports_unconditional_ask_requirements_without_reading_stdin() {
+    let output = invoke(&["check", "tests/fixtures/ask_int.abs", "--format", "json"]);
+    let report = parse_report(&output, 0);
+    let requirements = report["requirements"].as_array().unwrap();
+    assert_eq!(requirements.len(), 2);
+    assert_eq!(requirements[0]["kind"], "console.read");
+    assert_eq!(requirements[0]["origin"]["line"], 2);
+    assert_eq!(requirements[1]["kind"], "console.write");
+    assert!(
+        requirements
+            .iter()
+            .all(|requirement| requirement["condition"] == "always")
+    );
+}
+
+#[test]
+fn reports_zero_requirements_for_pure_programs() {
+    let report = parse_report(
+        &invoke(&[
+            "check",
+            "tests/fixtures/effects_pure.abs",
+            "--format",
+            "json",
+        ]),
+        0,
+    );
+    assert_eq!(report["requirements"], serde_json::json!([]));
 }

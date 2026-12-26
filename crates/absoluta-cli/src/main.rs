@@ -3,7 +3,8 @@ mod load;
 mod render;
 
 use absoluta_core::{
-    InputError, RuntimeHost, RuntimeLimits, check_program, resolve_program, run_program,
+    CapabilitySet, InputError, Requirement, RuntimeHost, RuntimeLimits, analyze_effects,
+    check_program, resolve_program, run_program_with_capabilities,
 };
 
 use std::io::Write;
@@ -235,22 +236,61 @@ fn inspect_semantics(
         Ok(program) => program,
 
         Err(diagnostic) => {
-            return report_analysis(path, Some(source), vec![diagnostic], false, format, mode);
+            return report_analysis(
+                path,
+                Some(source),
+                vec![diagnostic],
+                false,
+                format,
+                mode,
+                &[],
+            );
         }
     };
 
     if matches!(mode, SyntaxMode::Check) {
-        return report_analysis(path, Some(source), Vec::new(), false, format, mode);
+        return match analyze_effects(&checked) {
+            Ok(requirements) => report_analysis(
+                path,
+                Some(source),
+                Vec::new(),
+                false,
+                format,
+                mode,
+                &requirements,
+            ),
+            Err(diagnostic) => report_analysis(
+                path,
+                Some(source),
+                vec![diagnostic],
+                false,
+                format,
+                mode,
+                &[],
+            ),
+        };
     }
 
     let mut host = StdoutHost;
 
-    match run_program(&checked, &mut host, RuntimeLimits::default()) {
+    // The trusted invocation explicitly grants only the existing console.
+    match run_program_with_capabilities(
+        &checked,
+        &mut host,
+        RuntimeLimits::default(),
+        CapabilitySet::console(),
+    ) {
         Ok(()) => ExitCode::SUCCESS,
 
-        Err(diagnostic) => {
-            report_analysis(path, Some(source), vec![diagnostic], false, format, mode)
-        }
+        Err(diagnostic) => report_analysis(
+            path,
+            Some(source),
+            vec![diagnostic],
+            false,
+            format,
+            mode,
+            &[],
+        ),
     }
 }
 
@@ -287,6 +327,7 @@ fn diagnostic_exit_code(code: DiagnosticCode) -> u8 {
         | DiagnosticCode::EndOfInput
         | DiagnosticCode::InputUnavailable => 3,
         DiagnosticCode::InvalidIndentation => 2,
+        DiagnosticCode::CapabilityDenied => 4,
         DiagnosticCode::InternalError => 5,
     }
 }
@@ -327,6 +368,7 @@ fn report_analysis(
     truncated: bool,
     format: DiagnosticFormat,
     mode: SyntaxMode,
+    requirements: &[Requirement],
 ) -> ExitCode {
     let exit_code = diagnostics
         .iter()
@@ -338,7 +380,8 @@ fn report_analysis(
         (DiagnosticFormat::Json, SyntaxMode::Check) => {
             let file = path.to_string_lossy();
 
-            let report = render::check_report(file.as_ref(), source, &diagnostics, truncated);
+            let report =
+                render::check_report(file.as_ref(), source, &diagnostics, truncated, requirements);
 
             println!("{report}");
         }
@@ -390,7 +433,7 @@ fn inspect_syntax_with_format(
         Ok(source) => source,
 
         Err(error) => {
-            return report_analysis(&path, None, vec![error], false, format, mode);
+            return report_analysis(&path, None, vec![error], false, format, mode, &[]);
         }
     };
 
@@ -404,6 +447,7 @@ fn inspect_syntax_with_format(
             report.truncated,
             format,
             mode,
+            &[],
         );
     }
 
@@ -419,6 +463,7 @@ fn inspect_syntax_with_format(
             false,
             format,
             mode,
+            &[],
         );
     };
 
@@ -488,6 +533,7 @@ mod tests {
             (DiagnosticCode::InvalidInput, 3),
             (DiagnosticCode::EndOfInput, 3),
             (DiagnosticCode::InputUnavailable, 3),
+            (DiagnosticCode::CapabilityDenied, 4),
             (DiagnosticCode::InternalError, 5),
         ];
 

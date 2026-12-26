@@ -1,4 +1,4 @@
-use absoluta_core::{Diagnostic, SourceFile};
+use absoluta_core::{Diagnostic, Requirement, SourceFile};
 use serde_json::{Value, json};
 
 const SCHEMA_VERSION: u32 = 1;
@@ -28,23 +28,57 @@ fn diagnostic_json(diagnostic: &Diagnostic, file: &str, source: Option<&SourceFi
     })
 }
 
+fn requirement_json(requirement: &Requirement, source: Option<&SourceFile>) -> Value {
+    let span = requirement.origin;
+    let origin = source
+        .filter(|source| source.id() == span.file_id() && source.slice(span).is_some())
+        .map(|source| {
+            let position = source.position(span.start_byte());
+            json!({
+                "start_byte": span.start_byte(),
+                "end_byte": span.end_byte(),
+                "line": position.as_ref().map(|position| position.line),
+                "column": position.as_ref().map(|position| position.column)
+            })
+        });
+
+    json!({
+        "kind": requirement.kind(),
+        "target": requirement.target.as_str(),
+        "target_kind": "known",
+        "condition": requirement.condition.as_str(),
+        "origin": origin
+    })
+}
+
 pub fn check_report(
     file: &str,
     source: Option<&SourceFile>,
     diagnostics: &[Diagnostic],
     truncated: bool,
+    requirements: &[Requirement],
 ) -> Value {
     let diagnostics: Vec<Value> = diagnostics
         .iter()
         .map(|diagnostic| diagnostic_json(diagnostic, file, source))
         .collect();
 
+    // A failed check never claims a complete requirements analysis.
+    let requirements: Vec<Value> = if diagnostics.is_empty() && !truncated {
+        requirements
+            .iter()
+            .map(|requirement| requirement_json(requirement, source))
+            .collect()
+    } else {
+        Vec::new()
+    };
+
     json!({
         "schema_version": SCHEMA_VERSION,
         "file": file,
         "ok": diagnostics.is_empty() && !truncated,
         "diagnostics": diagnostics,
-        "requirements": [],
+        "requirements": requirements,
         "truncated": truncated
     })
 }

@@ -2,7 +2,7 @@
 
 Linguagem de programação autoral escrita em Rust, com sintaxe simples, tipagem estática forte e execução determinística. Uma linguagem para expressar intenções com controle: código quando há certeza; IA explícita quando houver interpretação (etapa futura).
 
-**Estado:** 0.1.0 de desenvolvimento · spec 0.1-draft · F4a/S2 tecnicamente concluída; 454 testes aprovados em debug e release offline no Windows x86_64 MSVC. Catálogo RF06 consolidado; próximo subgate F4b. Não é um release estável nem um sandbox.
+**Estado:** 0.1.0 de desenvolvimento · spec 0.1-draft · F4a/S2 tecnicamente concluída; 454 testes aprovados em debug e release offline no Windows x86_64 MSVC. Catálogo RF06 consolidado (09365ec). F4b.1 concluída tecnicamente: 485 testes release offline aprovados; Core debug 400/400. Não é um release estável nem um sandbox.
 
 ## Primeiro programa
 
@@ -79,7 +79,7 @@ cargo run --quiet -p absoluta-cli -- examples/core/functions.abs
 | absoluta FILE.abs | Executar diretamente |
 | absoluta run FILE.abs | Executar explicitamente |
 | absoluta check FILE.abs | Verificar sintaxe/nomes/tipos sem execução ou stdin |
-| absoluta check FILE.abs --format json | Diagnósticos JSON v1 |
+| absoluta check FILE.abs --format json | Diagnósticos JSON v1 e requisitos de efeitos de console |
 | absoluta run FILE.abs --format json | Diagnósticos JSON Lines em stderr |
 | absoluta tokens FILE.abs | Inspecionar tokens |
 | absoluta ast FILE.abs | Inspecionar AST |
@@ -119,7 +119,7 @@ cargo test --workspace --release --locked --offline
 cargo build --workspace --release --locked --offline
 ```
 
-Último checkpoint comprovado: 454 testes (373 Core + 81 CLI) em debug e release offline, fmt --check, check, Clippy sem avisos e build release offline aprovados. Linux/CI, auditoria e corpus independente não comprovados.
+Último checkpoint comprovado: 485 testes release offline (400 Core + 85 CLI), 400 Core debug no trecho de log final, Clippy sem avisos e build release offline aprovados em F4b.1b. F4b.1a: 470 testes debug integrais. Commit/push F4b.1 pendentes. Linux/CI, auditoria e corpus independente não comprovados.
 
 ## Documentação e direção
 
@@ -132,6 +132,9 @@ cargo build --workspace --release --locked --offline
 - [Entrada ask](docs/F4a_ASK.md)
 - [Catálogo de assinaturas e efeitos — RF06](docs/F4a_RF06.md)
 
-Próximo gate: F4b (análise transitiva de efeitos, capabilities, autorização e dry-run); depois F4c (CSV de teste fictício). IA, browser, módulos, tabelas e permissões ainda não são funcionalidades implementadas. A publicação será deliberada pelo autor após os gates; licença pública ainda não definida.
+- [F4b.1a — análise de efeitos](docs/F4b1_EFEITOS.md)
+- [F4b.1b — autorização de console](docs/F4b1_AUTORIZACAO.md)
+
+Próximo gate: registrar checkpoint F4b.1; depois F4b.2 (policy e flags), dry-run, filesystem seguro e F4c (CSV fictício). IA, browser, módulos, tabelas e permissões de arquivos ainda não são funcionalidades implementadas. A publicação será deliberada pelo autor após os gates; licença pública ainda não definida.
 
 Autoria: Gabriel José de Almeida, com assistência de IA.

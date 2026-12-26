@@ -1,0 +1,6 @@
+fn leitura():
+    ask int idade = "Prompt nao executado: "
+    return idade
+
+if false:
+    show leitura()

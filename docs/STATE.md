@@ -1,11 +1,11 @@
 # ABSOLUTA — Estado de desenvolvimento
 
-Data: 25/12/2026 (checkpoint de encerramento técnico de F4a).\
+Data: 25/12/2026 (checkpoint F4b.1).\
 Baseline: 4.0 | Spec: 0.1-draft | CLI/Core: 0.1.0.
 
-**Fase: F4a — Núcleo S2 concluída tecnicamente no Windows.** S2 executa programas reais; catálogo RF06 e gates locais aprovados. Encerramento documental fornecido neste checkpoint; commit/push da revisão ainda pendentes. Próxima fase: F4b, não iniciada.
+**Fase: F4b.1 — Segurança e efeitos de console, concluída tecnicamente no Windows.** F4a encerrada e versionada; F4b.1a/1b verificadas. Release offline: 485/485; Core debug: 400/400. Commit e push deste checkpoint pendentes. Próxima subetapa: F4b.2 — policy e flags.
 
-Branch: main (último estado confirmado). Último commit local/remoto comprovado: `90336cc` — feat: checkpoint S2 functions, lists, floats and interactive input. Remoto: `origin/main` (GabrielJalmeida/Absoluta). A revisão RF06 foi validada sobre esse HEAD; commit e push do encerramento ainda não comprovados. Repositório deve permanecer privado conforme decisão do autor.
+Branch: main (último estado confirmado). Último commit local/remoto comprovado: `09365ec` — feat(core): consolidate builtin catalog and finalize F4a. Remoto: `origin/main` (GabrielJalmeida/Absoluta). As alterações F4b.1 ainda não têm commit confirmado. Repositório deve permanecer privado conforme decisão do autor.
 
 ## Histórico
 
@@ -20,13 +20,15 @@ Branch: main (último estado confirmado). Último commit local/remoto comprovado
 | F4a — funções | Formas simples e avançada, inferência e execução; 384 testes debug |
 | F4a — float | 410 testes debug; exemplo executado |
 | F4a — ask | 444 testes debug/release; exemplo interativo executado e instalação release comprovada; commit 90336cc |
-| F4a — RF06 | 454 testes debug/release, build release offline, fmt, check e Clippy aprovados; commit/push pendentes |
+| F4a — RF06 | 454 testes debug/release, build release offline, fmt, check e Clippy aprovados; commit/push 09365ec |
+| F4b.1a — análise de efeitos | 470 testes debug, JSON manual, fmt, check e Clippy aprovados; incorporada no release F4b.1b |
+| F4b.1b — autorização de console | 485 testes release offline (400 Core, 85 CLI), 400 Core em debug, Clippy e build release offline aprovados; commit/push pendentes |
 
 ## Implementado e verificado
 
 - Core/CLI em Rust Edition 2024, resolver Cargo 3, Rust/Cargo 1.100.1 fixados.
-- Pipeline: SourceFile/Span → Lexer/Tokens → Parser/AST → Lowering → Resolver → Inferência/Checker → CheckedProgram → Interpretador → RuntimeHost.
-- CLI: absoluta FILE.abs, run, check (sem execução), tokens, ast, lowered, source, help/version; JSON v1 para run/check; exits 0/1/2/3/5. 4 e 6 reservados.
+- Pipeline: SourceFile/Span → Lexer/Tokens → Parser/AST → Lowering → Resolver → Inferência/Checker → CheckedProgram → análise de requisitos → Interpretador → host autorizado → RuntimeHost.
+- CLI: absoluta FILE.abs, run, check (sem execução), tokens, ast, lowered, source, help/version; JSON v1 para run/check; exits 0/1/2/3/5 e mapeamento de ABS-CAP-001 ao exit 4 verificado por teste unitário. 6 ainda reservado.
 - UTF-8, CRLF/BOM, limites de fonte 1 MiB e tokens 200.000, diagnósticos com posição, sem AST parcial executável.
 - Blocos por quatro espaços e dois-pontos, indent/dedent, if/else if/else, for; Bool estrito, and/or com curto-circuito e not; escopo de bloco e locais frescos em iteração.
 - Escalares: int (i64 checked), float (f64 finito), text (UTF-8), bool; Unit interno. Inferência local com tipo fixado na primeira atribuição. = cria/atualiza, sem var/set e coerções implícitas.
@@ -37,9 +39,11 @@ Branch: main (último estado confirmado). Último commit local/remoto comprovado
 - Limites de passos, texto, saída, listas, chamadas e descida combinada; entrada 64 KiB/linha e 1 MiB cumulativo. Quadros detalhados nos documentos F4a.
 - RF06: catálogo central BuiltinSpec para show/len; assinatura compartilhada por inferência, checker e validação defensiva do interpretador. show tem efeito ConsoleWrite; len não tem efeito de host direto. ask_effects registra ConsoleRead e ConsoleWrite quando há prompt. Entrada simulada com dois argumentos existe somente em testes; ausente na compilação de produção.
 
+- F4b.1a: requirements em check JSON v1, análise conservadora de console.read/write, atravessa funções alcançáveis e inclui ramos potenciais sem executar. F4b.1b usa CapabilitySet explícito, preflight e autorização antes de cada acesso ao host. Ver [efeitos](F4b1_EFEITOS.md) e [autorização](F4b1_AUTORIZACAO.md).
+
 ## Qualidade — última evidência local
 
-| Suíte | Debug | Release offline | Falhas |
+| Suíte | Debug (CLI F4b.1a; Core F4b.1b) | Release offline F4b.1b | Falhas |
 |---|---:|---:|---:|
 | CLI unitários | 11 | 11 | 0 |
 | ask_cli | 4 | 4 | 0 |
@@ -48,20 +52,22 @@ Branch: main (último estado confirmado). Último commit local/remoto comprovado
 | functions_syntax_cli | 10 | 10 | 0 |
 | indexing_cli | 3 | 3 | 0 |
 | interpolation_cli | 1 | 1 | 0 |
-| json_cli | 18 | 18 | 0 |
+| json_cli | 22 | 22 | 0 |
 | lists_cli | 3 | 3 | 0 |
 | runtime_cli | 9 | 9 | 0 |
 | syntax_cli | 6 | 6 | 0 |
 | catalog_cli | 1 | 1 | 0 |
-| Core | 373 | 373 | 0 |
-| **Total** | **454** | **454** | **0** |
+| Core | 400 | 400 | 0 |
+| **Total** | **Log final parcial** | **485** | **0** |
+
+Release offline: contagem integral confirmada na revisão final F4b.1b. Debug: o trecho final recebido confirma 400/400 testes do Core; a parte inicial da saída CLI não estava incluída. Os 85 CLI em debug correspondem à contagem já observada na revisão F4b.1a; não se afirma que o log final mostra integralmente 485/485 debug. Todos os 85 testes de CLI foram comprovados na revisão final em release.
 
 - cargo fmt --all e cargo fmt --all -- --check: aprovados.
 - cargo check --workspace --locked: aprovado.
-- cargo test --workspace --locked: 454/454.
-- cargo test --workspace --release --locked --offline: 454/454.
+- cargo test --workspace --locked: 400/400 Core na revisão corrigida F4b.1b; 470/470 integral em F4b.1a.
+- cargo test --workspace --release --locked --offline: 485/485 F4b.1b.
 - cargo build --workspace --release --locked --offline: aprovado.
-- git diff --check: sem erros de whitespace; avisos LF/CRLF. Arquivos novos devem ser conferidos no diff staged.
+- git diff --cached --check: repetir antes do commit F4b.1, incluindo arquivos novos. Avisos LF/CRLF foram observados em checkpoints anteriores.
 - cargo clippy --workspace --all-targets --locked -- -D warnings: aprovado.
 - Checkpoint pré-RF06: cargo install --path crates/absoluta-cli --locked --force: aprovado, build otimizado e substituição de absoluta.exe; aviso de override do rustup, não erro de compilação.
 - absoluta examples/core/ask.abs: execução interativa real comprovada.
@@ -74,7 +80,7 @@ Ver [F4a_DECISOES.md](F4a_DECISOES.md) para registro consolidado e os documentos
 
 ## Limitações
 
-- RF06 declara efeitos diretos, sem análise transitiva de efeitos, política de permissões, dry-run, capacidades de arquivos/rede, CSV/tabelas, IA, browser ou módulos.
+- RF06 declara efeitos diretos; F4b.1a analisa requisitos transitivos de console. F4b.1b autoriza apenas console. Ainda sem policy externa, flags de grants, dry-run, arquivos/rede, CSV/tabelas, IA, browser ou módulos.
 - ask é leitura de console, não autorização; pode bloquear indefinidamente; limites de bytes não são timeout; sem retry automático ou modo secreto.
 - Sem recursão, closures, while, listas aninhadas/heterogêneas, expansão de listas, fatiamento, indexação Text, operações mistas int/float, expoente decimal ou arredondamento monetário exato.
 - Não afirmar que runtime seja sandbox ou linguagem pronta para produção. Os diagnósticos humanos escapam controles perigosos, mas stdout de programa não é sanitização universal.
@@ -83,7 +89,7 @@ Ver [F4a_DECISOES.md](F4a_DECISOES.md) para registro consolidado e os documentos
 
 ## Próxima tarefa única
 
-Registrar commit/push do encerramento F4a sem incluir arquivos pessoais de teste. Depois iniciar F4b.1: modelar efeitos/requisitos/outcomes e capacidades e construir análise conservadora transitiva a partir de CheckedProgram e dos descritores RF06. Incluir efeitos de expressões e prompts, corpos de funções alcançáveis e todos os ramos possíveis; check permanece sem host. Não liberar adaptadores externos antes da autorização e gates de F4b.
+Conferir fmt --check e check na revisão final, diff staged e registrar checkpoint Git de F4b.1. Testes release, Core debug, Clippy e build release aprovados após correção da mensagem de falha do host. Só depois iniciar F4b.2 (policy/flags) e F4b.3 (dry-run). Não liberar adaptadores externos antes dos gates correspondentes.
 
 ## Próximas etapas dependentes
 

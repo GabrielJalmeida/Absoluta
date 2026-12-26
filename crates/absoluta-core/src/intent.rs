@@ -9,6 +9,15 @@ pub enum Effect {
     ConsoleWrite,
 }
 
+impl Effect {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ConsoleRead => "console.read",
+            Self::ConsoleWrite => "console.write",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArgumentTypes {
     Printable,
