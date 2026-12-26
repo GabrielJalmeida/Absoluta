@@ -1,5 +1,7 @@
 # F4a — Entrada interativa: ask
 
+> Registro histórico do subcheckpoint. Em 25/12/2026, RF06 e o gate técnico local F4a foram aprovados (454 testes debug/release offline); consultar [STATE.md](STATE.md) e [F4a_RF06.md](F4a_RF06.md) para o estado atualizado.
+
 Data: 21/12/2026.
 
 Estado: o autor aprovou a superfície da instrução e o tratamento explícito de entradas tipadas. A implementação foi preparada sobre o checkpoint Float com 410 testes aprovados no Windows, Clippy aprovado, binário instalado e exemplo float.abs executado. Os 34 testes adicionais foram aprovados: 444 testes debug (364 Core + 80 CLI), zero falhas. cargo fmt, check, Clippy, instalação release e execução interativa de ask.abs confirmados. A validação completa de release e o fechamento formal de F4a permanecem pendentes.

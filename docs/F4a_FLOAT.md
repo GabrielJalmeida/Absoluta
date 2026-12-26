@@ -1,5 +1,7 @@
 # F4a — E03: números de ponto flutuante
 
+> Registro histórico do subcheckpoint. Em 25/12/2026, RF06 e o gate técnico local F4a foram aprovados (454 testes debug/release offline); consultar [STATE.md](STATE.md) e [F4a_RF06.md](F4a_RF06.md) para o estado atualizado.
+
 Data: 21/12/2026.
 
 Estado: adoção do nome `float` aprovada pelo autor. A implementação foi preparada sobre o checkpoint de funções com 384 testes aprovados no Windows. Os 26 testes adicionais foram aprovados, totalizando 410 testes em debug. cargo fmt, cargo check e Clippy aprovados, instalação do binário release e execução de float.abs confirmadas. Testes integrais em release e fechamento de F4a continuam pendentes. A decisão de entrada foi tomada posteriormente em F4a_ASK.md.

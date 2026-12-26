@@ -1,6 +1,6 @@
 # F4a — Registro consolidado de decisões S2
 
-Data: 21/12/2026. Registro complementar aos ADRs 0001 e 0002; preserva as decisões de S1 e substitui propostas S2 incompatíveis. A aprovação da superfície pelo autor não congela todos os parâmetros técnicos do protótipo. Implementação local verificada: 444 testes debug; gate F4a segue aberto.
+Data: 21/12/2026. Registro complementar aos ADRs 0001 e 0002; preserva as decisões de S1 e substitui propostas S2 incompatíveis. A aprovação da superfície pelo autor não congela todos os parâmetros técnicos do protótipo. Implementação local verificada: 454 testes debug/release offline; gate técnico F4a aprovado em 25/12/2026. Ver STATE.md e F4a_RF06.md.
 
 ## Superfície aprovada
 
@@ -31,8 +31,8 @@ Data: 21/12/2026. Registro complementar aos ADRs 0001 e 0002; preserva as decis�
 - ask: prompt avaliado antes da leitura; Text default para binding novo, tipo escalar existente preservado. Mensagem Text opcional. Entrada host limitada, UTF-8 e controles selecionados checados, parsing estrito de escalares; Text preserva espaços. Falha encerra sem retry, sem rollback de saída. Sem prompt durante check. Nenhum privilégio adicional é concedido por ask.
 - Contratos detalhados e limites provisórios: F4a_LISTAS.md, F4a_FUNCOES.md, F4a_FLOAT.md e F4a_ASK.md. Segurança adicional não implícita.
 
-## Pendências explícitas
+## Encerramento de F4a e pendências explícitas
 
-- RF06: unificar fonte de verdade para assinatura e efeito de builtin. show e len já existem, ask é uma instrução com efeito de entrada de console e deve ser representada no modelo futuro de efeitos. Testar nova assinatura simulada, sem parser por verbo.
-- Gates F4a: release integral, offline com cache, revisão final e sincronização. Sem declarar todos os testes release aprovados antes dos logs.
+- RF06 concluída tecnicamente: fonte única de assinatura e efeito direto de show/len; metadados de ask e teste de assinatura simulada sem parser específico.
+- Gates F4a aprovados: 454 testes em debug/release offline, build release, fmt, check, Clippy. Commit/push ainda pendentes no momento da preparação deste documento.
 - F4b: autorização e execução de efeitos; depois automação CSV com dados fictícios. Módulos, demais coleções, conversões, Decimal, segurança de terminal mais ampla, timeouts/cancelamento e tooling avançado são temas posteriores.

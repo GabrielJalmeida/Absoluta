@@ -2,7 +2,7 @@
 
 Linguagem de programação autoral escrita em Rust, com sintaxe simples, tipagem estática forte e execução determinística. Uma linguagem para expressar intenções com controle: código quando há certeza; IA explícita quando houver interpretação (etapa futura).
 
-**Estado:** 0.1.0 de desenvolvimento · spec 0.1-draft · F4a/S2 em andamento. 444 testes debug aprovados no Windows x86_64 MSVC. Release integral e consolidação do catálogo de efeitos/assinaturas pendentes. Não é um release estável nem um sandbox.
+**Estado:** 0.1.0 de desenvolvimento · spec 0.1-draft · F4a/S2 tecnicamente concluída; 454 testes aprovados em debug e release offline no Windows x86_64 MSVC. Catálogo RF06 consolidado; próximo subgate F4b. Não é um release estável nem um sandbox.
 
 ## Primeiro programa
 
@@ -115,11 +115,11 @@ cargo fmt --all -- --check
 cargo check --workspace --locked
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --release --locked
-cargo build --workspace --release --locked
+cargo test --workspace --release --locked --offline
+cargo build --workspace --release --locked --offline
 ```
 
-Último checkpoint comprovado: 444 testes debug (364 Core + 80 CLI), check, Clippy e instalação release aprovados; testes integrais em release da revisão atual ainda pendentes. Linux/CI, auditoria e corpus independente não comprovados.
+Último checkpoint comprovado: 454 testes (373 Core + 81 CLI) em debug e release offline, fmt --check, check, Clippy sem avisos e build release offline aprovados. Linux/CI, auditoria e corpus independente não comprovados.
 
 ## Documentação e direção
 
@@ -130,7 +130,8 @@ cargo build --workspace --release --locked
 - [Funções](docs/F4a_FUNCOES.md)
 - [Float](docs/F4a_FLOAT.md)
 - [Entrada ask](docs/F4a_ASK.md)
+- [Catálogo de assinaturas e efeitos — RF06](docs/F4a_RF06.md)
 
-Próximo gate: catálogo/efeitos RF06 e fechamento de F4a; depois F4b (capabilities e dry-run) e F4c (CSV de teste fictício). IA, browser, módulos, tabelas e permissões ainda não são funcionalidades implementadas. A publicação será deliberada pelo autor após os gates; licença pública ainda não definida.
+Próximo gate: F4b (análise transitiva de efeitos, capabilities, autorização e dry-run); depois F4c (CSV de teste fictício). IA, browser, módulos, tabelas e permissões ainda não são funcionalidades implementadas. A publicação será deliberada pelo autor após os gates; licença pública ainda não definida.
 
 Autoria: Gabriel José de Almeida, com assistência de IA.

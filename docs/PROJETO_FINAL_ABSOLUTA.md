@@ -1,11 +1,11 @@
 # ABSOLUTA — PROJETO FINAL
 ## Especificação mestre de produto, linguagem e engenharia de software
 
-**Versão documental:** baseline 4.0 — revisão de checkpoint F4a/S2 (sem alterar a arquitetura mestre).\
-**Data:** 19/12/2026 (baseline); atualização: 21/12/2026.\
+**Versão documental:** baseline 4.0 — revisão de encerramento técnico F4a/S2 (sem alterar a arquitetura mestre).\
+**Data:** 19/12/2026 (baseline); atualização: 25/12/2026.\
 **Autor e autoridade de decisão:** Gabriel José de Almeida.\
 **Natureza:** linguagem autoral implementada em Rust, orientada a intenções, automação e dados, com IA explícita.\
-**Estado atual:** F0–F3 concluídas tecnicamente no Windows; F4a em andamento, com controle, listas, funções, float e entrada interativa implementados e 444 testes debug aprovados (364 Core + 80 CLI). F4a ainda não encerrada: catálogo de assinaturas/efeitos RF06, conformidade final e release integral pendentes. F4b não iniciada. Spec 0.1-draft; versão de desenvolvimento 0.1.0. Último commit remoto confirmado nos logs anteriores: 304cc5f; alterações posteriores devem ser consolidadas a partir do repositório local. Ver docs/STATE.md e §2.6.\
+**Estado atual:** F0–F4a concluídas tecnicamente no Windows, incluindo catálogo RF06; 454 testes aprovados em debug e release offline (373 Core + 81 CLI), fmt, check, Clippy e build release offline aprovados. Encerramento documental preparado; commit/push da revisão pendentes. F4b não iniciada. Spec 0.1-draft; versão de desenvolvimento 0.1.0. Último commit remoto confirmado nos logs: 90336cc; alterações RF06 posteriores estão validadas na árvore local. Ver docs/STATE.md e §2.6.\
 **Horizonte estratégico:** 2026–2029 (indicativo, não promessa).
 
 **Como ler esta revisão:** §2.6, §5 (regras atualizadas), §14 F4a e docs/F4a_DECISOES.md prevalecem sobre propostas anteriores incompatíveis de S2. As auditorias, propostas condicionais e checkpoints históricos são preservados como histórico, não evidência de implementação. Não confundir execução local com release estável, certificação de segurança ou suporte multiplataforma.
@@ -181,7 +181,7 @@ Comprovados: cargo run --quiet -p absoluta-cli -- run examples/core/first_progra
 
 Limitações históricas de F3: S2+ ainda não implementados naquele momento; somente show no catálogo; sem capacidades externas, CSV, IA, browser, módulos, sandbox, flags de autorização, release público ou instalador independente. JSON diagnostics v1 e exit codes S1 implementados e testados; requisitos de efeitos ainda não analisados. O ícone do executável e extensão local VS Code estão versionados; a exibição visual do ícone de .abs no explorador/editor não foi confirmada após configuração. Tooling de linguagem avançado permanece futuro.
 
-## 2.6 Checkpoint operacional — F4a (21/12/2026)
+## 2.6 Checkpoint operacional — F4a (25/12/2026)
 
 Evidência: logs locais compartilhados pelo autor, arquivos de implementação e exemplos do checkpoint. Não se trata de auditoria independente nem teste desta revisão documental.
 
@@ -193,13 +193,13 @@ Evidência: logs locais compartilhados pelo autor, arquivos de implementação e
 | Indexação e atualização de elemento | 313 testes debug |
 | Funções próprias, inferência e frames | 384 testes debug; exemplo executado |
 | Float finito | 410 testes debug; exemplo executado |
-| Entrada interativa ask | 444 testes debug, zero falhas; instalação release e exemplo executado |
-| RF06 — catálogo central de assinaturas/efeitos | Parcial: show/len resolvidos genericamente, metadados ainda a consolidar |
-| Release integral e offline desta revisão | Pendentes; o build release da instalação foi aprovado |
+| Entrada interativa ask | 444 testes debug/release, zero falhas; instalação release e exemplo executado |
+| RF06 — catálogo central de assinaturas/efeitos | Verificado: show/len, efeitos diretos de ask, assinatura simulada com dois argumentos, sem parser específico e sem builtin de teste na produção |
+| Release integral e offline desta revisão | 454/454 testes em release offline e build release offline aprovados |
 
-A contagem válida mais recente é 444, não cumulativa com versões anteriores. Os comandos cargo fmt, check, test e Clippy com -D warnings foram aprovados; cargo install --path crates/absoluta-cli --locked --force recompilou e substituiu o executável. O aviso de override do rustup é informativo. Não se presume execução do cargo test --release desta revisão. A branch main e o rastreamento origin/main foram confirmados no checkpoint anterior; atualizar o Git a partir da árvore local realmente testada.
+A contagem válida mais recente é 454 em debug e release offline, não cumulativa entre revisões/modos. cargo fmt --all -- --check, cargo check --workspace --locked, cargo test --workspace --locked, Clippy com -D warnings, cargo test --workspace --release --locked --offline e cargo build --workspace --release --locked --offline aprovados. A instalação anterior do executável e ask interativo foram comprovados em 90336cc; não se presume reinstalação RF06. A branch main e o rastreamento origin/main foram confirmados em 90336cc; versionar a árvore local realmente testada.
 
-Decisões de superfície e limites: [F4a_DECISOES.md](F4a_DECISOES.md), [F4a_LISTAS.md](F4a_LISTAS.md), [F4a_FUNCOES.md](F4a_FUNCOES.md), [F4a_FLOAT.md](F4a_FLOAT.md), [F4a_ASK.md](F4a_ASK.md). F4b (capabilities, autorização e dry-run) permanece posterior ao gate F4a.
+Decisões de superfície e limites: [F4a_DECISOES.md](F4a_DECISOES.md), [F4a_LISTAS.md](F4a_LISTAS.md), [F4a_FUNCOES.md](F4a_FUNCOES.md), [F4a_FLOAT.md](F4a_FLOAT.md), [F4a_ASK.md](F4a_ASK.md), [F4a_RF06.md](F4a_RF06.md). F4b (capabilities, autorização e dry-run) é o próximo gate, ainda não iniciado.
 
 # 3. Visão de produto
 
@@ -302,7 +302,7 @@ Identidade visual: A geométrico entre barras |A|, convergência interna, grafit
 ---
 # 5. Especificação da linguagem
 
-**Spec 0.1-draft** — S1 executável e extensões S2 descritas neste checkpoint têm evidência de implementação local. O encerramento F4a depende de RF06 e gates finais. S3+ continuam contratos-alvo, não funcionalidades implementadas. As decisões aceitas do autor estão registradas em §18 e docs/F4a_DECISOES.md.
+**Spec 0.1-draft** — S1 executável e extensões S2 descritas neste checkpoint têm evidência de implementação local. O gate técnico local F4a foi aprovado, incluindo RF06 e os testes finais. S3+ continuam contratos-alvo, não funcionalidades implementadas. As decisões aceitas do autor estão registradas em §18 e docs/F4a_DECISOES.md.
 
 ## 5.1 Duas camadas, uma semântica
 
@@ -346,7 +346,7 @@ ativos = filter(clientes, column: "ativo", equals: true)
 save(ativos, to: "saida/ativos.csv")
 ~~~
 
-Ambas baixam para Call(callee, args, named_args, span). Nenhuma regra de parser exclusiva para read, show, filter, save, classify; catálogo de assinaturas deverá determinar aridade, tipos e efeito (RF06 ainda parcial). A instrução reservada ask é uma primitiva de binding com entrada do host, não uma chamada de intent; portanto não é precedente para parser por verbo. Novas intenções são entradas no catálogo/biblioteca, não frases arbitrárias. Só funções resolvidas ou formas registradas podem ser chamadas; sem eval de texto. Em S1, o argumento de command é uma expressão completa: show 10 + 10 equivale a show(10 + 10); show "10 + 10" imprime o texto literal. A chamada convencional permite múltiplos argumentos sintáticos, cuja aridade é validada depois. A desambiguação usa §5.3 e não nomes específicos.
+Ambas baixam para Call(callee, args, named_args, span). Nenhuma regra de parser exclusiva para read, show, filter, save, classify; catálogo de assinaturas determina aridade, tipos e efeitos diretos de show/len (RF06 verificado); demais intenções são futuras. A instrução reservada ask é uma primitiva de binding com entrada do host, não uma chamada de intent; portanto não é precedente para parser por verbo. Novas intenções são entradas no catálogo/biblioteca, não frases arbitrárias. Só funções resolvidas ou formas registradas podem ser chamadas; sem eval de texto. Em S1, o argumento de command é uma expressão completa: show 10 + 10 equivale a show(10 + 10); show "10 + 10" imprime o texto literal. A chamada convencional permite múltiplos argumentos sintáticos, cuja aridade é validada depois. A desambiguação usa §5.3 e não nomes específicos.
 
 Lowering do pipeline:
 1. desugar superfície sem materializar tipos ainda;
@@ -435,7 +435,7 @@ list       = "[" [expr {"," expr}] "]" ;
 Regras:
 - Atribuição x = expr cria uma variável na primeira atribuição ou atualiza o mesmo slot se já existe. Resolver primeiro o RHS usando nomes já disponíveis; x = x + 1 antes de existir x é inválido. A primeira atribuição infere o tipo; as seguintes preservam o tipo, sem coerção implícita (x = 10; x = "texto" é erro estático). A atualização não cria uma segunda variável. Builtins não podem ser redefinidos. Var/set retirados do núcleo. Nenhum estado global implícito. Escopo sequencial de arquivo e blocos léxicos; locais de bloco não escapam, locais de iteração reiniciam, nomes protegidos não podem ser sombreados. Atualização de variável externa já definida no for é permitida; funções não capturam globais. Estado local a cada execução.
 - Operandos e argumentos avaliam da esquerda para a direita, sem coerção; operadores homotípicos, igualdade estrutural dos valores suportados, comparação entre tipos diferentes erro estático. Text + Text concatena; Int+Int e Float+Float calculam; sem ordenação booleana. Encadeamento de comparações exige and e operandos separados. short-circuit não avalia lado direito se desnecessário.
-- if/else escolhe ramo; for percorre List em ordem, expressão iterável avaliada uma vez; sem while/recursão no núcleo inicial (limites posteriores continuam). Fn sem anotações obrigatórias é forma principal aprovada, com return explícito; forma avançada exige prefixos escalares e -> tipo e retorna a expressão final. Inferência monomórfica por restrições, diagnóstico de ambiguidade e análise conservadora de retornos implementados. Isso não implica tipagem dinâmica ou inferência global irrestrita. Escopo por chamada, funções nomeadas e diretas, sem captura externa mutável. Resolução estática e não execução durante check. Propagação de requisitos de efeitos é alvo RF06/F4b, não uma análise de capacidades disponível agora.
+- if/else escolhe ramo; for percorre List em ordem, expressão iterável avaliada uma vez; sem while/recursão no núcleo inicial (limites posteriores continuam). Fn sem anotações obrigatórias é forma principal aprovada, com return explícito; forma avançada exige prefixos escalares e -> tipo e retorna a expressão final. Inferência monomórfica por restrições, diagnóstico de ambiguidade e análise conservadora de retornos implementados. Isso não implica tipagem dinâmica ou inferência global irrestrita. Escopo por chamada, funções nomeadas e diretas, sem captura externa mutável. Resolução estática e não execução durante check. Metadados de efeitos diretos são fornecidos por RF06; propagação transitiva de requisitos e análise de capacidades são alvo F4b, não disponíveis agora.
 - Builtin show recebe Int/Text/Bool/Float ou lista homogênea, imprime representação canônica e LF; len aceita lista e retorna Int. Table continua futuro. Text preserva conteúdo exceto controles de terminal perigosos em contexto humano; stdout pode ser consumido por máquina, formato estruturado específico quando necessário. Texto puro não transmite para rede.
 - Avaliação fecha arquivo/handle por host, não expõe ponteiros, ownership ou lifetimes. Valores não cíclicos, propriedade conceitualmente por valor. Começar com enum Rust owned e clones transparentes; medir antes de Rc/Arc/COW. Closures, shared graph/GC são decisões futuras. Evitar prometer eliminação de todo ciclo sem delimitar o modelo.
 - Erro no frontend impede qualquer execução, inclusive show. Erro runtime encerra de forma controlada; stdout emitido anteriormente e efeitos já confirmados não são revertidos. Não fingir rollback. Falha recuperável de adapter é Result interno com código; política default fail-fast. Fallback específico é decisão explícita. Sem exceções ocultas, try/?/match do usuário deferidos.
@@ -1185,14 +1185,14 @@ Zero falhas reportadas em ambos. Ambiente: Windows x86_64 MSVC, PowerShell, Rust
 
 ### Evidência de qualidade — checkpoint F4a
 
-| Conjunto | Debug aprovado |
-|---|---:|
-| CLI unitários | 11 |
-| CLI integração (todos os conjuntos) | 69 |
-| Core unitários | 364 |
-| Total | 444 |
+| Conjunto | Debug aprovado | Release offline aprovado |
+|---|---:|---:|
+| CLI unitários | 11 | 11 |
+| CLI integração (todos os conjuntos) | 70 | 70 |
+| Core unitários | 373 | 373 |
+| Total | 454 | 454 |
 
-Zero falhas; check e Clippy aprovados. Instalação release e execução interativa comprovadas. Suite release integral, offline nesta revisão, Linux/CI, fuzz dedicado, benchmark e corpus independente seguem pendentes; não inferir ausência de bugs.
+Zero falhas em ambos os modos; fmt --check, check, Clippy e build release offline aprovados. Instalação release e execução interativa comprovadas no checkpoint anterior 90336cc. Linux/CI, debug offline da revisão RF06, fuzz dedicado, benchmark e corpus independente seguem sem evidência; não inferir ausência de bugs.
 
 CI mínima após F0 (Windows + Linux quando runner disponível):
 ~~~powershell
@@ -1337,7 +1337,7 @@ O primeiro .abs real executou em 20/12/2026; ver §2.5. **Gate F3 local:** RF01�
 
 ## F4 — Desenvolvimento incremental de valor, subgates obrigatórios
 
-**Estado atual:** F4a em andamento; 444 testes debug aprovados, execução local S2 comprovada. F4b–F4d não iniciadas.
+**Estado atual:** F4a concluída tecnicamente; 454 testes debug/release offline aprovados, execução local S2 comprovada. Commit/push do encerramento pendentes. F4b–F4d não iniciadas.
 
 ### F4a — Núcleo S2
 
@@ -1349,10 +1349,10 @@ O primeiro .abs real executou em 20/12/2026; ver §2.5. **Gate F3 local:** RF01�
 | Funções próprias simples/avançadas, inferência, frame e retorno | Implementado/testado; sem recursão/closures |
 | Float finito e listas Float | Implementado/testado; Decimal/Date não implementados |
 | Entrada ask por instrução de binding, RuntimeHost e limites | Implementado/testado; não é grant |
-| RF06 — consolidar assinaturas e metadados de efeitos do catálogo, demonstrar nova entrada simulada sem regra por verbo | Pendente |
-| Gates finais, release/offline, revisão de spec/ADR e commit | Pendente |
+| RF06 — consolidar assinaturas e metadados de efeitos do catálogo, demonstrar nova entrada simulada sem regra por verbo | Implementado/testado; ver docs/F4a_RF06.md |
+| Gates finais e release offline | Aprovados no Windows; revisão documental atualizada; commit/push pendentes |
 
-**Próxima tarefa única:** consolidar RF06 sobre o estado realmente testado (show/len e entrada simulada; ask tem efeito de leitura de console, embora seja instrução). Não introduzir operações externas antes de F4b. Refatorar apenas o necessário, comprovar assinatura/aridade/tipos/efeitos consistentes, testar resolução genérica e check sem host. Sem alterar as sintaxes aprovadas. Depois executar testes debug/release e demais gates, reconciliar docs e fechar F4a. **Saída:** S2 aprovado no escopo local; **Próximo:** F4b. Core não realiza I/O diretamente; console passa pelo RuntimeHost. DX TextMate pode ser atualizado no checkpoint de ferramentas, sem alegar LSP.
+**Saída:** S2 aprovado no escopo local, RF06 consolidado (show/len e entrada simulada; ask como primitiva de leitura de console). Nenhuma sintaxe aprovada foi alterada. **Próxima tarefa única:** versionar o encerramento e iniciar F4b.1 — modelagem de efeitos/requisitos/outcomes e capacidades, análise conservadora transitiva sem executar código, testes FakeHost. Não introduzir operações externas antes dos respectivos gates de F4b. Core não realiza I/O diretamente; console passa pelo RuntimeHost. DX TextMate pode ser atualizado no checkpoint de ferramentas, sem alegar LSP.
 
 ### F4b — Segurança/effects antes da primeira capability
 
@@ -1568,7 +1568,7 @@ Antes de 1.0, mudanças incompatíveis permitidas se deliberadas, changelog, exe
 
 ## 17.2 Roadmap indicativo 2026–2029
 
-2026: F0–F3 concluídas tecnicamente e S1 executável em 20/12/2026; F4a/S2 em andamento, 444 testes debug e ask executado. Fechamento do catálogo e gates F4a pendentes. 2027: núcleo útil e MVP dados; IA fake/local na sequência após gates. 2028: maturidade, adapters, DX, beta, segurança e distribuição, conforme aprendizado. 2029: candidato 1.0 se evidências justificarem. Não estimar horas/datas finais sem capacidade/velocidade medidas. Recalcular cronograma a cada marco (horas efetivas, tarefas restantes, riscos); retirar recursos opcionais se cronograma inviável, nunca teste obrigatório. A construção por menor fatia é mais importante que anunciar “lançamento em 2029”.
+2026: F0–F3 concluídas tecnicamente e S1 executável em 20/12/2026; F4a/S2 tecnicamente concluída, 454 testes debug/release offline aprovados, ask executado e RF06 consolidado. F4b é o próximo subgate. 2027: núcleo útil e MVP dados; IA fake/local na sequência após gates. 2028: maturidade, adapters, DX, beta, segurança e distribuição, conforme aprendizado. 2029: candidato 1.0 se evidências justificarem. Não estimar horas/datas finais sem capacidade/velocidade medidas. Recalcular cronograma a cada marco (horas efetivas, tarefas restantes, riscos); retirar recursos opcionais se cronograma inviável, nunca teste obrigatório. A construção por menor fatia é mais importante que anunciar “lançamento em 2029”.
 
 ## 17.3 Plano de custo e sustentabilidade
 
@@ -1647,7 +1647,7 @@ Timeboxes são propostas por sessão, não estimativa definitiva de engenharia. 
 | E11 | Precisa extrair crate, módulo local, erros avançados, LSP, async? | caso real com segundo consumidor/reuso, avaliar complexidade de interface, source identity, resolução import com cycles, lifecycle de recursos | nova fronteira justificada e testes/migração; senão manter módulos e sync | somente respectivo recurso |
 | E12 | Nome/extensão/licença e publicação? | verificação atual de nomes e marcas, revisão de deps/licenças, escolha de autor, disclosure e histórico | autorização explícita, sem segredo/licença incompatível, revisão legal quando necessário | publicação |
 
-Pendências de operação: versionar esta atualização de master/STATE com o código local validado, confirmar visibilidade privada do remoto, concluir RF06 e gates F4a; depois iniciar F4b. Dedicação semanal variável, sem carga obrigatória; CSV fictício aprovado como primeiro caso de dados. Todas as escolhas condicionais continuam vinculadas aos respectivos gates. Não impor VM, Decimal, módulos, browser, plugin ou modelo pago como dívida obrigatória.
+Pendências de operação: versionar esta atualização de master/STATE com o código local validado, confirmar visibilidade privada do remoto e iniciar F4b após o checkpoint Git de F4a. Dedicação semanal variável, sem carga obrigatória; CSV fictício aprovado como primeiro caso de dados. Todas as escolhas condicionais continuam vinculadas aos respectivos gates. Não impor VM, Decimal, módulos, browser, plugin ou modelo pago como dívida obrigatória.
 
 # 19. Referências técnicas
 

@@ -11,6 +11,19 @@ pub enum Type {
 }
 
 impl Type {
+    /// The complete finite type universe currently supported by S2.
+    pub const ALL: [Self; 9] = [
+        Self::Int,
+        Self::Float,
+        Self::Text,
+        Self::Bool,
+        Self::Unit,
+        Self::List(ScalarType::Int),
+        Self::List(ScalarType::Float),
+        Self::List(ScalarType::Text),
+        Self::List(ScalarType::Bool),
+    ];
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Int => "Int",

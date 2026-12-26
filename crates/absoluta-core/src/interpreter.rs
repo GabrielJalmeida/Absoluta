@@ -508,36 +508,54 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
             CheckedExprKind::FunctionCall { callee, args } => {
                 self.function_call(*callee, args, span, depth)?
             }
-            CheckedExprKind::Call { callee, args } => match callee {
-                Builtin::Show => {
-                    let [argument] = args.as_slice() else {
-                        return Err(internal_error("invalid checked show signature", span));
-                    };
-
-                    let value = self.expression(argument, depth)?;
-
-                    self.emit(value, span)?;
-
-                    Value::Unit
+            CheckedExprKind::Call { callee, args } => {
+                let spec = callee.spec();
+                if !spec.accepts_signature(args.iter().map(|argument| argument.ty), expression.ty) {
+                    return Err(internal_error("invalid checked builtin signature", span));
                 }
+                match callee {
+                    Builtin::Show => {
+                        let [argument] = args.as_slice() else {
+                            return Err(internal_error("invalid checked show signature", span));
+                        };
 
-                Builtin::Len => {
-                    let [argument] = args.as_slice() else {
-                        return Err(internal_error("invalid checked len signature", span));
-                    };
-                    let Value::List(list) = self.expression(argument, depth)? else {
-                        return Err(internal_error("invalid checked len argument", span));
-                    };
-                    let length = i64::try_from(list.items().len()).map_err(|_| {
-                        Diagnostic::error(
-                            DiagnosticCode::ArithmeticOverflow,
-                            "list length exceeds Int range",
-                            Some(span),
-                        )
-                    })?;
-                    Value::Int(length)
+                        let value = self.expression(argument, depth)?;
+
+                        self.emit(value, span)?;
+
+                        Value::Unit
+                    }
+
+                    Builtin::Len => {
+                        let [argument] = args.as_slice() else {
+                            return Err(internal_error("invalid checked len signature", span));
+                        };
+                        let Value::List(list) = self.expression(argument, depth)? else {
+                            return Err(internal_error("invalid checked len argument", span));
+                        };
+                        let length = i64::try_from(list.items().len()).map_err(|_| {
+                            Diagnostic::error(
+                                DiagnosticCode::ArithmeticOverflow,
+                                "list length exceeds Int range",
+                                Some(span),
+                            )
+                        })?;
+                        Value::Int(length)
+                    }
+                    #[cfg(test)]
+                    Builtin::Rf06Probe => {
+                        let [number, enabled] = args.as_slice() else {
+                            return Err(internal_error("invalid checked probe signature", span));
+                        };
+                        let number = self.expression(number, depth)?;
+                        let enabled = self.expression(enabled, depth)?;
+                        let (Value::Int(number), Value::Bool(enabled)) = (number, enabled) else {
+                            return Err(internal_error("invalid checked probe arguments", span));
+                        };
+                        Value::Int(if enabled { number } else { 0 })
+                    }
                 }
-            },
+            }
         };
 
         if result.ty() != expression.ty {
@@ -1109,6 +1127,31 @@ mod tests {
         let checked = check_program(resolved)?;
 
         run_program(&checked, host, limits)
+    }
+
+    #[test]
+    fn executes_simulated_catalog_entry_using_generic_calls() {
+        let mut host = SpyHost::default();
+        run(
+            "rf06_probe(7, true)\nfn selecionar(numero, habilitado):\n    return rf06_probe(numero, habilitado)\nshow selecionar(42, true)\nshow rf06_probe(99, false)",
+            &mut host,
+            RuntimeLimits::default(),
+        )
+        .unwrap();
+        assert_eq!(host.output, "42\n0\n");
+    }
+
+    #[test]
+    fn refuses_invalid_simulated_call_before_any_host_output() {
+        let mut host = SpyHost::default();
+        let error = run(
+            "show 1\nrf06_probe(1, 2)",
+            &mut host,
+            RuntimeLimits::default(),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::InvalidSignature);
+        assert!(host.output.is_empty());
     }
 
     #[test]

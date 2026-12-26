@@ -4,7 +4,7 @@
 use std::collections::VecDeque;
 
 use crate::diag::{Diagnostic, DiagnosticCode};
-use crate::intent::Builtin;
+use crate::intent::ArgumentTypes;
 use crate::resolve::{
     AssignmentKind, ResolvedExpr, ResolvedExprKind, ResolvedProgram, ResolvedStmt,
     ResolvedStmtKind, SlotId,
@@ -40,6 +40,13 @@ fn domain(ty: Type) -> Domain {
         Type::Unit => UNIT,
         Type::List(element) => domain(Type::from_scalar(element)) << LIST_SHIFT,
     }
+}
+
+fn argument_domain(types: ArgumentTypes) -> Domain {
+    Type::ALL
+        .into_iter()
+        .filter(|ty| types.accepts(*ty))
+        .fold(0, |mask, ty| mask | domain(ty))
 }
 
 fn unique_type(mask: Domain) -> Option<Type> {
@@ -313,23 +320,20 @@ impl Graph {
                 result
             }
             ResolvedExprKind::Call { callee, args } => {
-                let [argument] = args.as_slice() else {
-                    return Err(signature_error(
-                        format!("{} expects exactly one argument", callee.name()),
-                        span,
-                    ));
-                };
-                let arg = self.expression(argument, frame, functions)?;
-                match callee {
-                    Builtin::Show => {
-                        self.require(arg, VALUE, argument.span, "show expects a printable value")?;
-                        self.variable(UNIT)
-                    }
-                    Builtin::Len => {
-                        self.require(arg, LIST, argument.span, "len expects a list")?;
-                        self.variable(INT)
-                    }
+                let spec = callee.spec();
+                if args.len() != spec.parameters.len() {
+                    return Err(signature_error(spec.arity_error(), span));
                 }
+                for (argument, parameter) in args.iter().zip(spec.parameters) {
+                    let arg = self.expression(argument, frame, functions)?;
+                    self.require(
+                        arg,
+                        argument_domain(parameter.types),
+                        argument.span,
+                        parameter.diagnostic,
+                    )?;
+                }
+                self.variable(domain(spec.result))
             }
             ResolvedExprKind::FunctionCall { callee, args } => {
                 let function = functions.get(callee.index()).ok_or_else(|| {

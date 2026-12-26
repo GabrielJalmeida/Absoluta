@@ -710,54 +710,38 @@ impl TypeChecker<'_> {
             }
 
             ResolvedExprKind::Call { callee, args } => {
+                let spec = callee.spec();
                 let args = args
                     .into_iter()
-                    .map(|argument| self.expression(argument))
+                    .enumerate()
+                    .map(|(index, argument)| {
+                        let context = spec
+                            .parameters
+                            .get(index)
+                            .and_then(|parameter| parameter.types.list_context());
+                        self.expression_with_list_context(argument, context)
+                    })
                     .collect::<Result<Vec<_>, _>>()?;
 
-                let ty = match callee {
-                    Builtin::Show => {
-                        let [argument] = args.as_slice() else {
-                            return Err(Diagnostic::error(
-                                DiagnosticCode::InvalidSignature,
-                                "show expects exactly one argument",
-                                Some(span),
-                            ));
-                        };
+                if args.len() != spec.parameters.len() {
+                    return Err(Diagnostic::error(
+                        DiagnosticCode::InvalidSignature,
+                        spec.arity_error(),
+                        Some(span),
+                    ));
+                }
 
-                        if !argument.ty.is_printable() {
-                            return Err(Diagnostic::error(
-                                DiagnosticCode::InvalidSignature,
-                                "show expects Int, Float, Text, Bool or a list",
-                                Some(argument.span),
-                            ));
-                        }
-
-                        Type::Unit
+                for (argument, parameter) in args.iter().zip(spec.parameters) {
+                    if !parameter.types.accepts(argument.ty) {
+                        return Err(Diagnostic::error(
+                            DiagnosticCode::InvalidSignature,
+                            parameter.diagnostic,
+                            Some(argument.span),
+                        ));
                     }
+                }
 
-                    Builtin::Len => {
-                        let [argument] = args.as_slice() else {
-                            return Err(Diagnostic::error(
-                                DiagnosticCode::InvalidSignature,
-                                "len expects exactly one argument",
-                                Some(span),
-                            ));
-                        };
-
-                        if argument.ty.list_element().is_none() {
-                            return Err(Diagnostic::error(
-                                DiagnosticCode::InvalidSignature,
-                                "len expects a list",
-                                Some(argument.span),
-                            ));
-                        }
-
-                        Type::Int
-                    }
-                };
-
-                (CheckedExprKind::Call { callee, args }, ty)
+                (CheckedExprKind::Call { callee, args }, spec.result)
             }
         };
 
@@ -863,6 +847,69 @@ mod tests {
             let error = check(text).unwrap_err();
 
             assert_eq!(error.code, DiagnosticCode::TypeMismatch);
+        }
+    }
+
+    #[test]
+    fn checks_simulated_catalog_entry_without_special_parser_rules() {
+        let program = check("result = rf06_probe(42, true)").unwrap();
+        assert_eq!(program.slot_types(), &[Type::Int]);
+        let CheckedStmtKind::Assignment { value, .. } = &program.statements()[0].kind else {
+            panic!("expected assignment");
+        };
+        assert!(
+            matches!(&value.kind, CheckedExprKind::Call { callee: Builtin::Rf06Probe, args } if args.len() == 2)
+        );
+        assert!(check("rf06_probe(42, true)").is_ok());
+        for source in [
+            "rf06_probe()",
+            "rf06_probe 1",
+            "rf06_probe(1, 2)",
+            "rf06_probe(true, false)",
+        ] {
+            assert_eq!(
+                check(source).unwrap_err().code,
+                DiagnosticCode::InvalidSignature,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn infers_function_signature_from_catalog_without_call_sites() {
+        let program =
+            check("fn selecionar(numero, habilitado):\n    return rf06_probe(numero, habilitado)")
+                .unwrap();
+        let function = &program.functions()[0];
+        assert_eq!(function.parameter_types(), &[Type::Int, Type::Bool]);
+        assert_eq!(function.return_type(), Type::Int);
+        assert!(check("fn contar(itens):\n    return len(itens)\nshow contar([1, 2])").is_ok());
+    }
+
+    #[test]
+    fn rejects_invalid_catalog_calls_during_inference_even_in_uncalled_functions() {
+        for source in [
+            "fn f():\n    return rf06_probe(1, 2)",
+            "fn f():\n    return rf06_probe(true, false)",
+            "fn f():\n    return len(1)",
+            "fn f():\n    show show(1)",
+        ] {
+            assert_eq!(
+                check(source).unwrap_err().code,
+                DiagnosticCode::TypeMismatch,
+                "{source}"
+            );
+        }
+        for source in [
+            "fn f():\n    return rf06_probe(1)",
+            "fn f():\n    return len()",
+            "fn f():\n    show()",
+        ] {
+            assert_eq!(
+                check(source).unwrap_err().code,
+                DiagnosticCode::InvalidSignature,
+                "{source}"
+            );
         }
     }
 

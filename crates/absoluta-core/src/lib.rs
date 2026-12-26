@@ -23,7 +23,9 @@ pub use checker::{
 pub use diag::{Diagnostic, DiagnosticCode, Severity};
 pub use float::FiniteFloat;
 pub use input::InputError;
-pub use intent::Builtin;
+pub use intent::{
+    ArgumentTypes, BUILTINS, Builtin, BuiltinSpec, Effect, ParameterSpec, ask_effects,
+};
 pub use interpreter::{RuntimeHost, RuntimeLimits, run_program};
 pub use lexer::lex;
 pub use lower::{
