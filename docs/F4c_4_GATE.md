@@ -1,7 +1,7 @@
 # F4c.4 — Gate de integração CSV ao filesystem experimental
 
-27/12/2026 | plano técnico proposto, não implementado.
-Predecessor: F4c.3b, aprovada no Windows, commit e CI pendentes.
+27/12/2026 | plano técnico; implementação validada localmente em [F4c.4](F4c_4_EXECUCAO_CSV.md).
+Predecessor: F4c.3b, aprovada no Windows, commit bcb9e69 e CI #3 Success (5m44s).
 
 ## Contrato de integração
 
@@ -55,7 +55,7 @@ Pontos de integração revisados no snapshot de preparação:
    distinção entre falha conhecida, resultado desconhecido e erro
    de dados. Sem reexecução automática em estado incerto.
 
-## Casos de aceite (a implementar)
+## Casos de aceite (validação local aprovada; CI pendente)
 
 - CSV sintético no disco: preservar IDs Text com zeros, filtro estável,
   bytes esperados no novo arquivo, preview e len corretos, journal selado
@@ -74,7 +74,7 @@ Pontos de integração revisados no snapshot de preparação:
 
 ## Sequência de entrega
 
-A. Commit e CI da F4c.3a–3b (847/873 ativos no Windows, CI pendente).
+A. Commit e CI da F4c.3a–3b concluídos (847/873 ativos no Windows, bcb9e69, CI #3 verde).
 B. Conferir Cargo.lock, dependência csv 1.4.0 e transitivas, licença,
    avisos de segurança e obrigações de redistribuição das dependências
    da rota experimental; sem afirmar auditoria concluída. Não mudar
@@ -85,5 +85,4 @@ D. Aprovar F4c.4 só com evidência da execução real, testes negativos e CI.
    O gate F4c.5 comparará desempenho/correção/ergonomia em casos
    equivalentes; nenhum claim de superioridade antes dos resultados.
 
-Nada neste documento ativa arquivos reais, promove a build padrão,
-autoriza publicação pública ou modifica código de produção.
+Este documento preserva o gate de aceitação. Em 27/12/2026, a matriz Windows, smoke real e auditoria pontual foram aprovados conforme [registro F4c.4](F4c_4_EXECUCAO_CSV.md); commit e CI Windows/Linux ainda pendentes. O inventário de licenças foi obtido; revisão integral e obrigações de redistribuição permanecem gate anterior à publicação. Após CI aprovada, iniciar [F4c.5](F4c_5_BENCHMARKS.md). A implementação ativa apenas a rota experimental e não promove a build padrão nem autoriza publicação pública.

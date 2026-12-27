@@ -123,7 +123,7 @@ pub fn run_program_with_file_port(
     config: crate::file_port::FilePortConfig<'_>,
 ) -> crate::file_port::FilePortReport {
     use crate::file_port::{FilePortReport, FilePortSession};
-    if let Err(error) = program.require_non_table_execution() {
+    if let Err(error) = program.require_file_port_execution() {
         return FilePortReport {
             result: Err(error),
             records: Vec::new(),

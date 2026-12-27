@@ -19,6 +19,10 @@ pub struct CheckedProgram {
     functions: Vec<CheckedFunction>,
     table_schemas: Vec<Schema>,
     first_table_span: Option<Span>,
+    // An explicit checker choice, not a grant. Only the trusted experimental
+    // port may consume this mode, and must independently preflight.
+    #[cfg(feature = "experimental-files")]
+    table_file_execution: bool,
 }
 
 impl CheckedProgram {
@@ -38,14 +42,29 @@ impl CheckedProgram {
         self.table_schemas.get(id.index())
     }
 
-    /// Refuse table programs before entering a real execution path.
+    /// The ordinary console-only path never executes table programs.
     pub(crate) fn require_non_table_execution(&self) -> Result<(), Diagnostic> {
         if self.table_schemas.is_empty() {
             Ok(())
         } else {
             Err(Diagnostic::error(
                 DiagnosticCode::UnsupportedFeature,
-                "table execution requires explicit simulation",
+                "table execution requires explicit simulation or authorized experimental file execution",
+                self.first_table_span,
+            ))
+        }
+    }
+
+    /// Simulation-checked tables never authorize a trusted real file port.
+    /// Ordinary non-table programs retain the existing port API.
+    #[cfg(feature = "experimental-files")]
+    pub(crate) fn require_file_port_execution(&self) -> Result<(), Diagnostic> {
+        if self.table_schemas.is_empty() || self.table_file_execution {
+            Ok(())
+        } else {
+            Err(Diagnostic::error(
+                DiagnosticCode::UnsupportedFeature,
+                "table file execution requires the explicit experimental checker",
                 self.first_table_span,
             ))
         }
@@ -53,7 +72,7 @@ impl CheckedProgram {
 }
 
 /// A fully typed analysis, possibly containing table operations that are
-/// only executable in explicit simulation. The checker owns executable
+/// executable only through explicitly selected file hosts. The checker owns executable
 /// construction; the analysis preview is not an executable program.
 ///
 /// ```compile_fail
@@ -244,8 +263,8 @@ pub fn check_program(program: ResolvedProgram) -> Result<CheckedProgram, Diagnos
     Ok(checked)
 }
 
-/// Typed table programs may only enter the fixture-backed simulation API.
-/// All live execution entry points independently refuse them.
+/// Prepare typed table programs for fixture-backed simulation.
+/// This checker does not authorize execution through the real file port.
 pub fn check_program_for_simulation(
     program: ResolvedProgram,
 ) -> Result<CheckedProgram, Diagnostic> {
@@ -256,7 +275,22 @@ pub fn check_program_for_simulation(
         functions: analysis.functions,
         table_schemas: analysis.table_schemas,
         first_table_span: analysis.first_table_span,
+        #[cfg(feature = "experimental-files")]
+        table_file_execution: false,
     })
+}
+
+/// Explicit experimental file execution preparation. This accepts the same
+/// checked operations as simulation; it provides no grants and performs no
+/// I/O. Both port preflight and execution must still validate every effect.
+/// The ordinary console-only entry point continues to reject tables.
+#[cfg(feature = "experimental-files")]
+pub fn check_program_for_file_execution(
+    program: ResolvedProgram,
+) -> Result<CheckedProgram, Diagnostic> {
+    let mut checked = check_program_for_simulation(program)?;
+    checked.table_file_execution = true;
+    Ok(checked)
 }
 
 /// Type-check all statements and functions, including table operations.

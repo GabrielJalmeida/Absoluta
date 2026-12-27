@@ -534,8 +534,8 @@ use absoluta_core::file_port::{
     run_program_with_file_port,
 };
 use absoluta_core::{
-    CapabilitySet, DiagnosticCode, FileId, RuntimeHost, RuntimeLimits, SourceFile, check_program,
-    lower_program, parse_program, resolve_program,
+    CapabilitySet, DiagnosticCode, FileId, RuntimeHost, RuntimeLimits, SourceFile,
+    check_program_for_file_execution, lower_program, parse_program, resolve_program,
 };
 
 struct FilePort {
@@ -1028,7 +1028,7 @@ impl SourceRoot {
     fn checked(&self) -> Result<absoluta_core::CheckedProgram, absoluta_core::Diagnostic> {
         let source = self.diagnostic_source()?;
         let parsed = parse_program(&source)?;
-        check_program(resolve_program(lower_program(parsed))?)
+        check_program_for_file_execution(resolve_program(lower_program(parsed))?)
     }
 }
 

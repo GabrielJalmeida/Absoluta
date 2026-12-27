@@ -1,11 +1,10 @@
 # F4c.3b — Integração de tabelas ao interpretador e à simulação
 
-27/12/2026 | validada localmente sobre 74c5345 e F4c.3a; commit/CI desta revisão pendentes.
+27/12/2026 | validada localmente sobre 74c5345 e F4c.3a; commit bcb9e69; CI #3 Success (5m44s).
 Evidência F4c.3a: fmt/check/Clippy padrão/experimental aprovados;
 table_runtime 18/18, table_conformance 17/17, depth_cli 3/3;
 debug/release offline 829/829 ativos padrão e 855/855 experimentais
-(cada configuração 1 ignorado, zero falhas, exit 0). Ainda não há commit/CI
-para F4c.3a–3b; a validação Windows de F4c.3b está registrada abaixo.
+(cada configuração 1 ignorado, zero falhas, exit 0). F4c.3a–3b versionadas em bcb9e69, CI #3 verde conforme captura do autor; a validação Windows de F4c.3b está registrada abaixo.
 
 ## Superfície verificada na demonstração Windows
 
@@ -120,14 +119,12 @@ observado prevalece. Os testes Core isolados não são a mesma
 configuração do workspace (CLI declara dev-dependency com feature
 experimental-files no Core). Nenhum teste ignorado foi promovido
 a aprovado. Não é auditoria independente ou homologação de I/O real.
-Fmt --check, builds release separados e CI desta revisão ainda pendentes
-de evidência.
+Fmt --check e builds release separados não foram apresentados no log local. CI #3 verde para o commit bcb9e69 conforme captura do autor (5m44s); sem acesso aos logs individuais.
 
 ## Próximo
 
-Versionar e confirmar CI Windows/Linux deste checkpoint; só depois
-revisão dos contratos e dependências, camada experimental real F4c.4
-e seus gates de autorização, journal, no-clobber, orçamento e erros.
+Commit e CI deste checkpoint comprovados.
+A [F4c.4 candidata](F4c_4_EXECUCAO_CSV.md) integra o adapter experimental e seus gates de autorização, journal, no-clobber, orçamento e erros. As barreiras descritas acima são históricas da F4c.3b, não uma descrição da F4c.4.
 Ver [gate F4c.4](F4c_4_GATE.md).
 F4c.5 benchmarks comparáveis e homologação.
 Nenhuma mudança de sintaxe aprovada ou decisão de publicação antecipada.

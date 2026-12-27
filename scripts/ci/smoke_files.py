@@ -78,6 +78,62 @@ def smoke_read_write(binary: Path, root: Path) -> None:
     print("PASS: authorized read/write, exact bytes and sealed journal")
 
 
+def smoke_csv(binary: Path, root: Path) -> None:
+    anchor = fixture(
+        root,
+        "csv-read-write",
+        'read clientes from: "entrada/clientes.csv" columns:\n'
+        '    text id\n'
+        '    text nome\n'
+        '    int idade\n'
+        '    bool ativo\n'
+        'ativos = filter clientes where ativo == true\n'
+        'save ativos to: "saida/ativos.csv"\n'
+        'show len(ativos)\n',
+    )
+    input_path = anchor / "project/entrada/clientes.csv"
+    output_path = anchor / "project/saida/ativos.csv"
+    original = (
+        "id,nome,idade,ativo\r\n"
+        "0001,João,22,true\r\n"
+        "0002,Maria,31,false\r\n"
+        "0003,Ana,26,true\r\n"
+    ).encode("utf-8")
+    expected = (
+        "id,nome,idade,ativo\n"
+        "0001,João,22,true\n"
+        "0003,Ana,26,true\n"
+    ).encode("utf-8")
+    input_path.write_bytes(original)
+    invoke(binary, anchor, "files", "init", SOURCE)
+    denied = invoke(binary, anchor, SOURCE, "-r", "entrada", expected=4)
+    require("ABS-CAP-001" in denied, "Expected denied CSV write")
+    require(not output_path.exists(), "Denied CSV created output")
+    require("Runs: 0/16" in invoke(binary, anchor, "files", "status", SOURCE),
+            "Denied CSV reserved a run")
+    result = invoke(binary, anchor, SOURCE, "-r", "entrada", "-w", "saida")
+    require(result == "2\n", "Wrong count of active CSV rows")
+    require(output_path.read_bytes() == expected, "Incorrect serialized CSV bytes")
+    require(input_path.read_bytes() == original, "Source CSV modified")
+    status = invoke(binary, anchor, "files", "status", SOURCE)
+    for label in (
+        "Runs: 1/16",
+        "Run #1: sealed-completed",
+        "#1 fs.read: confirmed",
+        "#2 fs.write.new: confirmed (metadata evidence)",
+    ):
+        require(label in status, f"Missing CSV journal status: {label}")
+    rejected = invoke(binary, anchor, SOURCE, "-r", "entrada", "-w", "saida", expected=3)
+    require("ABS-RUN-008" in rejected, "Expected CSV no-clobber conflict")
+    require(output_path.read_bytes() == expected, "Existing CSV was overwritten")
+    require(input_path.read_bytes() == original, "Source CSV modified after conflict")
+    status = invoke(binary, anchor, "files", "status", SOURCE)
+    require("Run #2: sealed-stopped" in status and
+            "#2 fs.write.new: failed-known" in status,
+            "CSV conflict not retained as known stopped run")
+    print("PASS: real typed CSV, grant denial, exact bytes, no-clobber and journal")
+
+
 def smoke_archive(binary: Path, root: Path) -> None:
     anchor = fixture(root, "archive", 'read dados from: "entrada/dados.txt"\n')
     store = anchor / "run-journal"
@@ -126,6 +182,7 @@ def main() -> None:
     temp_dir = Path(tempfile.mkdtemp(prefix="absoluta-ci-"))
     try:
         smoke_read_write(binary, temp_dir)
+        smoke_csv(binary, temp_dir)
         smoke_archive(binary, temp_dir)
     except Exception:
         print(f"Smoke test failed; synthetic fixture retained at {temp_dir}", flush=True)

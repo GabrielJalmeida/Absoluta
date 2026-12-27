@@ -85,6 +85,24 @@ fn real_execution_and_implicit_simulation_remain_blocked() {
         assert!(String::from_utf8_lossy(&result.stderr).contains("ABS-SEM-001"));
         assert!(!dir.0.join("saida/ativos.csv").exists());
     }
+
+    // An installed default binary cannot opt into the real port even
+    // when the workspace's dev-dependencies enable Core test features.
+    #[cfg(not(all(feature = "experimental-files", any(windows, unix))))]
+    {
+        let result = dir.run(&["prog.abs", "-r", "entrada", "-w", "saida"]);
+        assert_eq!(result.status.code(), Some(1), "{result:?}");
+        assert!(result.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("ABS-CLI-001"));
+        assert!(!dir.0.join("saida/ativos.csv").exists());
+    }
+
+    let result = dir.run(&[
+        "simulate", "prog.abs", "--with", "sim.toml", "-r", "entrada",
+    ]);
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert!(result.stdout.is_empty());
+    assert!(!dir.0.join("saida/ativos.csv").exists());
 }
 
 #[test]

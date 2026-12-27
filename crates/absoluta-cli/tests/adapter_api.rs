@@ -950,3 +950,263 @@ fn feature_cli_archive_rejects_other_store_binding_and_changed_original() {
     assert_eq!(fs::read(path).unwrap(), original);
     assert_eq!(fs::read(run_path).unwrap(), run);
 }
+
+// F4c.4: real CSV through the same bound source, grants and journal.
+// No direct filesystem access from the Core; these fixtures are synthetic.
+const CSV_READ: &str =
+    "read clientes from: \"entrada/clientes.csv\" columns:\n    text id\n    bool ativo\n";
+const CSV_SAVE: &str = "ativos = filter clientes where ativo == true\nsave ativos to: \"saida/ativos.csv\"\nshow len(ativos)";
+const CSV_INPUT: &[u8] = b"id,ativo\n0001,true\n0002,false\n0003,true\n";
+
+fn csv_fixture(program: &str, bytes: &[u8]) -> Fixture {
+    let fixture = prepare(program);
+    fs::write(fixture.0.join("project/entrada/clientes.csv"), bytes).unwrap();
+    fixture
+}
+
+fn csv_output(fixture: &Fixture) -> PathBuf {
+    fixture.0.join("project/saida/ativos.csv")
+}
+
+fn csv_run(fixture: &Fixture) -> Output {
+    fixture.invoke(&[SOURCE, "-r", "entrada", "-w", "saida"])
+}
+
+fn csv_status(fixture: &Fixture) -> String {
+    assert_cli_ok(&fixture.invoke(&["files", "status", SOURCE]))
+}
+
+fn assert_no_csv_output(fixture: &Fixture) {
+    assert!(!csv_output(fixture).exists());
+    assert_eq!(
+        fs::read_dir(fixture.0.join("project/saida"))
+            .unwrap()
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn feature_csv_pipeline_preserves_typed_values_and_exact_bytes_with_journal() {
+    let fixture = csv_fixture(
+        "read clientes from: \"entrada/clientes.csv\" separator: \";\" columns:\n    text id\n    text nome\n    int idade\n    bool ativo\nativos = filter clientes where ativo == true\nsave ativos to: \"saida/ativos.csv\"\nshow ativos\nshow len(ativos)",
+        "\u{feff}id;nome;idade;ativo\r\n0001;João;22;true\r\n0002;Maria;31;false\r\n0003;Ana;26;true\r\n".as_bytes(),
+    );
+    let original = fs::read(fixture.0.join("project/entrada/clientes.csv")).unwrap();
+    assert_eq!(
+        assert_cli_ok(&csv_run(&fixture)),
+        "id\tnome\tidade\tativo\n\"0001\"\t\"João\"\t22\ttrue\n\"0003\"\t\"Ana\"\t26\ttrue\nRows: 2 (showing 2)\n2\n"
+    );
+    assert_eq!(
+        fs::read(csv_output(&fixture)).unwrap(),
+        "id,nome,idade,ativo\n0001,João,22,true\n0003,Ana,26,true\n".as_bytes()
+    );
+    assert_eq!(
+        fs::read(fixture.0.join("project/entrada/clientes.csv")).unwrap(),
+        original
+    );
+    let status = csv_status(&fixture);
+    assert!(status.contains("Run #1: sealed-completed"));
+    assert!(status.contains("#1 fs.read: confirmed"));
+    assert!(status.contains("#2 fs.write.new: confirmed (metadata evidence)"));
+    assert!(!status.contains("João"));
+}
+
+#[test]
+fn feature_csv_header_only_and_empty_filter_preserve_schema() {
+    for input in [
+        b"id,ativo\n".as_slice(),
+        b"id,ativo\n0001,false\n".as_slice(),
+    ] {
+        let fixture = csv_fixture(&format!("{CSV_READ}{CSV_SAVE}"), input);
+        assert_eq!(assert_cli_ok(&csv_run(&fixture)), "0\n");
+        assert_eq!(fs::read(csv_output(&fixture)).unwrap(), b"id,ativo\n");
+        assert!(csv_status(&fixture).contains("sealed-completed"));
+    }
+}
+
+#[test]
+fn feature_csv_requires_setup_and_both_grants_before_output_or_reservation() {
+    let source = format!("show 99\n{CSV_READ}{CSV_SAVE}");
+    let fixture = Fixture::new(&source);
+    fs::write(fixture.0.join("project/entrada/clientes.csv"), CSV_INPUT).unwrap();
+    let result = csv_run(&fixture);
+    assert!(!result.status.success());
+    assert!(result.stdout.is_empty());
+    assert!(!fixture.0.join("run-journal").exists());
+    assert_no_csv_output(&fixture);
+    assert_cli_ok(&fixture.invoke(&["files", "init", SOURCE]));
+    for args in [vec![SOURCE, "-r", "entrada"], vec![SOURCE, "-w", "saida"]] {
+        assert_cli_error(&fixture.invoke(&args), 4, "ABS-CAP-001");
+        assert_empty_history(&fixture);
+        assert_no_csv_output(&fixture);
+    }
+    assert_cli_error(&fixture.invoke(&[SOURCE]), 2, "ABS-SEM-001");
+    assert_empty_history(&fixture);
+    assert_no_csv_output(&fixture);
+}
+
+#[test]
+fn feature_csv_policy_is_a_ceiling_and_cannot_supply_missing_cli_authority() {
+    let fixture = csv_fixture(&format!("show 99\n{CSV_READ}{CSV_SAVE}"), CSV_INPUT);
+    let policy = fixture.0.join("policy.toml");
+    for text in [
+        "policy_version = 1\n[console]\nwrite = true\n[fs]\nread_roots = [\"entrada\"]",
+        "policy_version = 1\n[console]\nwrite = true\n[fs]\nread_roots = [\"entrada/sub\"]\nwrite_roots = [\"saida\"]",
+        "policy_version = 1\n[console]\nwrite = false\n[fs]\nread_roots = [\"entrada\"]\nwrite_roots = [\"saida\"]",
+    ] {
+        fs::write(&policy, text).unwrap();
+        assert_cli_error(
+            &fixture.invoke(&[SOURCE, "-r", "entrada", "-w", "saida", "-p", "policy.toml"]),
+            4,
+            "ABS-CAP-001",
+        );
+        assert_empty_history(&fixture);
+        assert_no_csv_output(&fixture);
+    }
+    fs::write(policy, "policy_version = 1\n[console]\nwrite = true\n[fs]\nread_roots = [\"entrada\"]\nwrite_roots = [\"saida\"]").unwrap();
+    assert_cli_error(
+        &fixture.invoke(&[SOURCE, "-r", "entrada", "-p", "policy.toml"]),
+        4,
+        "ABS-CAP-001",
+    );
+    assert_empty_history(&fixture);
+    assert_no_csv_output(&fixture);
+    assert_eq!(
+        assert_cli_ok(&fixture.invoke(&[
+            SOURCE,
+            "-r",
+            "entrada",
+            "-w",
+            "saida",
+            "-p",
+            "policy.toml"
+        ])),
+        "99\n2\n"
+    );
+}
+
+#[test]
+fn feature_csv_checks_every_possible_target_before_any_effect() {
+    for source in [
+        "show 1\nask caminho\nread clientes from: caminho columns:\n    text id".to_owned(),
+        "show 1\npath = \"entrada/data.txt\"\nread plain from: path\nread clientes from: path columns:\n    text id".to_owned(),
+        "show 1\nif false:\n    read clientes from: \"entrada/.absoluta-poc-stage-hidden.csv\" columns:\n        text id".to_owned(),
+        format!("show 1\n{CSV_READ}if false:\n    save clientes to: \"saida/invalid.txt\""),
+        format!("show 1\n{CSV_READ}if false:\n    save clientes to: \"saida/../other.csv\""),
+    ] {
+        let fixture = csv_fixture(&source, CSV_INPUT);
+        assert_cli_error(&csv_run(&fixture), 4, "ABS-CAP-001");
+        assert_empty_history(&fixture);
+        assert_no_csv_output(&fixture);
+    }
+}
+
+#[test]
+fn feature_csv_malformed_or_invalid_utf8_never_publishes_and_seals_known_failure() {
+    for (input, confirmed_read) in [
+        (b"id,ativo\n0001,true\nPRIVATE,invalid\n".as_slice(), true),
+        (b"ativo,id\ntrue,0001\n".as_slice(), true),
+        (b"id,ativo\n\xff,true\n".as_slice(), false),
+    ] {
+        let fixture = csv_fixture(&format!("{CSV_READ}{CSV_SAVE}"), input);
+        let result = csv_run(&fixture);
+        assert_cli_error(&result, 3, "ABS-RUN-008");
+        assert!(!String::from_utf8_lossy(&result.stderr).contains("PRIVATE"));
+        assert_no_csv_output(&fixture);
+        let status = csv_status(&fixture);
+        assert!(status.contains("Run #1: sealed-stopped"));
+        assert!(status.contains(if confirmed_read {
+            "#1 fs.read: confirmed"
+        } else {
+            "#1 fs.read: failed-known"
+        }));
+        assert!(!status.contains("fs.write.new"));
+    }
+}
+
+#[test]
+fn feature_csv_formula_risk_never_enters_write_journal() {
+    let fixture = csv_fixture(&format!("{CSV_READ}{CSV_SAVE}"), b"id,ativo\n=1+2,true\n");
+    let result = csv_run(&fixture);
+    assert_cli_error(&result, 3, "ABS-RUN-008");
+    assert!(String::from_utf8_lossy(&result.stderr).contains("FormulaRisk"));
+    assert_no_csv_output(&fixture);
+    let status = csv_status(&fixture);
+    assert!(status.contains("Run #1: sealed-stopped"));
+    assert!(status.contains("#1 fs.read: confirmed"));
+    assert!(!status.contains("fs.write.new"));
+}
+
+#[test]
+fn feature_csv_existing_destination_is_unchanged_and_conflict_is_known() {
+    let fixture = csv_fixture(&format!("{CSV_READ}{CSV_SAVE}"), CSV_INPUT);
+    let output = csv_output(&fixture);
+    fs::write(&output, b"original\r\n").unwrap();
+    assert_cli_error(&csv_run(&fixture), 3, "ABS-RUN-008");
+    assert_eq!(fs::read(output).unwrap(), b"original\r\n");
+    assert_eq!(
+        fs::read_dir(fixture.0.join("project/saida"))
+            .unwrap()
+            .count(),
+        1
+    );
+    let status = csv_status(&fixture);
+    assert!(status.contains("Run #1: sealed-stopped"));
+    assert!(status.contains("#1 fs.read: confirmed"));
+    assert!(status.contains("#2 fs.write.new: failed-known"));
+    assert!(!fixture.0.join("run-journal/run-00000002.bin").exists());
+}
+
+#[test]
+fn feature_csv_refuses_hardlink_input_without_exposing_payload() {
+    let fixture = prepare(&format!("{CSV_READ}{CSV_SAVE}"));
+    let outside = fixture.0.join("private.csv");
+    fs::write(&outside, b"id,ativo\nPRIVATE,true\n").unwrap();
+    fs::hard_link(&outside, fixture.0.join("project/entrada/clientes.csv")).unwrap();
+    let output = csv_run(&fixture);
+    assert_cli_error(&output, 3, "ABS-RUN-008");
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("PRIVATE"));
+    assert_no_csv_output(&fixture);
+    assert_eq!(fs::read(outside).unwrap(), b"id,ativo\nPRIVATE,true\n");
+    let status = csv_status(&fixture);
+    assert!(status.contains("Run #1: sealed-stopped"));
+    assert!(status.contains("#1 fs.read: failed-known"));
+    assert!(!status.contains("fs.write.new"));
+}
+
+#[test]
+fn feature_csv_input_and_row_limits_prevent_output() {
+    let many_rows = format!(
+        "id,ativo\n{}",
+        "1,true\n".repeat(absoluta_core::table::MAX_ROWS + 1)
+    );
+    let oversized = vec![b'x'; absoluta_core::table::MAX_INPUT_BYTES + 1];
+    for input in [many_rows.as_bytes(), oversized.as_slice()] {
+        let fixture = csv_fixture(&format!("{CSV_READ}{CSV_SAVE}"), input);
+        assert_cli_error(&csv_run(&fixture), 3, "ABS-RUN-003");
+        assert_no_csv_output(&fixture);
+        let status = csv_status(&fixture);
+        assert!(status.contains("Run #1: sealed-stopped"));
+        assert!(!status.contains("fs.write.new"));
+    }
+}
+
+#[test]
+fn feature_csv_read_runs_archive_without_replaying_or_granting_writes() {
+    let fixture = csv_fixture(CSV_READ, CSV_INPUT);
+    fill_archive_batch(&fixture);
+    assert!(csv_status(&fixture).contains("Runs: 16/16"));
+    assert_cli_error(
+        &fixture.invoke(&[SOURCE, "-r", "entrada"]),
+        3,
+        "ABS-RUN-003",
+    );
+    assert_cli_ok(&fixture.invoke(&["files", "archive", SOURCE]));
+    let status = csv_status(&fixture);
+    assert!(status.contains("Archived runs: 16"));
+    assert!(status.contains("Run #1: sealed-completed (archived)"));
+    assert_cli_ok(&fixture.invoke(&[SOURCE, "-r", "entrada"]));
+    assert!(csv_status(&fixture).contains("Run #17: sealed-completed"));
+    assert_no_csv_output(&fixture);
+}
