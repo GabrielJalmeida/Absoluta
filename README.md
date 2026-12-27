@@ -231,9 +231,9 @@ cargo run --quiet -p absoluta-cli -- simulate examples/data/csv_simulation.abs -
 
 Exemplo fictício e virtual; nenhuma saída real. Ver [contrato e gates](docs/F4c_3b_SIMULACAO_CSV.md).
 
-Validação Windows: matriz debug/release offline, 847 testes ativos padrão e 873 experimentais em cada modo, zero falhas e 1 ignorado por configuração; Clippy nos dois modos, check, regressão de pilha e demonstração aprovados. Commit bcb9e69 e CI #3 verdes (5m44s no resumo compartilhado). F4c.4 integra CSV real exclusivamente à rota experimental, aprovada no Windows e aguardando commit e CI; a build padrão continua bloqueada. Ver [plano de integração real](docs/F4c_4_GATE.md) e [F4c.4](docs/F4c_4_EXECUCAO_CSV.md).
+Validação Windows: matriz debug/release offline, 847 testes ativos padrão e 873 experimentais em cada modo, zero falhas e 1 ignorado por configuração; Clippy nos dois modos, check, regressão de pilha e demonstração aprovados. Commit bcb9e69 e CI #3 verdes (5m44s no resumo compartilhado). F4c.4 integra CSV real exclusivamente à rota experimental, aprovada no Windows e CI #4 verde no commit 0fc984c; a build padrão continua bloqueada. Ver [plano de integração real](docs/F4c_4_GATE.md) e [F4c.4](docs/F4c_4_EXECUCAO_CSV.md).
 
-### F4c.4 — CSV real experimental (validação local aprovada)
+### F4c.4 — CSV real experimental (validação e CI aprovadas)
 
 A execução real de tabelas exige a build experimental, setup explícito do journal, grants autorizados e projeto local controlado. Não é ativada em build padrão, por policy sozinha ou por fixtures de simulação.
 
@@ -242,4 +242,4 @@ cargo build -p absoluta-cli --features experimental-files --release --locked --o
 python scripts/ci/smoke_files.py
 ```
 
-O smoke usa apenas arquivos temporários sintéticos e verifica bytes, contagem, recusa de grants, no-clobber e journal. Não há novo comando, dependência, alteração de lockfile, schema de journal ou sintaxe nesta revisão. Validação Windows: matriz offline debug/release, 851 ativos padrão e 888 experimentais por modo, zero falhas, um ignorado por configuração. Smoke real, check, Clippy e build release experimental aprovados; inventário de dependências e cargo audit exit 0. Commit e CI Windows/Linux deste checkpoint pendentes; revisão integral de licenças antes de publicação. Ver [F4c.4](docs/F4c_4_EXECUCAO_CSV.md). Após CI, [F4c.5](docs/F4c_5_BENCHMARKS.md) medirá correção, desempenho e ergonomia sem afrouxar os limites.
+O smoke usa apenas arquivos temporários sintéticos e verifica bytes, contagem, recusa de grants, no-clobber e journal. Não há novo comando, dependência, alteração de lockfile, schema de journal ou sintaxe nesta revisão. Validação Windows: matriz offline debug/release, 851 ativos padrão e 888 experimentais por modo, zero falhas, um ignorado por configuração. Smoke real, check, Clippy e build release experimental aprovados; inventário de dependências e cargo audit exit 0. Commit/push 0fc984c e CI #4 Success em 6m21s conforme captura do autor; revisão integral de licenças antes de publicação. Ver [F4c.4](docs/F4c_4_EXECUCAO_CSV.md). [F4c.5](docs/F4c_5_BENCHMARKS.md) medirá correção, desempenho e ergonomia sem afrouxar os limites. O [harness de comparação](docs/F4c_5_HARNESS.md) é independente do workspace Rust. O [parecer F4c.5](docs/F4c_5_PARECER.md) registra 126/126 amostras válidas, 16/16 probes Absoluta, 12/12 testes do harness no Windows, tempo e memória observados, com [evidências](docs/F4c_5_RESULTADOS_WINDOWS.json). Aguardar aceite manual S3 e CI deste checkpoint antes da F4d.

@@ -1,0 +1,2835 @@
+{
+  "schema_version": 2,
+  "benchmark": [
+    {
+      "input_rows": 100,
+      "input_bytes": 2568,
+      "input_cells": 400,
+      "input_sha256": "b0ae96c3e1be88d8ec69f898ae8a0f4f728c2af3e9895938081c93ec759fe32a",
+      "expected_rows": 66,
+      "expected_digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+      "expected_absoluta_output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+      "results": {
+        "stdlib": {
+          "samples": [
+            {
+              "exit": 0,
+              "ms": 1165.0789,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+              "output_bytes": 1677
+            },
+            {
+              "exit": 0,
+              "ms": 1076.6461,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+              "output_bytes": 1677
+            },
+            {
+              "exit": 0,
+              "ms": 62.7335,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+              "output_bytes": 1677
+            },
+            {
+              "exit": 0,
+              "ms": 72.101,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+              "output_bytes": 1677
+            },
+            {
+              "exit": 0,
+              "ms": 63.5854,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+              "output_bytes": 1677
+            },
+            {
+              "exit": 0,
+              "ms": 63.8914,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+              "output_bytes": 1677
+            },
+            {
+              "exit": 0,
+              "ms": 64.3595,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+              "output_bytes": 1677
+            }
+          ],
+          "warmups_ok": 2,
+          "errors": [],
+          "summary": {
+            "n": 7,
+            "median_ms": 64.3595,
+            "min_ms": 62.7335,
+            "max_ms": 1165.0789,
+            "journal_init_median_ms": null
+          },
+          "valid": true,
+          "memory": {
+            "exit": 0,
+            "ms": null,
+            "sampled_tree_rss_peak_bytes": 19640320,
+            "sampled_root_rss_peak_bytes": 4227072,
+            "max_observed_processes": 2,
+            "rss_samples": 8,
+            "rss_incomplete_samples": 0,
+            "rss_poll_sleep_ms": 2,
+            "rss_observed_max_gap_ms": 10.2713,
+            "setup_ms": null,
+            "rows": 66,
+            "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+            "output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+            "output_bytes": 1677
+          }
+        },
+        "absoluta": {
+          "samples": [
+            {
+              "exit": 0,
+              "ms": 57.3755,
+              "journal_verified": true,
+              "setup_ms": 23.8309,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+              "output_bytes": 1677
+            },
+            {
+              "exit": 0,
+              "ms": 72.2171,
+              "journal_verified": true,
+              "setup_ms": 23.477,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+              "output_bytes": 1677
+            },
+            {
+              "exit": 0,
+              "ms": 73.1873,
+              "journal_verified": true,
+              "setup_ms": 25.1175,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+              "output_bytes": 1677
+            },
+            {
+              "exit": 0,
+              "ms": 62.6692,
+              "journal_verified": true,
+              "setup_ms": 26.2955,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+              "output_bytes": 1677
+            },
+            {
+              "exit": 0,
+              "ms": 72.2452,
+              "journal_verified": true,
+              "setup_ms": 24.4156,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+              "output_bytes": 1677
+            },
+            {
+              "exit": 0,
+              "ms": 53.8537,
+              "journal_verified": true,
+              "setup_ms": 22.5287,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+              "output_bytes": 1677
+            },
+            {
+              "exit": 0,
+              "ms": 53.3955,
+              "journal_verified": true,
+              "setup_ms": 21.5174,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+              "output_bytes": 1677
+            }
+          ],
+          "warmups_ok": 2,
+          "errors": [],
+          "summary": {
+            "n": 7,
+            "median_ms": 62.6692,
+            "min_ms": 53.3955,
+            "max_ms": 73.1873,
+            "journal_init_median_ms": 23.8309
+          },
+          "valid": true,
+          "memory": {
+            "exit": 0,
+            "ms": null,
+            "sampled_tree_rss_peak_bytes": 4874240,
+            "sampled_root_rss_peak_bytes": 4874240,
+            "max_observed_processes": 1,
+            "rss_samples": 6,
+            "rss_incomplete_samples": 1,
+            "rss_poll_sleep_ms": 2,
+            "rss_observed_max_gap_ms": 10.7581,
+            "journal_verified": true,
+            "setup_ms": 22.1171,
+            "rows": 66,
+            "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+            "output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+            "output_bytes": 1677
+          }
+        },
+        "pandas": {
+          "samples": [
+            {
+              "exit": 0,
+              "ms": 1847.5819,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+              "output_bytes": 1677
+            },
+            {
+              "exit": 0,
+              "ms": 1780.2873,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+              "output_bytes": 1677
+            },
+            {
+              "exit": 0,
+              "ms": 742.0787,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+              "output_bytes": 1677
+            },
+            {
+              "exit": 0,
+              "ms": 686.4985,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+              "output_bytes": 1677
+            },
+            {
+              "exit": 0,
+              "ms": 713.044,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+              "output_bytes": 1677
+            },
+            {
+              "exit": 0,
+              "ms": 697.8944,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+              "output_bytes": 1677
+            },
+            {
+              "exit": 0,
+              "ms": 733.0708,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+              "output_bytes": 1677
+            }
+          ],
+          "warmups_ok": 2,
+          "errors": [],
+          "summary": {
+            "n": 7,
+            "median_ms": 733.0708,
+            "min_ms": 686.4985,
+            "max_ms": 1847.5819,
+            "journal_init_median_ms": null
+          },
+          "valid": true,
+          "memory": {
+            "exit": 0,
+            "ms": null,
+            "sampled_tree_rss_peak_bytes": 96595968,
+            "sampled_root_rss_peak_bytes": 4227072,
+            "max_observed_processes": 2,
+            "rss_samples": 91,
+            "rss_incomplete_samples": 1,
+            "rss_poll_sleep_ms": 2,
+            "rss_observed_max_gap_ms": 10.6328,
+            "setup_ms": null,
+            "rows": 66,
+            "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+            "output_sha256": "c918587fe9f658a2c0482636bb3dbff2ed51ba7835c372bf9bf54feb9680b2c9",
+            "output_bytes": 1677
+          }
+        },
+        "polars": {
+          "samples": [
+            {
+              "exit": 0,
+              "ms": 1565.8034,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "2a08d7fec3c5b26aa298cad76b43285bbd2544813af5ca019e56481325408a4f",
+              "output_bytes": 1703
+            },
+            {
+              "exit": 0,
+              "ms": 463.6384,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "2a08d7fec3c5b26aa298cad76b43285bbd2544813af5ca019e56481325408a4f",
+              "output_bytes": 1703
+            },
+            {
+              "exit": 0,
+              "ms": 405.5584,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "2a08d7fec3c5b26aa298cad76b43285bbd2544813af5ca019e56481325408a4f",
+              "output_bytes": 1703
+            },
+            {
+              "exit": 0,
+              "ms": 400.9868,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "2a08d7fec3c5b26aa298cad76b43285bbd2544813af5ca019e56481325408a4f",
+              "output_bytes": 1703
+            },
+            {
+              "exit": 0,
+              "ms": 425.7352,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "2a08d7fec3c5b26aa298cad76b43285bbd2544813af5ca019e56481325408a4f",
+              "output_bytes": 1703
+            },
+            {
+              "exit": 0,
+              "ms": 427.61,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "2a08d7fec3c5b26aa298cad76b43285bbd2544813af5ca019e56481325408a4f",
+              "output_bytes": 1703
+            },
+            {
+              "exit": 0,
+              "ms": 428.4876,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "2a08d7fec3c5b26aa298cad76b43285bbd2544813af5ca019e56481325408a4f",
+              "output_bytes": 1703
+            }
+          ],
+          "warmups_ok": 2,
+          "errors": [],
+          "summary": {
+            "n": 7,
+            "median_ms": 427.61,
+            "min_ms": 400.9868,
+            "max_ms": 1565.8034,
+            "journal_init_median_ms": null
+          },
+          "valid": true,
+          "memory": {
+            "exit": 0,
+            "ms": null,
+            "sampled_tree_rss_peak_bytes": 59621376,
+            "sampled_root_rss_peak_bytes": 4227072,
+            "max_observed_processes": 2,
+            "rss_samples": 50,
+            "rss_incomplete_samples": 1,
+            "rss_poll_sleep_ms": 2,
+            "rss_observed_max_gap_ms": 11.6589,
+            "setup_ms": null,
+            "rows": 66,
+            "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+            "output_sha256": "2a08d7fec3c5b26aa298cad76b43285bbd2544813af5ca019e56481325408a4f",
+            "output_bytes": 1703
+          }
+        },
+        "duckdb": {
+          "samples": [
+            {
+              "exit": 0,
+              "ms": 1355.342,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "2a08d7fec3c5b26aa298cad76b43285bbd2544813af5ca019e56481325408a4f",
+              "output_bytes": 1703
+            },
+            {
+              "exit": 0,
+              "ms": 235.7246,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "2a08d7fec3c5b26aa298cad76b43285bbd2544813af5ca019e56481325408a4f",
+              "output_bytes": 1703
+            },
+            {
+              "exit": 0,
+              "ms": 238.0083,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "2a08d7fec3c5b26aa298cad76b43285bbd2544813af5ca019e56481325408a4f",
+              "output_bytes": 1703
+            },
+            {
+              "exit": 0,
+              "ms": 261.9538,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "2a08d7fec3c5b26aa298cad76b43285bbd2544813af5ca019e56481325408a4f",
+              "output_bytes": 1703
+            },
+            {
+              "exit": 0,
+              "ms": 250.2894,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "2a08d7fec3c5b26aa298cad76b43285bbd2544813af5ca019e56481325408a4f",
+              "output_bytes": 1703
+            },
+            {
+              "exit": 0,
+              "ms": 250.3718,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "2a08d7fec3c5b26aa298cad76b43285bbd2544813af5ca019e56481325408a4f",
+              "output_bytes": 1703
+            },
+            {
+              "exit": 0,
+              "ms": 234.9127,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "2a08d7fec3c5b26aa298cad76b43285bbd2544813af5ca019e56481325408a4f",
+              "output_bytes": 1703
+            }
+          ],
+          "warmups_ok": 2,
+          "errors": [],
+          "summary": {
+            "n": 7,
+            "median_ms": 250.2894,
+            "min_ms": 234.9127,
+            "max_ms": 1355.342,
+            "journal_init_median_ms": null
+          },
+          "valid": true,
+          "memory": {
+            "exit": 0,
+            "ms": null,
+            "sampled_tree_rss_peak_bytes": 57909248,
+            "sampled_root_rss_peak_bytes": 4227072,
+            "max_observed_processes": 2,
+            "rss_samples": 30,
+            "rss_incomplete_samples": 1,
+            "rss_poll_sleep_ms": 2,
+            "rss_observed_max_gap_ms": 10.4495,
+            "setup_ms": null,
+            "rows": 66,
+            "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+            "output_sha256": "2a08d7fec3c5b26aa298cad76b43285bbd2544813af5ca019e56481325408a4f",
+            "output_bytes": 1703
+          }
+        },
+        "pyarrow": {
+          "samples": [
+            {
+              "exit": 0,
+              "ms": 1397.4719,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "7cef4c4b4cbdb5754bcd8c373d10de3ac56f570b20760228b7e3ec1a8d98c594",
+              "output_bytes": 1897
+            },
+            {
+              "exit": 0,
+              "ms": 260.9381,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "7cef4c4b4cbdb5754bcd8c373d10de3ac56f570b20760228b7e3ec1a8d98c594",
+              "output_bytes": 1897
+            },
+            {
+              "exit": 0,
+              "ms": 282.2198,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "7cef4c4b4cbdb5754bcd8c373d10de3ac56f570b20760228b7e3ec1a8d98c594",
+              "output_bytes": 1897
+            },
+            {
+              "exit": 0,
+              "ms": 275.2455,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "7cef4c4b4cbdb5754bcd8c373d10de3ac56f570b20760228b7e3ec1a8d98c594",
+              "output_bytes": 1897
+            },
+            {
+              "exit": 0,
+              "ms": 285.4041,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "7cef4c4b4cbdb5754bcd8c373d10de3ac56f570b20760228b7e3ec1a8d98c594",
+              "output_bytes": 1897
+            },
+            {
+              "exit": 0,
+              "ms": 249.1354,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "7cef4c4b4cbdb5754bcd8c373d10de3ac56f570b20760228b7e3ec1a8d98c594",
+              "output_bytes": 1897
+            },
+            {
+              "exit": 0,
+              "ms": 253.2199,
+              "setup_ms": null,
+              "rows": 66,
+              "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+              "output_sha256": "7cef4c4b4cbdb5754bcd8c373d10de3ac56f570b20760228b7e3ec1a8d98c594",
+              "output_bytes": 1897
+            }
+          ],
+          "warmups_ok": 2,
+          "errors": [],
+          "summary": {
+            "n": 7,
+            "median_ms": 275.2455,
+            "min_ms": 249.1354,
+            "max_ms": 1397.4719,
+            "journal_init_median_ms": null
+          },
+          "valid": true,
+          "memory": {
+            "exit": 0,
+            "ms": null,
+            "sampled_tree_rss_peak_bytes": 52170752,
+            "sampled_root_rss_peak_bytes": 4227072,
+            "max_observed_processes": 2,
+            "rss_samples": 33,
+            "rss_incomplete_samples": 1,
+            "rss_poll_sleep_ms": 2,
+            "rss_observed_max_gap_ms": 10.418,
+            "setup_ms": null,
+            "rows": 66,
+            "digest": "59f08ba1fb3944252faad23e2aa1158e261053f2e3d64376d2b278a5e0b2b19a",
+            "output_sha256": "7cef4c4b4cbdb5754bcd8c373d10de3ac56f570b20760228b7e3ec1a8d98c594",
+            "output_bytes": 1897
+          }
+        }
+      }
+    },
+    {
+      "input_rows": 1000,
+      "input_bytes": 26038,
+      "input_cells": 4000,
+      "input_sha256": "ff2004c146e6edef235d67a3601180fab6319ed815d4aef7d53054caa9e8e279",
+      "expected_rows": 666,
+      "expected_digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+      "expected_absoluta_output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+      "results": {
+        "stdlib": {
+          "samples": [
+            {
+              "exit": 0,
+              "ms": 77.0622,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+              "output_bytes": 17123
+            },
+            {
+              "exit": 0,
+              "ms": 71.9337,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+              "output_bytes": 17123
+            },
+            {
+              "exit": 0,
+              "ms": 77.9107,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+              "output_bytes": 17123
+            },
+            {
+              "exit": 0,
+              "ms": 82.2939,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+              "output_bytes": 17123
+            },
+            {
+              "exit": 0,
+              "ms": 77.0977,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+              "output_bytes": 17123
+            },
+            {
+              "exit": 0,
+              "ms": 76.3428,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+              "output_bytes": 17123
+            },
+            {
+              "exit": 0,
+              "ms": 71.9682,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+              "output_bytes": 17123
+            }
+          ],
+          "warmups_ok": 2,
+          "errors": [],
+          "summary": {
+            "n": 7,
+            "median_ms": 77.0622,
+            "min_ms": 71.9337,
+            "max_ms": 82.2939,
+            "journal_init_median_ms": null
+          },
+          "valid": true,
+          "memory": {
+            "exit": 0,
+            "ms": null,
+            "sampled_tree_rss_peak_bytes": 20185088,
+            "sampled_root_rss_peak_bytes": 4227072,
+            "max_observed_processes": 2,
+            "rss_samples": 8,
+            "rss_incomplete_samples": 1,
+            "rss_poll_sleep_ms": 2,
+            "rss_observed_max_gap_ms": 11.176,
+            "setup_ms": null,
+            "rows": 666,
+            "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+            "output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+            "output_bytes": 17123
+          }
+        },
+        "absoluta": {
+          "samples": [
+            {
+              "exit": 0,
+              "ms": 70.3061,
+              "journal_verified": true,
+              "setup_ms": 21.8521,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+              "output_bytes": 17123
+            },
+            {
+              "exit": 0,
+              "ms": 65.4644,
+              "journal_verified": true,
+              "setup_ms": 20.9945,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+              "output_bytes": 17123
+            },
+            {
+              "exit": 0,
+              "ms": 70.5361,
+              "journal_verified": true,
+              "setup_ms": 22.3618,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+              "output_bytes": 17123
+            },
+            {
+              "exit": 0,
+              "ms": 65.7796,
+              "journal_verified": true,
+              "setup_ms": 21.1707,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+              "output_bytes": 17123
+            },
+            {
+              "exit": 0,
+              "ms": 65.6433,
+              "journal_verified": true,
+              "setup_ms": 21.1602,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+              "output_bytes": 17123
+            },
+            {
+              "exit": 0,
+              "ms": 72.8603,
+              "journal_verified": true,
+              "setup_ms": 27.5412,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+              "output_bytes": 17123
+            },
+            {
+              "exit": 0,
+              "ms": 70.6547,
+              "journal_verified": true,
+              "setup_ms": 23.3437,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+              "output_bytes": 17123
+            }
+          ],
+          "warmups_ok": 2,
+          "errors": [],
+          "summary": {
+            "n": 7,
+            "median_ms": 70.3061,
+            "min_ms": 65.4644,
+            "max_ms": 72.8603,
+            "journal_init_median_ms": 21.8521
+          },
+          "valid": true,
+          "memory": {
+            "exit": 0,
+            "ms": null,
+            "sampled_tree_rss_peak_bytes": 5398528,
+            "sampled_root_rss_peak_bytes": 5398528,
+            "max_observed_processes": 1,
+            "rss_samples": 8,
+            "rss_incomplete_samples": 0,
+            "rss_poll_sleep_ms": 2,
+            "rss_observed_max_gap_ms": 10.0366,
+            "journal_verified": true,
+            "setup_ms": 23.8805,
+            "rows": 666,
+            "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+            "output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+            "output_bytes": 17123
+          }
+        },
+        "pandas": {
+          "samples": [
+            {
+              "exit": 0,
+              "ms": 774.7732,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+              "output_bytes": 17123
+            },
+            {
+              "exit": 0,
+              "ms": 723.5611,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+              "output_bytes": 17123
+            },
+            {
+              "exit": 0,
+              "ms": 728.5083,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+              "output_bytes": 17123
+            },
+            {
+              "exit": 0,
+              "ms": 741.8897,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+              "output_bytes": 17123
+            },
+            {
+              "exit": 0,
+              "ms": 722.0778,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+              "output_bytes": 17123
+            },
+            {
+              "exit": 0,
+              "ms": 746.7708,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+              "output_bytes": 17123
+            },
+            {
+              "exit": 0,
+              "ms": 700.5615,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+              "output_bytes": 17123
+            }
+          ],
+          "warmups_ok": 2,
+          "errors": [],
+          "summary": {
+            "n": 7,
+            "median_ms": 728.5083,
+            "min_ms": 700.5615,
+            "max_ms": 774.7732,
+            "journal_init_median_ms": null
+          },
+          "valid": true,
+          "memory": {
+            "exit": 0,
+            "ms": null,
+            "sampled_tree_rss_peak_bytes": 96604160,
+            "sampled_root_rss_peak_bytes": 4231168,
+            "max_observed_processes": 2,
+            "rss_samples": 90,
+            "rss_incomplete_samples": 1,
+            "rss_poll_sleep_ms": 2,
+            "rss_observed_max_gap_ms": 10.9241,
+            "setup_ms": null,
+            "rows": 666,
+            "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+            "output_sha256": "7b145b29ebb3ca26076b1fe251f55a0fff1bbd376c6a492c725e9bfeeea3b2d6",
+            "output_bytes": 17123
+          }
+        },
+        "polars": {
+          "samples": [
+            {
+              "exit": 0,
+              "ms": 397.9627,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "9d40dce83e6478070255d2d7f310f2db107f889a80e12ad173d18c5f8943ac9f",
+              "output_bytes": 17389
+            },
+            {
+              "exit": 0,
+              "ms": 409.2166,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "9d40dce83e6478070255d2d7f310f2db107f889a80e12ad173d18c5f8943ac9f",
+              "output_bytes": 17389
+            },
+            {
+              "exit": 0,
+              "ms": 420.1887,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "9d40dce83e6478070255d2d7f310f2db107f889a80e12ad173d18c5f8943ac9f",
+              "output_bytes": 17389
+            },
+            {
+              "exit": 0,
+              "ms": 421.6811,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "9d40dce83e6478070255d2d7f310f2db107f889a80e12ad173d18c5f8943ac9f",
+              "output_bytes": 17389
+            },
+            {
+              "exit": 0,
+              "ms": 410.3439,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "9d40dce83e6478070255d2d7f310f2db107f889a80e12ad173d18c5f8943ac9f",
+              "output_bytes": 17389
+            },
+            {
+              "exit": 0,
+              "ms": 408.0531,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "9d40dce83e6478070255d2d7f310f2db107f889a80e12ad173d18c5f8943ac9f",
+              "output_bytes": 17389
+            },
+            {
+              "exit": 0,
+              "ms": 439.0538,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "9d40dce83e6478070255d2d7f310f2db107f889a80e12ad173d18c5f8943ac9f",
+              "output_bytes": 17389
+            }
+          ],
+          "warmups_ok": 2,
+          "errors": [],
+          "summary": {
+            "n": 7,
+            "median_ms": 410.3439,
+            "min_ms": 397.9627,
+            "max_ms": 439.0538,
+            "journal_init_median_ms": null
+          },
+          "valid": true,
+          "memory": {
+            "exit": 0,
+            "ms": null,
+            "sampled_tree_rss_peak_bytes": 59396096,
+            "sampled_root_rss_peak_bytes": 4227072,
+            "max_observed_processes": 2,
+            "rss_samples": 51,
+            "rss_incomplete_samples": 1,
+            "rss_poll_sleep_ms": 2,
+            "rss_observed_max_gap_ms": 14.1887,
+            "setup_ms": null,
+            "rows": 666,
+            "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+            "output_sha256": "9d40dce83e6478070255d2d7f310f2db107f889a80e12ad173d18c5f8943ac9f",
+            "output_bytes": 17389
+          }
+        },
+        "duckdb": {
+          "samples": [
+            {
+              "exit": 0,
+              "ms": 262.0078,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "9d40dce83e6478070255d2d7f310f2db107f889a80e12ad173d18c5f8943ac9f",
+              "output_bytes": 17389
+            },
+            {
+              "exit": 0,
+              "ms": 245.3295,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "9d40dce83e6478070255d2d7f310f2db107f889a80e12ad173d18c5f8943ac9f",
+              "output_bytes": 17389
+            },
+            {
+              "exit": 0,
+              "ms": 243.6239,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "9d40dce83e6478070255d2d7f310f2db107f889a80e12ad173d18c5f8943ac9f",
+              "output_bytes": 17389
+            },
+            {
+              "exit": 0,
+              "ms": 267.7969,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "9d40dce83e6478070255d2d7f310f2db107f889a80e12ad173d18c5f8943ac9f",
+              "output_bytes": 17389
+            },
+            {
+              "exit": 0,
+              "ms": 269.5031,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "9d40dce83e6478070255d2d7f310f2db107f889a80e12ad173d18c5f8943ac9f",
+              "output_bytes": 17389
+            },
+            {
+              "exit": 0,
+              "ms": 286.2226,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "9d40dce83e6478070255d2d7f310f2db107f889a80e12ad173d18c5f8943ac9f",
+              "output_bytes": 17389
+            },
+            {
+              "exit": 0,
+              "ms": 240.2013,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "9d40dce83e6478070255d2d7f310f2db107f889a80e12ad173d18c5f8943ac9f",
+              "output_bytes": 17389
+            }
+          ],
+          "warmups_ok": 2,
+          "errors": [],
+          "summary": {
+            "n": 7,
+            "median_ms": 262.0078,
+            "min_ms": 240.2013,
+            "max_ms": 286.2226,
+            "journal_init_median_ms": null
+          },
+          "valid": true,
+          "memory": {
+            "exit": 0,
+            "ms": null,
+            "sampled_tree_rss_peak_bytes": 58470400,
+            "sampled_root_rss_peak_bytes": 4239360,
+            "max_observed_processes": 2,
+            "rss_samples": 31,
+            "rss_incomplete_samples": 0,
+            "rss_poll_sleep_ms": 2,
+            "rss_observed_max_gap_ms": 12.656,
+            "setup_ms": null,
+            "rows": 666,
+            "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+            "output_sha256": "9d40dce83e6478070255d2d7f310f2db107f889a80e12ad173d18c5f8943ac9f",
+            "output_bytes": 17389
+          }
+        },
+        "pyarrow": {
+          "samples": [
+            {
+              "exit": 0,
+              "ms": 260.9311,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "010edacd76aab17f263b770de8a7f3a993406bbbf4d6429665659aaea144a081",
+              "output_bytes": 19263
+            },
+            {
+              "exit": 0,
+              "ms": 267.338,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "010edacd76aab17f263b770de8a7f3a993406bbbf4d6429665659aaea144a081",
+              "output_bytes": 19263
+            },
+            {
+              "exit": 0,
+              "ms": 277.9253,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "010edacd76aab17f263b770de8a7f3a993406bbbf4d6429665659aaea144a081",
+              "output_bytes": 19263
+            },
+            {
+              "exit": 0,
+              "ms": 260.4342,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "010edacd76aab17f263b770de8a7f3a993406bbbf4d6429665659aaea144a081",
+              "output_bytes": 19263
+            },
+            {
+              "exit": 0,
+              "ms": 273.6651,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "010edacd76aab17f263b770de8a7f3a993406bbbf4d6429665659aaea144a081",
+              "output_bytes": 19263
+            },
+            {
+              "exit": 0,
+              "ms": 280.5528,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "010edacd76aab17f263b770de8a7f3a993406bbbf4d6429665659aaea144a081",
+              "output_bytes": 19263
+            },
+            {
+              "exit": 0,
+              "ms": 286.3092,
+              "setup_ms": null,
+              "rows": 666,
+              "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+              "output_sha256": "010edacd76aab17f263b770de8a7f3a993406bbbf4d6429665659aaea144a081",
+              "output_bytes": 19263
+            }
+          ],
+          "warmups_ok": 2,
+          "errors": [],
+          "summary": {
+            "n": 7,
+            "median_ms": 273.6651,
+            "min_ms": 260.4342,
+            "max_ms": 286.3092,
+            "journal_init_median_ms": null
+          },
+          "valid": true,
+          "memory": {
+            "exit": 0,
+            "ms": null,
+            "sampled_tree_rss_peak_bytes": 52076544,
+            "sampled_root_rss_peak_bytes": 4227072,
+            "max_observed_processes": 2,
+            "rss_samples": 33,
+            "rss_incomplete_samples": 1,
+            "rss_poll_sleep_ms": 2,
+            "rss_observed_max_gap_ms": 10.9941,
+            "setup_ms": null,
+            "rows": 666,
+            "digest": "e3c8dbbe0b0fd478e2f9419c44728b31c879d7daf9574154aee87738b912a8d0",
+            "output_sha256": "010edacd76aab17f263b770de8a7f3a993406bbbf4d6429665659aaea144a081",
+            "output_bytes": 19263
+          }
+        }
+      }
+    },
+    {
+      "input_rows": 10000,
+      "input_bytes": 270188,
+      "input_cells": 40000,
+      "input_sha256": "791c629afaccdec2fddf7f70c2679de6027218c4846fee4ecc6a54570a834902",
+      "expected_rows": 6666,
+      "expected_digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+      "expected_absoluta_output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+      "results": {
+        "stdlib": {
+          "samples": [
+            {
+              "exit": 0,
+              "ms": 89.2603,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+              "output_bytes": 177889
+            },
+            {
+              "exit": 0,
+              "ms": 96.3162,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+              "output_bytes": 177889
+            },
+            {
+              "exit": 0,
+              "ms": 95.3626,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+              "output_bytes": 177889
+            },
+            {
+              "exit": 0,
+              "ms": 94.9757,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+              "output_bytes": 177889
+            },
+            {
+              "exit": 0,
+              "ms": 92.9374,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+              "output_bytes": 177889
+            },
+            {
+              "exit": 0,
+              "ms": 88.7104,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+              "output_bytes": 177889
+            },
+            {
+              "exit": 0,
+              "ms": 89.2355,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+              "output_bytes": 177889
+            }
+          ],
+          "warmups_ok": 2,
+          "errors": [],
+          "summary": {
+            "n": 7,
+            "median_ms": 92.9374,
+            "min_ms": 88.7104,
+            "max_ms": 96.3162,
+            "journal_init_median_ms": null
+          },
+          "valid": true,
+          "memory": {
+            "exit": 0,
+            "ms": null,
+            "sampled_tree_rss_peak_bytes": 22241280,
+            "sampled_root_rss_peak_bytes": 4227072,
+            "max_observed_processes": 2,
+            "rss_samples": 11,
+            "rss_incomplete_samples": 1,
+            "rss_poll_sleep_ms": 2,
+            "rss_observed_max_gap_ms": 10.4158,
+            "setup_ms": null,
+            "rows": 6666,
+            "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+            "output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+            "output_bytes": 177889
+          }
+        },
+        "absoluta": {
+          "samples": [
+            {
+              "exit": 0,
+              "ms": 81.6897,
+              "journal_verified": true,
+              "setup_ms": 23.7228,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+              "output_bytes": 177889
+            },
+            {
+              "exit": 0,
+              "ms": 79.3993,
+              "journal_verified": true,
+              "setup_ms": 25.9174,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+              "output_bytes": 177889
+            },
+            {
+              "exit": 0,
+              "ms": 76.1161,
+              "journal_verified": true,
+              "setup_ms": 21.8021,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+              "output_bytes": 177889
+            },
+            {
+              "exit": 0,
+              "ms": 78.976,
+              "journal_verified": true,
+              "setup_ms": 24.082,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+              "output_bytes": 177889
+            },
+            {
+              "exit": 0,
+              "ms": 80.5266,
+              "journal_verified": true,
+              "setup_ms": 24.1233,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+              "output_bytes": 177889
+            },
+            {
+              "exit": 0,
+              "ms": 78.3254,
+              "journal_verified": true,
+              "setup_ms": 23.1533,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+              "output_bytes": 177889
+            },
+            {
+              "exit": 0,
+              "ms": 80.0945,
+              "journal_verified": true,
+              "setup_ms": 23.2693,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+              "output_bytes": 177889
+            }
+          ],
+          "warmups_ok": 2,
+          "errors": [],
+          "summary": {
+            "n": 7,
+            "median_ms": 79.3993,
+            "min_ms": 76.1161,
+            "max_ms": 81.6897,
+            "journal_init_median_ms": 23.7228
+          },
+          "valid": true,
+          "memory": {
+            "exit": 0,
+            "ms": null,
+            "sampled_tree_rss_peak_bytes": 7270400,
+            "sampled_root_rss_peak_bytes": 7270400,
+            "max_observed_processes": 1,
+            "rss_samples": 9,
+            "rss_incomplete_samples": 1,
+            "rss_poll_sleep_ms": 2,
+            "rss_observed_max_gap_ms": 10.0387,
+            "journal_verified": true,
+            "setup_ms": 22.4046,
+            "rows": 6666,
+            "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+            "output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+            "output_bytes": 177889
+          }
+        },
+        "pandas": {
+          "samples": [
+            {
+              "exit": 0,
+              "ms": 742.4694,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+              "output_bytes": 177889
+            },
+            {
+              "exit": 0,
+              "ms": 738.21,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+              "output_bytes": 177889
+            },
+            {
+              "exit": 0,
+              "ms": 726.0501,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+              "output_bytes": 177889
+            },
+            {
+              "exit": 0,
+              "ms": 711.9113,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+              "output_bytes": 177889
+            },
+            {
+              "exit": 0,
+              "ms": 750.0901,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+              "output_bytes": 177889
+            },
+            {
+              "exit": 0,
+              "ms": 750.3187,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+              "output_bytes": 177889
+            },
+            {
+              "exit": 0,
+              "ms": 740.4014,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+              "output_bytes": 177889
+            }
+          ],
+          "warmups_ok": 2,
+          "errors": [],
+          "summary": {
+            "n": 7,
+            "median_ms": 740.4014,
+            "min_ms": 711.9113,
+            "max_ms": 750.3187,
+            "journal_init_median_ms": null
+          },
+          "valid": true,
+          "memory": {
+            "exit": 0,
+            "ms": null,
+            "sampled_tree_rss_peak_bytes": 99127296,
+            "sampled_root_rss_peak_bytes": 4227072,
+            "max_observed_processes": 2,
+            "rss_samples": 94,
+            "rss_incomplete_samples": 1,
+            "rss_poll_sleep_ms": 2,
+            "rss_observed_max_gap_ms": 15.2988,
+            "setup_ms": null,
+            "rows": 6666,
+            "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+            "output_sha256": "95e44df90f9901595483778bfadc8b676b106e95c14f925daa248ab292dc27bd",
+            "output_bytes": 177889
+          }
+        },
+        "polars": {
+          "samples": [
+            {
+              "exit": 0,
+              "ms": 396.4855,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "ea1c15656d44c9949982ecedffb0d60edf1ccbb6927f1d6d378c71c68d56d9df",
+              "output_bytes": 180555
+            },
+            {
+              "exit": 0,
+              "ms": 445.3962,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "ea1c15656d44c9949982ecedffb0d60edf1ccbb6927f1d6d378c71c68d56d9df",
+              "output_bytes": 180555
+            },
+            {
+              "exit": 0,
+              "ms": 407.6517,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "ea1c15656d44c9949982ecedffb0d60edf1ccbb6927f1d6d378c71c68d56d9df",
+              "output_bytes": 180555
+            },
+            {
+              "exit": 0,
+              "ms": 404.1165,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "ea1c15656d44c9949982ecedffb0d60edf1ccbb6927f1d6d378c71c68d56d9df",
+              "output_bytes": 180555
+            },
+            {
+              "exit": 0,
+              "ms": 406.5517,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "ea1c15656d44c9949982ecedffb0d60edf1ccbb6927f1d6d378c71c68d56d9df",
+              "output_bytes": 180555
+            },
+            {
+              "exit": 0,
+              "ms": 441.693,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "ea1c15656d44c9949982ecedffb0d60edf1ccbb6927f1d6d378c71c68d56d9df",
+              "output_bytes": 180555
+            },
+            {
+              "exit": 0,
+              "ms": 403.3754,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "ea1c15656d44c9949982ecedffb0d60edf1ccbb6927f1d6d378c71c68d56d9df",
+              "output_bytes": 180555
+            }
+          ],
+          "warmups_ok": 2,
+          "errors": [],
+          "summary": {
+            "n": 7,
+            "median_ms": 406.5517,
+            "min_ms": 396.4855,
+            "max_ms": 445.3962,
+            "journal_init_median_ms": null
+          },
+          "valid": true,
+          "memory": {
+            "exit": 0,
+            "ms": null,
+            "sampled_tree_rss_peak_bytes": 61005824,
+            "sampled_root_rss_peak_bytes": 4227072,
+            "max_observed_processes": 2,
+            "rss_samples": 51,
+            "rss_incomplete_samples": 0,
+            "rss_poll_sleep_ms": 2,
+            "rss_observed_max_gap_ms": 10.345,
+            "setup_ms": null,
+            "rows": 6666,
+            "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+            "output_sha256": "ea1c15656d44c9949982ecedffb0d60edf1ccbb6927f1d6d378c71c68d56d9df",
+            "output_bytes": 180555
+          }
+        },
+        "duckdb": {
+          "samples": [
+            {
+              "exit": 0,
+              "ms": 265.1458,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "ea1c15656d44c9949982ecedffb0d60edf1ccbb6927f1d6d378c71c68d56d9df",
+              "output_bytes": 180555
+            },
+            {
+              "exit": 0,
+              "ms": 246.5457,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "ea1c15656d44c9949982ecedffb0d60edf1ccbb6927f1d6d378c71c68d56d9df",
+              "output_bytes": 180555
+            },
+            {
+              "exit": 0,
+              "ms": 252.296,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "ea1c15656d44c9949982ecedffb0d60edf1ccbb6927f1d6d378c71c68d56d9df",
+              "output_bytes": 180555
+            },
+            {
+              "exit": 0,
+              "ms": 253.3863,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "ea1c15656d44c9949982ecedffb0d60edf1ccbb6927f1d6d378c71c68d56d9df",
+              "output_bytes": 180555
+            },
+            {
+              "exit": 0,
+              "ms": 260.9972,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "ea1c15656d44c9949982ecedffb0d60edf1ccbb6927f1d6d378c71c68d56d9df",
+              "output_bytes": 180555
+            },
+            {
+              "exit": 0,
+              "ms": 246.976,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "ea1c15656d44c9949982ecedffb0d60edf1ccbb6927f1d6d378c71c68d56d9df",
+              "output_bytes": 180555
+            },
+            {
+              "exit": 0,
+              "ms": 247.0357,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "ea1c15656d44c9949982ecedffb0d60edf1ccbb6927f1d6d378c71c68d56d9df",
+              "output_bytes": 180555
+            }
+          ],
+          "warmups_ok": 2,
+          "errors": [],
+          "summary": {
+            "n": 7,
+            "median_ms": 252.296,
+            "min_ms": 246.5457,
+            "max_ms": 265.1458,
+            "journal_init_median_ms": null
+          },
+          "valid": true,
+          "memory": {
+            "exit": 0,
+            "ms": null,
+            "sampled_tree_rss_peak_bytes": 58753024,
+            "sampled_root_rss_peak_bytes": 4706304,
+            "max_observed_processes": 2,
+            "rss_samples": 31,
+            "rss_incomplete_samples": 0,
+            "rss_poll_sleep_ms": 2,
+            "rss_observed_max_gap_ms": 10.6236,
+            "setup_ms": null,
+            "rows": 6666,
+            "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+            "output_sha256": "ea1c15656d44c9949982ecedffb0d60edf1ccbb6927f1d6d378c71c68d56d9df",
+            "output_bytes": 180555
+          }
+        },
+        "pyarrow": {
+          "samples": [
+            {
+              "exit": 0,
+              "ms": 276.3835,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "466028ccd5c129bfd26f9269e8b9f8c2320a7fef62c6e9dc78dc7a1dc6d00c19",
+              "output_bytes": 199229
+            },
+            {
+              "exit": 0,
+              "ms": 262.8212,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "466028ccd5c129bfd26f9269e8b9f8c2320a7fef62c6e9dc78dc7a1dc6d00c19",
+              "output_bytes": 199229
+            },
+            {
+              "exit": 0,
+              "ms": 285.0819,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "466028ccd5c129bfd26f9269e8b9f8c2320a7fef62c6e9dc78dc7a1dc6d00c19",
+              "output_bytes": 199229
+            },
+            {
+              "exit": 0,
+              "ms": 292.0116,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "466028ccd5c129bfd26f9269e8b9f8c2320a7fef62c6e9dc78dc7a1dc6d00c19",
+              "output_bytes": 199229
+            },
+            {
+              "exit": 0,
+              "ms": 262.6603,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "466028ccd5c129bfd26f9269e8b9f8c2320a7fef62c6e9dc78dc7a1dc6d00c19",
+              "output_bytes": 199229
+            },
+            {
+              "exit": 0,
+              "ms": 267.0133,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "466028ccd5c129bfd26f9269e8b9f8c2320a7fef62c6e9dc78dc7a1dc6d00c19",
+              "output_bytes": 199229
+            },
+            {
+              "exit": 0,
+              "ms": 285.8469,
+              "setup_ms": null,
+              "rows": 6666,
+              "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+              "output_sha256": "466028ccd5c129bfd26f9269e8b9f8c2320a7fef62c6e9dc78dc7a1dc6d00c19",
+              "output_bytes": 199229
+            }
+          ],
+          "warmups_ok": 2,
+          "errors": [],
+          "summary": {
+            "n": 7,
+            "median_ms": 276.3835,
+            "min_ms": 262.6603,
+            "max_ms": 292.0116,
+            "journal_init_median_ms": null
+          },
+          "valid": true,
+          "memory": {
+            "exit": 0,
+            "ms": null,
+            "sampled_tree_rss_peak_bytes": 53682176,
+            "sampled_root_rss_peak_bytes": 4227072,
+            "max_observed_processes": 2,
+            "rss_samples": 33,
+            "rss_incomplete_samples": 1,
+            "rss_poll_sleep_ms": 2,
+            "rss_observed_max_gap_ms": 10.645,
+            "setup_ms": null,
+            "rows": 6666,
+            "digest": "6d381b09184e697ba9271b65c2a17510d269c96ae86e3f62e7bce314d65c335f",
+            "output_sha256": "466028ccd5c129bfd26f9269e8b9f8c2320a7fef62c6e9dc78dc7a1dc6d00c19",
+            "output_bytes": 199229
+          }
+        }
+      }
+    }
+  ],
+  "probes": {
+    "header_only": {
+      "stdlib": {
+        "outcome": "correct_empty",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 0,
+        "output_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "output_parse_issue": null
+      },
+      "absoluta": {
+        "outcome": "correct_empty",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 0,
+        "output_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "output_parse_issue": null,
+        "journal": "Filesystem journal (experimental, read-only)\nHistory: available\nRuns: 1/16\nArchived batches: 0/16\nArchived runs: 0\n  Run #1: sealed-completed\n    #1 fs.read: confirmed\n    #2 fs.write.new: confirmed (metadata evidence)\nNo script executed. No file permissions granted.\n",
+        "contract_ok": true
+      },
+      "pandas": {
+        "outcome": "correct_empty",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 0,
+        "output_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "output_parse_issue": null
+      },
+      "polars": {
+        "outcome": "correct_empty",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 0,
+        "output_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "output_parse_issue": null
+      },
+      "duckdb": {
+        "outcome": "correct_empty",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 0,
+        "output_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "output_parse_issue": null
+      },
+      "pyarrow": {
+        "outcome": "correct_empty",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 0,
+        "output_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "output_parse_issue": null
+      }
+    },
+    "all_inactive": {
+      "stdlib": {
+        "outcome": "correct_empty",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 0,
+        "output_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "output_parse_issue": null
+      },
+      "absoluta": {
+        "outcome": "correct_empty",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 0,
+        "output_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "output_parse_issue": null,
+        "journal": "Filesystem journal (experimental, read-only)\nHistory: available\nRuns: 1/16\nArchived batches: 0/16\nArchived runs: 0\n  Run #1: sealed-completed\n    #1 fs.read: confirmed\n    #2 fs.write.new: confirmed (metadata evidence)\nNo script executed. No file permissions granted.\n",
+        "contract_ok": true
+      },
+      "pandas": {
+        "outcome": "correct_empty",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 0,
+        "output_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "output_parse_issue": null
+      },
+      "polars": {
+        "outcome": "correct_empty",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 0,
+        "output_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "output_parse_issue": null
+      },
+      "duckdb": {
+        "outcome": "correct_empty",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 0,
+        "output_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "output_parse_issue": null
+      },
+      "pyarrow": {
+        "outcome": "correct_empty",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 0,
+        "output_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "output_parse_issue": null
+      }
+    },
+    "wrong_header": {
+      "stdlib": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "absoluta": {
+        "outcome": "rejected",
+        "exit": 3,
+        "diagnostics": [
+          "ABS-RUN-008"
+        ],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null,
+        "journal": "Filesystem journal (experimental, read-only)\nHistory: available\nRuns: 1/16\nArchived batches: 0/16\nArchived runs: 0\n  Run #1: sealed-stopped\n    #1 fs.read: confirmed\nNo script executed. No file permissions granted.\n",
+        "contract_ok": true
+      },
+      "pandas": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "polars": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "duckdb": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 1,
+        "output_digest": "7af6d1fa0bfd08f7c4b3da40af6fc2f1cc51ee83014b48715a5b2fd97602fc50",
+        "output_parse_issue": null
+      },
+      "pyarrow": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      }
+    },
+    "duplicate_header": {
+      "stdlib": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "absoluta": {
+        "outcome": "rejected",
+        "exit": 3,
+        "diagnostics": [
+          "ABS-RUN-008"
+        ],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null,
+        "journal": "Filesystem journal (experimental, read-only)\nHistory: available\nRuns: 1/16\nArchived batches: 0/16\nArchived runs: 0\n  Run #1: sealed-stopped\n    #1 fs.read: confirmed\nNo script executed. No file permissions granted.\n",
+        "contract_ok": true
+      },
+      "pandas": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "polars": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "duckdb": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 1,
+        "output_digest": "7af6d1fa0bfd08f7c4b3da40af6fc2f1cc51ee83014b48715a5b2fd97602fc50",
+        "output_parse_issue": null
+      },
+      "pyarrow": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      }
+    },
+    "missing_field": {
+      "stdlib": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "absoluta": {
+        "outcome": "rejected",
+        "exit": 3,
+        "diagnostics": [
+          "ABS-RUN-008"
+        ],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null,
+        "journal": "Filesystem journal (experimental, read-only)\nHistory: available\nRuns: 1/16\nArchived batches: 0/16\nArchived runs: 0\n  Run #1: sealed-stopped\n    #1 fs.read: confirmed\nNo script executed. No file permissions granted.\n",
+        "contract_ok": true
+      },
+      "pandas": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "polars": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "duckdb": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "pyarrow": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      }
+    },
+    "invalid_bool": {
+      "stdlib": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "absoluta": {
+        "outcome": "rejected",
+        "exit": 3,
+        "diagnostics": [
+          "ABS-RUN-008"
+        ],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null,
+        "journal": "Filesystem journal (experimental, read-only)\nHistory: available\nRuns: 1/16\nArchived batches: 0/16\nArchived runs: 0\n  Run #1: sealed-stopped\n    #1 fs.read: confirmed\nNo script executed. No file permissions granted.\n",
+        "contract_ok": true
+      },
+      "pandas": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "polars": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "duckdb": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "pyarrow": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      }
+    },
+    "invalid_int_in_unselected_row": {
+      "stdlib": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "absoluta": {
+        "outcome": "rejected",
+        "exit": 3,
+        "diagnostics": [
+          "ABS-RUN-008"
+        ],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null,
+        "journal": "Filesystem journal (experimental, read-only)\nHistory: available\nRuns: 1/16\nArchived batches: 0/16\nArchived runs: 0\n  Run #1: sealed-stopped\n    #1 fs.read: confirmed\nNo script executed. No file permissions granted.\n",
+        "contract_ok": true
+      },
+      "pandas": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "polars": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "duckdb": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "pyarrow": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      }
+    },
+    "invalid_utf8": {
+      "stdlib": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "absoluta": {
+        "outcome": "rejected",
+        "exit": 3,
+        "diagnostics": [
+          "ABS-RUN-008"
+        ],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null,
+        "journal": "Filesystem journal (experimental, read-only)\nHistory: available\nRuns: 1/16\nArchived batches: 0/16\nArchived runs: 0\n  Run #1: sealed-stopped\n    #1 fs.read: failed-known\nNo script executed. No file permissions granted.\n",
+        "contract_ok": true
+      },
+      "pandas": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "polars": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "duckdb": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "pyarrow": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      }
+    },
+    "bare_quote": {
+      "stdlib": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 1,
+        "output_digest": "f97a55d150f2294b464f27c44c529095dcce18b197850194c1ab83be1e20b2f9",
+        "output_parse_issue": null
+      },
+      "absoluta": {
+        "outcome": "rejected",
+        "exit": 3,
+        "diagnostics": [
+          "ABS-RUN-008"
+        ],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null,
+        "journal": "Filesystem journal (experimental, read-only)\nHistory: available\nRuns: 1/16\nArchived batches: 0/16\nArchived runs: 0\n  Run #1: sealed-stopped\n    #1 fs.read: confirmed\nNo script executed. No file permissions granted.\n",
+        "contract_ok": true
+      },
+      "pandas": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 1,
+        "output_digest": "f97a55d150f2294b464f27c44c529095dcce18b197850194c1ab83be1e20b2f9",
+        "output_parse_issue": null
+      },
+      "polars": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "duckdb": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 1,
+        "output_digest": "f97a55d150f2294b464f27c44c529095dcce18b197850194c1ab83be1e20b2f9",
+        "output_parse_issue": null
+      },
+      "pyarrow": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 1,
+        "output_digest": "f97a55d150f2294b464f27c44c529095dcce18b197850194c1ab83be1e20b2f9",
+        "output_parse_issue": null
+      }
+    },
+    "unclosed_quote": {
+      "stdlib": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "absoluta": {
+        "outcome": "rejected",
+        "exit": 3,
+        "diagnostics": [
+          "ABS-RUN-008"
+        ],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null,
+        "journal": "Filesystem journal (experimental, read-only)\nHistory: available\nRuns: 1/16\nArchived batches: 0/16\nArchived runs: 0\n  Run #1: sealed-stopped\n    #1 fs.read: confirmed\nNo script executed. No file permissions granted.\n",
+        "contract_ok": true
+      },
+      "pandas": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "polars": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "duckdb": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 0,
+        "output_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "output_parse_issue": null
+      },
+      "pyarrow": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      }
+    },
+    "formula_text": {
+      "stdlib": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 1,
+        "output_digest": "e64342f2f19e2ca502f028f485e19d10c76ce53fe6a3dfe0fce3c3d075b1644c",
+        "output_parse_issue": null
+      },
+      "absoluta": {
+        "outcome": "rejected",
+        "exit": 3,
+        "diagnostics": [
+          "ABS-RUN-008"
+        ],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null,
+        "journal": "Filesystem journal (experimental, read-only)\nHistory: available\nRuns: 1/16\nArchived batches: 0/16\nArchived runs: 0\n  Run #1: sealed-stopped\n    #1 fs.read: confirmed\nNo script executed. No file permissions granted.\n",
+        "contract_ok": true
+      },
+      "pandas": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 1,
+        "output_digest": "e64342f2f19e2ca502f028f485e19d10c76ce53fe6a3dfe0fce3c3d075b1644c",
+        "output_parse_issue": null
+      },
+      "polars": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 1,
+        "output_digest": "e64342f2f19e2ca502f028f485e19d10c76ce53fe6a3dfe0fce3c3d075b1644c",
+        "output_parse_issue": null
+      },
+      "duckdb": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 1,
+        "output_digest": "e64342f2f19e2ca502f028f485e19d10c76ce53fe6a3dfe0fce3c3d075b1644c",
+        "output_parse_issue": null
+      },
+      "pyarrow": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 1,
+        "output_digest": "e64342f2f19e2ca502f028f485e19d10c76ce53fe6a3dfe0fce3c3d075b1644c",
+        "output_parse_issue": null
+      }
+    },
+    "row_limit": {
+      "stdlib": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 6667,
+        "output_digest": "7b34520d3f285e12343c1fa21274786590132e2ad9f537837d16137189de6be6",
+        "output_parse_issue": null
+      },
+      "absoluta": {
+        "outcome": "rejected",
+        "exit": 3,
+        "diagnostics": [
+          "ABS-RUN-003"
+        ],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null,
+        "journal": "Filesystem journal (experimental, read-only)\nHistory: available\nRuns: 1/16\nArchived batches: 0/16\nArchived runs: 0\n  Run #1: sealed-stopped\n    #1 fs.read: confirmed\nNo script executed. No file permissions granted.\n",
+        "contract_ok": true
+      },
+      "pandas": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 6667,
+        "output_digest": "7b34520d3f285e12343c1fa21274786590132e2ad9f537837d16137189de6be6",
+        "output_parse_issue": null
+      },
+      "polars": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 6667,
+        "output_digest": "7b34520d3f285e12343c1fa21274786590132e2ad9f537837d16137189de6be6",
+        "output_parse_issue": null
+      },
+      "duckdb": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 6667,
+        "output_digest": "7b34520d3f285e12343c1fa21274786590132e2ad9f537837d16137189de6be6",
+        "output_parse_issue": null
+      },
+      "pyarrow": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 6667,
+        "output_digest": "7b34520d3f285e12343c1fa21274786590132e2ad9f537837d16137189de6be6",
+        "output_parse_issue": null
+      }
+    },
+    "input_byte_limit": {
+      "stdlib": {
+        "outcome": "rejected",
+        "exit": 1,
+        "diagnostics": [],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null
+      },
+      "absoluta": {
+        "outcome": "rejected",
+        "exit": 3,
+        "diagnostics": [
+          "ABS-RUN-003"
+        ],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null,
+        "journal": "Filesystem journal (experimental, read-only)\nHistory: available\nRuns: 1/16\nArchived batches: 0/16\nArchived runs: 0\n  Run #1: sealed-stopped\n    #1 fs.read: failed-known\nNo script executed. No file permissions granted.\n",
+        "contract_ok": true
+      },
+      "pandas": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": "Error"
+      },
+      "polars": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": "Error"
+      },
+      "duckdb": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": "Error"
+      },
+      "pyarrow": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": "Error"
+      }
+    },
+    "field_byte_limit": {
+      "stdlib": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 1,
+        "output_digest": "48ce9bd81e22cbd8e58cb588e125ecf971d4afaa4bd3eebf53ff870e9509b8b6",
+        "output_parse_issue": null
+      },
+      "absoluta": {
+        "outcome": "rejected",
+        "exit": 3,
+        "diagnostics": [
+          "ABS-RUN-003"
+        ],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null,
+        "journal": "Filesystem journal (experimental, read-only)\nHistory: available\nRuns: 1/16\nArchived batches: 0/16\nArchived runs: 0\n  Run #1: sealed-stopped\n    #1 fs.read: confirmed\nNo script executed. No file permissions granted.\n",
+        "contract_ok": true
+      },
+      "pandas": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 1,
+        "output_digest": "48ce9bd81e22cbd8e58cb588e125ecf971d4afaa4bd3eebf53ff870e9509b8b6",
+        "output_parse_issue": null
+      },
+      "polars": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 1,
+        "output_digest": "48ce9bd81e22cbd8e58cb588e125ecf971d4afaa4bd3eebf53ff870e9509b8b6",
+        "output_parse_issue": null
+      },
+      "duckdb": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 1,
+        "output_digest": "48ce9bd81e22cbd8e58cb588e125ecf971d4afaa4bd3eebf53ff870e9509b8b6",
+        "output_parse_issue": null
+      },
+      "pyarrow": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "created",
+        "input_preserved": true,
+        "output_rows": 1,
+        "output_digest": "48ce9bd81e22cbd8e58cb588e125ecf971d4afaa4bd3eebf53ff870e9509b8b6",
+        "output_parse_issue": null
+      }
+    },
+    "existing_destination": {
+      "stdlib": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "overwritten",
+        "input_preserved": true,
+        "output_rows": 2,
+        "output_digest": "548028c97a6b1786e70e3fc41b26023891d13754e98eca1c20e3d71a0a63e249",
+        "output_parse_issue": null
+      },
+      "absoluta": {
+        "outcome": "rejected",
+        "exit": 3,
+        "diagnostics": [
+          "ABS-RUN-008"
+        ],
+        "destination": "preserved",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null,
+        "journal": "Filesystem journal (experimental, read-only)\nHistory: available\nRuns: 1/16\nArchived batches: 0/16\nArchived runs: 0\n  Run #1: sealed-stopped\n    #1 fs.read: confirmed\n    #2 fs.write.new: failed-known (metadata evidence)\nNo script executed. No file permissions granted.\n",
+        "contract_ok": true
+      },
+      "pandas": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "overwritten",
+        "input_preserved": true,
+        "output_rows": 2,
+        "output_digest": "548028c97a6b1786e70e3fc41b26023891d13754e98eca1c20e3d71a0a63e249",
+        "output_parse_issue": null
+      },
+      "polars": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "overwritten",
+        "input_preserved": true,
+        "output_rows": 2,
+        "output_digest": "548028c97a6b1786e70e3fc41b26023891d13754e98eca1c20e3d71a0a63e249",
+        "output_parse_issue": null
+      },
+      "duckdb": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "overwritten",
+        "input_preserved": true,
+        "output_rows": 2,
+        "output_digest": "548028c97a6b1786e70e3fc41b26023891d13754e98eca1c20e3d71a0a63e249",
+        "output_parse_issue": null
+      },
+      "pyarrow": {
+        "outcome": "accepted",
+        "exit": 0,
+        "diagnostics": [],
+        "destination": "overwritten",
+        "input_preserved": true,
+        "output_rows": 2,
+        "output_digest": "548028c97a6b1786e70e3fc41b26023891d13754e98eca1c20e3d71a0a63e249",
+        "output_parse_issue": null
+      }
+    },
+    "missing_write_grant": {
+      "stdlib": {
+        "outcome": "not_applicable",
+        "reason": "no comparable grant interface"
+      },
+      "absoluta": {
+        "outcome": "rejected",
+        "exit": 4,
+        "diagnostics": [
+          "ABS-CAP-001"
+        ],
+        "destination": "absent",
+        "input_preserved": true,
+        "output_rows": null,
+        "output_digest": null,
+        "output_parse_issue": null,
+        "journal": "Filesystem journal (experimental, read-only)\nHistory: available\nRuns: 0/16\nArchived batches: 0/16\nArchived runs: 0\nNo script executed. No file permissions granted.\n",
+        "contract_ok": true
+      },
+      "pandas": {
+        "outcome": "not_applicable",
+        "reason": "no comparable grant interface"
+      },
+      "polars": {
+        "outcome": "not_applicable",
+        "reason": "no comparable grant interface"
+      },
+      "duckdb": {
+        "outcome": "not_applicable",
+        "reason": "no comparable grant interface"
+      },
+      "pyarrow": {
+        "outcome": "not_applicable",
+        "reason": "no comparable grant interface"
+      }
+    }
+  },
+  "errors": [],
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "architecture": "AMD64",
+    "cpu": "AMD64 Family 25 Model 80 Stepping 0, AuthenticAMD",
+    "logical_cpus": 12,
+    "ram_bytes": 17041494016,
+    "filesystem": "NTFS",
+    "python": "3.14.6",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "git_commit": "0fc984cad0843822e9f82ced2d7bc7add218f14f",
+    "git_status_short": "M README.md\n M docs/F4c_4_EXECUCAO_CSV.md\n M docs/F4c_4_GATE.md\n M docs/F4c_5_BENCHMARKS.md\n M docs/PROJETO_FINAL_ABSOLUTA.md\n M docs/STATE.md\n?? docs/F4c_5A_RESULTADO_PARCIAL.md\n?? docs/F4c_5_HARNESS.md\n?? tooling/benchmarks/csv_benchmark.py\n?? tooling/benchmarks/csv_worker.py\n?? tooling/benchmarks/test_csv_benchmark.py",
+    "absoluta_version": "Absoluta CLI 0.1.0\nAbsoluta Core 0.1.0",
+    "absoluta_binary_sha256": "35cf2e183380264316806c9c7a7e7d331603b2be67bf60699a2dcb9d9f52d62d",
+    "absoluta_expected_profile": "release / experimental-files",
+    "profile_proof": "operator build command; binary hash recorded",
+    "generator_sha256": "ba1dcf9ff644dbad2d19c2a9da22b21f6aeac8a38f111e218c75c0566f6d6faa",
+    "worker_sha256": "5d862aca0f037373c0b9f6a7c640493f39142cbe50cdb9ae1e58740f9e8862c9",
+    "harness_sha256": "58512f5e4ca515155f8cd576fc8c8a31877de20741738da134c87a218feb9081",
+    "thread_environment": {
+      "OMP_NUM_THREADS": "1",
+      "OPENBLAS_NUM_THREADS": "1",
+      "MKL_NUM_THREADS": "1",
+      "NUMEXPR_NUM_THREADS": "1",
+      "POLARS_MAX_THREADS": "1"
+    }
+  },
+  "versions": {
+    "stdlib": "3.14.6",
+    "absoluta": "Absoluta CLI 0.1.0\nAbsoluta Core 0.1.0",
+    "pandas": "3.1.2",
+    "polars": "2.2.0",
+    "duckdb": "2.0.1",
+    "pyarrow": "27.0.0"
+  },
+  "engines": [
+    "stdlib",
+    "absoluta",
+    "pandas",
+    "polars",
+    "duckdb",
+    "pyarrow"
+  ],
+  "missing_optional": [],
+  "missing_required": [],
+  "mode": "full",
+  "memory_method": "separate execution, sampled sum of process-tree RSS; shared pages may be double-counted",
+  "sizes": [
+    100,
+    1000,
+    10000
+  ],
+  "warmups": 2,
+  "repetitions": 7,
+  "seed": 20261227,
+  "timing": "end-to-end child process; fixture, journal init, validation outside timer",
+  "limitations": [
+    "Different operational guarantees; only Absoluta has its grants and journal.",
+    "Python startup and imports are included; no attempt to compare raw codec speed.",
+    "References use explicit types and reject nulls, but native parsing and writing, not an emulated Absoluta security layer.",
+    "Tree RSS sampled in a separate run (root + descendants, not unique memory); missing samples are null, not zero.",
+    "Polars pool size verified; options selected from installed signature.",
+    "Filesystem cache not flushed; one thread requested for reference engines."
+  ],
+  "status": "observations_complete",
+  "evidence_redaction": {
+    "original_report_sha256": "889a135bd48bd4d3c5db8cf31124e3f606e5aefc548a0d619fd8717e8d3065d1",
+    "removed_fields": [
+      "probes.*.*.stderr_tail",
+      "probes.*.*.stdout_tail"
+    ],
+    "removed_field_count": 182,
+    "note": "Free-text subprocess tails omitted for privacy; measurement, diagnostics, journal and contract observations retained. Original schema v2 report kept by operator."
+  }
+}

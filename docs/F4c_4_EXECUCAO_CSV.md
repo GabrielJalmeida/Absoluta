@@ -1,6 +1,6 @@
 # F4c.4 — CSV real por adapter experimental
 
-27/12/2026 | validação local aprovada sobre bcb9e69; commit/CI pendentes.
+27/12/2026 | validação local aprovada sobre bcb9e69; commit/push 0fc984c e CI #4 verde.
 F4c.3a–3b aprovadas no Windows (847 padrão/873 experimental por
 configuração debug/release, zero falhas, 1 ignorado), versionadas e enviadas
 ao remoto. CI #3 Success em 5m44s na captura compartilhada; workflow tem
@@ -124,5 +124,7 @@ tabela PowerShell e os crates próprios ainda não declaram licença.
 Revisão integral de licenças, notices e obrigações de redistribuição
 permanece gate de publicação. Não alterar Cargo.lock neste checkpoint.
 
-Commit e CI Windows/Linux da integração real pendentes de confirmação.
+Commit/push 0fc984c, Cargo.lock inalterado e working tree limpo comprovados. CI #4 Success em 6m21s conforme captura do autor; workflow tem Windows/Linux obrigatórios, sem inspeção individual dos logs. Aprovação restrita à integração experimental.
 A próxima revisão segue o [protocolo F4c.5](F4c_5_BENCHMARKS.md).
+
+Atualização do checkpoint 27/12/2026: [F4c.5](F4c_5_PARECER.md) benchmark comparativo completo aprovado; nenhuma mudança de autoridade ou promoção da rota experimental. Aceite manual S3 e CI do novo checkpoint pendentes.

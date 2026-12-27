@@ -1,6 +1,6 @@
 # F4c.4 — Gate de integração CSV ao filesystem experimental
 
-27/12/2026 | plano técnico; implementação validada localmente em [F4c.4](F4c_4_EXECUCAO_CSV.md).
+27/12/2026 | plano técnico; implementação validada localmente e na CI #4 (0fc984c) em [F4c.4](F4c_4_EXECUCAO_CSV.md).
 Predecessor: F4c.3b, aprovada no Windows, commit bcb9e69 e CI #3 Success (5m44s).
 
 ## Contrato de integração
@@ -55,7 +55,7 @@ Pontos de integração revisados no snapshot de preparação:
    distinção entre falha conhecida, resultado desconhecido e erro
    de dados. Sem reexecução automática em estado incerto.
 
-## Casos de aceite (validação local aprovada; CI pendente)
+## Casos de aceite (validação local e CI aprovadas)
 
 - CSV sintético no disco: preservar IDs Text com zeros, filtro estável,
   bytes esperados no novo arquivo, preview e len corretos, journal selado
@@ -85,4 +85,6 @@ D. Aprovar F4c.4 só com evidência da execução real, testes negativos e CI.
    O gate F4c.5 comparará desempenho/correção/ergonomia em casos
    equivalentes; nenhum claim de superioridade antes dos resultados.
 
-Este documento preserva o gate de aceitação. Em 27/12/2026, a matriz Windows, smoke real e auditoria pontual foram aprovados conforme [registro F4c.4](F4c_4_EXECUCAO_CSV.md); commit e CI Windows/Linux ainda pendentes. O inventário de licenças foi obtido; revisão integral e obrigações de redistribuição permanecem gate anterior à publicação. Após CI aprovada, iniciar [F4c.5](F4c_5_BENCHMARKS.md). A implementação ativa apenas a rota experimental e não promove a build padrão nem autoriza publicação pública.
+Este documento preserva o gate de aceitação. Em 27/12/2026, a matriz Windows, smoke real e auditoria pontual foram aprovados conforme [registro F4c.4](F4c_4_EXECUCAO_CSV.md); commit/push 0fc984c e CI #4 verde em 6m21s confirmados conforme log e captura do autor. O inventário de licenças foi obtido; revisão integral e obrigações de redistribuição permanecem gate anterior à publicação. Iniciada a preparação de [F4c.5](F4c_5_BENCHMARKS.md). A implementação ativa apenas a rota experimental e não promove a build padrão nem autoriza publicação pública.
+
+Atualização do checkpoint 27/12/2026: [F4c.5](F4c_5_PARECER.md) benchmark comparativo completo aprovado; nenhuma mudança de autoridade ou promoção da rota experimental. Aceite manual S3 e CI do novo checkpoint pendentes.

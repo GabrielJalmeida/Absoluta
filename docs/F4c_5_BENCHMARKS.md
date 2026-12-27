@@ -1,9 +1,9 @@
 # F4c.5 — Comparação reprodutível do primeiro workflow de dados
 
-27/12/2026 | Protocolo de trabalho proposto para o próximo gate.
+27/12/2026 | Protocolo executado; benchmark completo Windows aprovado.
 Entrada: F4c.4 validada localmente (851/888 ativos padrão/experimental
-por modo), commit e CI Windows/Linux verdes ainda a confirmar.
-Este documento define medições futuras, não resultados.
+por modo), commit 0fc984c e CI #4 Success em 6m21s, conforme log e captura do autor.
+Ver [execução e limitações da F4c.5a](F4c_5_HARNESS.md). Este documento define critérios; ver [parecer final](F4c_5_PARECER.md), [resultados v2](F4c_5_RESULTADOS_WINDOWS.json) e [primeiro relatório parcial histórico](F4c_5A_RESULTADO_PARCIAL.md).
 
 ## Pergunta de engenharia
 
@@ -77,7 +77,11 @@ nova no Core para obter uma pontuação melhor.
    comparável na plataforma; caso contrário, null/não medido. Os
    orçamentos lógicos do runtime não equivalem a memória física.
 6. Só aceitar a amostra de desempenho quando as verificações de
-   conteúdo, código de saída e artefatos forem aprovadas.
+   conteúdo, código de saída e artefatos forem aprovadas. A F4c.5a
+   usa soma do RSS da árvore de processos em execução separada (schema
+   v2), nunca como pico exato nem parte da duração cronometrada. Páginas
+   compartilhadas podem ser contadas mais de uma vez; picos curtos podem
+   escapar. A medição v1 da raiz não é comparável à v2.
 
 ## Correção, segurança operacional e experiência
 
