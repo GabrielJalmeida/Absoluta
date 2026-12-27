@@ -1,6 +1,6 @@
 # F4c.2b — Identidade estrutural e análise de tabelas
 
-27/12/2026 | análise estática e revisão iterativa de pilha validadas no Windows; CI F4c pendente. Ver [F4c_2b_PILHA.md](F4c_2b_PILHA.md).
+27/12/2026 | análise estática e revisão iterativa de pilha validadas no Windows; CI F4c.2b aprovada no commit 74c5345. Ver [F4c_2b_PILHA.md](F4c_2b_PILHA.md).
 
 ## Evidência de entrada
 
@@ -9,7 +9,7 @@ F4c.2a aprovada no Windows: 789 ativos debug/release padrão offline,
 0 falhas. Clippy padrão aprovado após correção do teste de simulate;
 Clippy experimental aprovado antes da correção; fmt/check e smoke PoC
 1/1 aprovados. Ambas as lockfiles geradas; sem novas dependências nesta entrega.
-Validação Linux/CI F4c ainda pendente de versionamento.
+Validação Linux/CI F4c.2b posteriormente aprovada no commit 74c5345.
 
 ## Contrato estático
 
@@ -85,7 +85,7 @@ Validação final da revisão iterativa no Windows (logs de 27/12/2026):
 | Debug experimental-files | 837 | 0 | 1 |
 | Release experimental-files | 837 | 0 | 1 |
 
-Cada total inclui um doctest; 3.296 aprovações somadas nas quatro configurações, não testes distintos. Fmt --check, check, Clippy com -D warnings nos dois modos e ambos os builds release aprovados. Regressão depth_cli: 3/3 no executável; Core lib isolado: 502/502; table_types: 12/12. O teste ignorado não foi executado separadamente neste checkpoint. Evidência fornecida pelo autor, não execução independente. CI F4c no Windows/Linux ainda pendente de commit/push; CI #1 verde refere-se ao commit anterior 6763265. Não há prova geral de ausência de overflow nem benchmark do motor de tabelas.
+Cada total inclui um doctest; 3.296 aprovações somadas nas quatro configurações, não testes distintos. Fmt --check, check, Clippy com -D warnings nos dois modos e ambos os builds release aprovados. Regressão depth_cli: 3/3 no executável; Core lib isolado: 502/502; table_types: 12/12. O teste ignorado não foi executado separadamente neste checkpoint. Evidência fornecida pelo autor, não execução independente. CI F4c aprovada no commit 74c5345 (Windows/Linux, captura e log do autor); CI #1 verde refere-se ao commit anterior 6763265. Não há prova geral de ausência de overflow nem benchmark do motor de tabelas.
 
 ## Validar (PowerShell, raiz)
 
@@ -110,7 +110,7 @@ cargo build --workspace --features absoluta-cli/experimental-files --release --l
 Nenhuma alteração de lockfile, nova dependência ou instalação do
 executável. Ambiente de preparação sem Rust/Cargo: inspeção estática e
 integridade do ZIP não substituem compilação e testes. Os logs Windows
-do autor confirmam a revisão; versionar e executar CI Windows/Linux.
+do autor confirmam a revisão; commit 74c5345 e CI Windows/Linux aprovados.
 
 ## Próxima tarefa dependente
 

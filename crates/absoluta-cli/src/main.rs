@@ -10,7 +10,7 @@ mod simulation;
 
 use absoluta_core::{
     FileDryRunReport, InputError, Requirement, RuntimeHost, analyze_effects, check_program,
-    dry_run_program, resolve_program, run_program_with_capabilities,
+    check_program_for_simulation, dry_run_program, resolve_program, run_program_with_capabilities,
 };
 
 use policy::Authority;
@@ -319,7 +319,12 @@ fn inspect_semantics(
     } = options;
     let lowered = lower_program(program);
 
-    let checked = match resolve_program(lowered).and_then(check_program) {
+    let check = if matches!(mode, SyntaxMode::DryRun) && simulation_path.is_some() {
+        check_program_for_simulation
+    } else {
+        check_program
+    };
+    let checked = match resolve_program(lowered).and_then(check) {
         Ok(program) => program,
 
         Err(diagnostic) => {

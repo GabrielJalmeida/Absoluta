@@ -2,6 +2,8 @@ use crate::diag::{Diagnostic, DiagnosticCode};
 use crate::float::FiniteFloat;
 use crate::source::Span;
 use crate::syntax::{BinaryOp, ScalarType, UnaryOp};
+use crate::table::SchemaId;
+use crate::table_runtime::TableValue;
 use crate::types::Type;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -75,6 +77,14 @@ impl ListValue {
     }
 }
 
+/// A checked schema identity and its session-bound immutable backing.
+/// Boxed in Value so scalar expressions retain their small representation.
+#[derive(Debug, PartialEq, Eq)]
+pub struct RuntimeTable {
+    pub(crate) schema: SchemaId,
+    pub(crate) value: TableValue,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Value {
     Int(i64),
@@ -82,6 +92,7 @@ pub enum Value {
     Text(String),
     Bool(bool),
     List(ListValue),
+    Table(Box<RuntimeTable>),
     Unit,
 }
 
@@ -94,6 +105,7 @@ impl Value {
             Self::Bool(_) => Type::Bool,
             Self::Unit => Type::Unit,
             Self::List(list) => Type::List(list.element_type()),
+            Self::Table(table) => Type::Table(table.schema),
         }
     }
 

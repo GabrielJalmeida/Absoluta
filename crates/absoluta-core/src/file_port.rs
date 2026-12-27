@@ -20,6 +20,7 @@ pub fn preflight_file_access(
     grants: &FileGrants,
     ceiling: Option<&FileGrants>,
 ) -> Result<(), Diagnostic> {
+    program.require_non_table_execution()?;
     crate::file_sim::preflight_file_targets(program, capabilities, grants, ceiling).map(|_| ())
 }
 

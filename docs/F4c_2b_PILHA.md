@@ -1,6 +1,6 @@
 # F4c.2b — Regressão de pilha nativa
 
-27/12/2026 | Revisão iterativa validada localmente no Windows; CI F4c pendente.
+27/12/2026 | Revisão iterativa validada localmente no Windows; CI F4c.2b aprovada no commit 74c5345.
 
 ## Evidência do Windows
 
@@ -100,7 +100,7 @@ Validação final da revisão iterativa no Windows (logs de 27/12/2026):
 | Debug experimental-files | 837 | 0 | 1 |
 | Release experimental-files | 837 | 0 | 1 |
 
-Cada total inclui um doctest; 3.296 aprovações somadas nas quatro configurações, não testes distintos. Fmt --check, check, Clippy com -D warnings nos dois modos e ambos os builds release aprovados. Regressão depth_cli: 3/3 no executável; Core lib isolado: 502/502; table_types: 12/12. O teste ignorado não foi executado separadamente neste checkpoint. Evidência fornecida pelo autor, não execução independente. CI F4c no Windows/Linux ainda pendente de commit/push; CI #1 verde refere-se ao commit anterior 6763265. Não há prova geral de ausência de overflow nem benchmark do motor de tabelas.
+Cada total inclui um doctest; 3.296 aprovações somadas nas quatro configurações, não testes distintos. Fmt --check, check, Clippy com -D warnings nos dois modos e ambos os builds release aprovados. Regressão depth_cli: 3/3 no executável; Core lib isolado: 502/502; table_types: 12/12. O teste ignorado não foi executado separadamente neste checkpoint. Evidência fornecida pelo autor, não execução independente. CI F4c aprovada no commit 74c5345 (Windows/Linux, captura e log do autor); CI #1 verde refere-se ao commit anterior 6763265. Não há prova geral de ausência de overflow nem benchmark do motor de tabelas.
 
 ## Validar primeiro (PowerShell, raiz)
 
@@ -114,10 +114,9 @@ cargo test -p absoluta-core --test table_types --locked --offline;
 Se falhar, conservar o log e interromper o gate (o script temporário de diagnóstico só deve ser reutilizado se necessário).
 Se passar, repetir fmt --check, Clippy e debug/release nos dois modos
 offline. Essas validações já foram aprovadas no Windows conforme acima.
-Revisar diff e executar CI Windows/Linux sobre o novo commit.
+Diff, commit/push e CI Windows/Linux concluídos para 74c5345 conforme evidência do autor.
 
 A revisão foi preparada sem compilador Rust disponível neste ambiente;
 a localização do primeiro estouro foi confirmada pelo diagnóstico anterior.
 A revisão iterativa foi validada no ambiente Windows do autor, não neste
-ambiente de preparação. O gate local está aprovado; CI F4c e F4c.3 ainda
-não estão aprovadas.
+ambiente de preparação. O gate local e a CI F4c.2b (74c5345) estão aprovados; F4c.3 ainda não está aprovada.

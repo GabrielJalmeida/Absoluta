@@ -7,8 +7,10 @@ use crate::intent::Builtin;
 use crate::resolve::{AssignmentKind, FunctionId, SlotId};
 use crate::source::Span;
 use crate::syntax::{BinaryOp, ScalarType, TextPart};
+use crate::table::{Cell, ErrorKind, SchemaId, Separator};
+use crate::table_runtime::{TableLimits, TableRuntime, TableRuntimeError};
 use crate::types::Type;
-use crate::value::{ListValue, Value};
+use crate::value::{ListValue, RuntimeTable, Value};
 
 // Hard ceilings protect the native evaluator stack even when the host
 // supplies unusually large limits. The descent budget is shared by
@@ -66,6 +68,7 @@ struct Interpreter<'a, H: RuntimeHost> {
     remaining_output_bytes: usize,
     remaining_input_bytes: usize,
     remaining_list_items: usize,
+    tables: TableRuntime,
 }
 
 /// Compatibility entry point, granting only the existing console operations.
@@ -86,6 +89,7 @@ pub fn run_program_with_capabilities(
     limits: RuntimeLimits,
     capabilities: CapabilitySet,
 ) -> Result<(), Diagnostic> {
+    program.require_non_table_execution()?;
     capabilities.preflight(program)?;
     execute_program(program, AuthorizedHost::new(host, capabilities), limits)
 }
@@ -119,6 +123,12 @@ pub fn run_program_with_file_port(
     config: crate::file_port::FilePortConfig<'_>,
 ) -> crate::file_port::FilePortReport {
     use crate::file_port::{FilePortReport, FilePortSession};
+    if let Err(error) = program.require_non_table_execution() {
+        return FilePortReport {
+            result: Err(error),
+            records: Vec::new(),
+        };
+    }
     let plan = match crate::file_sim::preflight_file_targets(
         program,
         capabilities,
@@ -170,6 +180,7 @@ fn execute_program<'a>(
         remaining_output_bytes: limits.max_output_bytes,
         remaining_input_bytes: limits.max_total_input_bytes.min(MAX_TOTAL_INPUT_BYTES),
         remaining_list_items: limits.max_total_list_items,
+        tables: TableRuntime::new(TableLimits::default()),
     };
 
     for statement in program.statements() {
@@ -466,11 +477,13 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
         self.step(span)?;
 
         let result = match &expression.kind {
-            CheckedExprKind::TableRead { .. } | CheckedExprKind::Filter { .. } => {
-                return Err(internal_error(
-                    "table analysis escaped the execution gate",
-                    span,
-                ));
+            CheckedExprKind::TableRead {
+                schema,
+                separator,
+                path,
+            } => self.table_read(*schema, *separator, path, span, depth)?,
+            CheckedExprKind::Filter { table, predicate } => {
+                self.table_filter(*table, predicate, span, depth)?
             }
             CheckedExprKind::Integer(value) => Value::Int(*value),
             CheckedExprKind::Float(value) => Value::Float(*value),
@@ -664,17 +677,24 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
                 let [argument] = args else {
                     return Err(internal_error("invalid checked len signature", span));
                 };
-                let Value::List(list) = self.expression(argument, depth)? else {
-                    return Err(internal_error("invalid checked len argument", span));
-                };
-                let length = i64::try_from(list.items().len()).map_err(|_| {
-                    Diagnostic::error(
-                        DiagnosticCode::ArithmeticOverflow,
-                        "list length exceeds Int range",
-                        Some(span),
-                    )
-                })?;
-                Value::Int(length)
+                match self.expression(argument, depth)? {
+                    Value::List(list) => {
+                        let length = i64::try_from(list.items().len()).map_err(|_| {
+                            Diagnostic::error(
+                                DiagnosticCode::ArithmeticOverflow,
+                                "list length exceeds Int range",
+                                Some(span),
+                            )
+                        })?;
+                        Value::Int(length)
+                    }
+                    Value::Table(table) => Value::Int(
+                        self.tables
+                            .len(&table.value)
+                            .map_err(|e| table_error(e, span))?,
+                    ),
+                    _ => return Err(internal_error("invalid checked len argument", span)),
+                }
             }
             #[cfg(test)]
             Builtin::Rf06Probe => {
@@ -717,17 +737,110 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
                 Ok(Value::Text(text))
             }
             (Builtin::Save, [content, path]) => {
-                let Value::Text(content) = self.expression(content, depth)? else {
-                    return Err(internal_error("invalid save content type", span));
-                };
+                let content = self.expression(content, depth)?;
                 let Value::Text(path) = self.expression(path, depth)? else {
                     return Err(internal_error("invalid save path type", span));
                 };
-                self.host.save_file(&path, content, span)?;
+                let text = match content {
+                    Value::Text(text) => text,
+                    Value::Table(table) => self.table_encode(&table, &path, span)?,
+                    _ => return Err(internal_error("invalid save content type", span)),
+                };
+                self.host.save_file(&path, text, span)?;
                 Ok(Value::Unit)
             }
             _ => Err(internal_error("invalid checked filesystem call", span)),
         }
+    }
+
+    #[inline(never)]
+    fn table_read(
+        &mut self,
+        schema: SchemaId,
+        separator: Separator,
+        path: &CheckedExpr,
+        span: Span,
+        depth: usize,
+    ) -> Result<Value, Diagnostic> {
+        self.host.require_files(span)?;
+        let Value::Text(path) = self.expression(path, depth)? else {
+            return Err(internal_error("invalid table read path", span));
+        };
+        require_csv_path(&path, span)?;
+        let schema_value = self
+            .program
+            .table_schema(schema)
+            .ok_or_else(|| internal_error("invalid table schema", span))?;
+        let max_bytes = self
+            .limits
+            .max_text_bytes
+            .min(self.remaining_text_bytes)
+            .min(self.tables.remaining().input_bytes)
+            .min(crate::table::MAX_INPUT_BYTES);
+        let text = self.host.read_file(&path, max_bytes, span)?;
+        charge_text(
+            text.len(),
+            self.limits.max_text_bytes,
+            &mut self.remaining_text_bytes,
+            span,
+        )?;
+        let value = self
+            .tables
+            .decode(text.as_bytes(), schema_value.clone(), separator)
+            .map_err(|e| table_error(e, span))?;
+        Ok(Value::Table(Box::new(RuntimeTable { schema, value })))
+    }
+
+    #[inline(never)]
+    fn table_filter(
+        &mut self,
+        slot: SlotId,
+        predicate: &crate::checker::CheckedTableEquality,
+        span: Span,
+        depth: usize,
+    ) -> Result<Value, Diagnostic> {
+        let constant = self.expression(&predicate.constant, depth)?;
+        let literal = match &constant {
+            Value::Int(n) => Cell::Int(*n),
+            Value::Float(n) => Cell::Float(*n),
+            Value::Text(text) => Cell::Text(text),
+            Value::Bool(b) => Cell::Bool(*b),
+            _ => return Err(internal_error("invalid checked filter literal", span)),
+        };
+        let Some(Value::Table(table)) = self.slots.get(slot.index()).and_then(Option::as_ref)
+        else {
+            return Err(internal_error("invalid checked filter source", span));
+        };
+        let value = self
+            .tables
+            .filter_eq(&table.value, predicate.column, literal)
+            .map_err(|e| table_error(e, span))?;
+        Ok(Value::Table(Box::new(RuntimeTable {
+            schema: table.schema,
+            value,
+        })))
+    }
+
+    #[inline(never)]
+    fn table_encode(
+        &mut self,
+        table: &RuntimeTable,
+        path: &str,
+        span: Span,
+    ) -> Result<String, Diagnostic> {
+        require_csv_path(path, span)?;
+        let max_bytes = self.limits.max_text_bytes.min(self.remaining_text_bytes);
+        let bytes = self
+            .tables
+            .encode_bounded(&table.value, Separator::default(), max_bytes)
+            .map_err(|e| table_error(e, span))?;
+        charge_text(
+            bytes.len(),
+            self.limits.max_text_bytes,
+            &mut self.remaining_text_bytes,
+            span,
+        )?;
+        String::from_utf8(bytes).map_err(|_| internal_error("invalid encoded CSV", span))
     }
 
     fn function_call(
@@ -967,6 +1080,16 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
                 )?))
             }
 
+            Value::Table(table) => {
+                let value = self
+                    .tables
+                    .share(&table.value)
+                    .map_err(|e| table_error(e, span))?;
+                Ok(Value::Table(Box::new(RuntimeTable {
+                    schema: table.schema,
+                    value,
+                })))
+            }
             Value::Unit => Err(internal_error("invalid Unit variable", span)),
         }
     }
@@ -997,6 +1120,19 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
                 render_list(&list, max_bytes, span)?
             }
 
+            Value::Table(table) => {
+                let text = self
+                    .tables
+                    .show_bounded(&table.value, self.remaining_output_bytes)
+                    .map_err(|e| table_error(e, span))?;
+                charge(
+                    &mut self.remaining_output_bytes,
+                    text.len(),
+                    "runtime output limit exceeded",
+                    span,
+                )?;
+                return self.host.write(&text, span);
+            }
             Value::Unit => {
                 return Err(internal_error("cannot display non-printable value", span));
             }
@@ -1029,6 +1165,38 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
             "runtime execution step limit exceeded",
             span,
         )
+    }
+}
+
+fn require_csv_path(path: &str, span: Span) -> Result<(), Diagnostic> {
+    if path.ends_with(".csv") {
+        Ok(())
+    } else {
+        Err(Diagnostic::error(
+            DiagnosticCode::CapabilityDenied,
+            "table file targets must end in .csv",
+            Some(span),
+        ))
+    }
+}
+
+fn table_error(error: TableRuntimeError, span: Span) -> Diagnostic {
+    match error {
+        TableRuntimeError::Data(data) => {
+            let code = match data.kind {
+                ErrorKind::InputLimit
+                | ErrorKind::OutputLimit
+                | ErrorKind::RowLimit
+                | ErrorKind::ColumnLimit
+                | ErrorKind::CellLimit
+                | ErrorKind::FieldLimit => DiagnosticCode::RuntimeLimit,
+                ErrorKind::CodecDisagreement => DiagnosticCode::InternalError,
+                _ => DiagnosticCode::FileOperationFailed,
+            };
+            Diagnostic::error(code, format!("table data: {data}"), Some(span))
+        }
+        TableRuntimeError::ForeignValue => internal_error("foreign table value", span),
+        _ => limit_error("table runtime budget exceeded", Some(span)),
     }
 }
 

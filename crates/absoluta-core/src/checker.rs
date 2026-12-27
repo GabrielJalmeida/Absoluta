@@ -17,6 +17,8 @@ pub struct CheckedProgram {
     statements: Vec<CheckedStmt>,
     slot_types: Vec<Type>,
     functions: Vec<CheckedFunction>,
+    table_schemas: Vec<Schema>,
+    first_table_span: Option<Span>,
 }
 
 impl CheckedProgram {
@@ -31,11 +33,28 @@ impl CheckedProgram {
     pub fn functions(&self) -> &[CheckedFunction] {
         &self.functions
     }
+
+    pub(crate) fn table_schema(&self, id: SchemaId) -> Option<&Schema> {
+        self.table_schemas.get(id.index())
+    }
+
+    /// Refuse table programs before entering a real execution path.
+    pub(crate) fn require_non_table_execution(&self) -> Result<(), Diagnostic> {
+        if self.table_schemas.is_empty() {
+            Ok(())
+        } else {
+            Err(Diagnostic::error(
+                DiagnosticCode::UnsupportedFeature,
+                "table execution requires explicit simulation",
+                self.first_table_span,
+            ))
+        }
+    }
 }
 
 /// A fully typed analysis, possibly containing table operations that are
-/// still unavailable to the runtime. Only check_program can construct an
-/// executable CheckedProgram from this representation.
+/// only executable in explicit simulation. The checker owns executable
+/// construction; the analysis preview is not an executable program.
 ///
 /// ```compile_fail
 /// use absoluta_core::{CheckedAnalysis, analyze_effects};
@@ -220,18 +239,23 @@ struct TypeChecker<'a> {
 }
 
 pub fn check_program(program: ResolvedProgram) -> Result<CheckedProgram, Diagnostic> {
+    let checked = check_program_for_simulation(program)?;
+    checked.require_non_table_execution()?;
+    Ok(checked)
+}
+
+/// Typed table programs may only enter the fixture-backed simulation API.
+/// All live execution entry points independently refuse them.
+pub fn check_program_for_simulation(
+    program: ResolvedProgram,
+) -> Result<CheckedProgram, Diagnostic> {
     let analysis = analyze_program(program)?;
-    if !analysis.table_schemas.is_empty() {
-        return Err(Diagnostic::error(
-            DiagnosticCode::UnsupportedFeature,
-            "table execution is not enabled yet; static table analysis succeeded",
-            analysis.first_table_span,
-        ));
-    }
     Ok(CheckedProgram {
         statements: analysis.statements,
         slot_types: analysis.slot_types,
         functions: analysis.functions,
+        table_schemas: analysis.table_schemas,
+        first_table_span: analysis.first_table_span,
     })
 }
 

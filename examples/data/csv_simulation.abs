@@ -1,0 +1,11 @@
+read clientes from: "entrada/clientes.csv" columns:
+    text id
+    text nome
+    int idade
+    bool ativo
+
+ativos = filter clientes where ativo == true
+show ativos
+total = len(ativos)
+show "Clientes ativos: {total}"
+save ativos to: "saida/ativos.csv"

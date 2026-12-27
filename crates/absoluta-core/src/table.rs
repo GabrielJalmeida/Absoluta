@@ -137,13 +137,13 @@ impl Separator {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ColumnSpec {
     pub name: String,
     pub kind: ScalarType,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Schema {
     columns: Vec<ColumnSpec>,
 }
@@ -590,11 +590,12 @@ fn formula_risk(s: &str) -> bool {
 
 struct CappedWriter {
     bytes: Vec<u8>,
+    limit: usize,
 }
 
 impl Write for CappedWriter {
     fn write(&mut self, input: &[u8]) -> io::Result<usize> {
-        if input.len() > MAX_OUTPUT_BYTES - self.bytes.len() {
+        if input.len() > self.limit - self.bytes.len() {
             return Err(io::Error::other("CSV output limit"));
         }
         self.bytes.extend_from_slice(input);
@@ -617,7 +618,18 @@ fn writer_error(error: csv::Error) -> DataError {
 /// Returns a complete bounded serialization or error. The caller never sees
 /// partial bytes; no filesystem operation can occur here.
 pub fn save_csv(table: &Table, separator: Separator) -> Result<Vec<u8>, DataError> {
-    let output = CappedWriter { bytes: Vec::new() };
+    save_csv_bounded(table, separator, MAX_OUTPUT_BYTES)
+}
+
+pub(crate) fn save_csv_bounded(
+    table: &Table,
+    separator: Separator,
+    max_bytes: usize,
+) -> Result<Vec<u8>, DataError> {
+    let output = CappedWriter {
+        bytes: Vec::new(),
+        limit: max_bytes.min(MAX_OUTPUT_BYTES),
+    };
     let mut writer = csv::WriterBuilder::new()
         .delimiter(separator.0)
         .terminator(csv::Terminator::Any(b'\n'))

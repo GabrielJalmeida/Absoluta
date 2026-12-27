@@ -94,7 +94,7 @@ struct Analysis<F> {
 /// The result contains at most one representative per effect, ordered
 /// console read/write then file read/write; not a list of concrete paths.
 pub fn analyze_effects(program: &CheckedProgram) -> Result<Vec<Requirement>, Diagnostic> {
-    analyze_effects_with_calls(program, |_, _, _, _| Ok(()))
+    analyze_effects_with_calls(program, |_, _, _, _, _| Ok(()))
 }
 
 // Internal traversal hook: callers can validate every potential builtin site
@@ -102,7 +102,13 @@ pub fn analyze_effects(program: &CheckedProgram) -> Result<Vec<Requirement>, Dia
 // authority and never evaluates arguments.
 pub(crate) fn analyze_effects_with_calls(
     program: &CheckedProgram,
-    visit_call: impl FnMut(Option<FunctionId>, Builtin, &[CheckedExpr], Span) -> Result<(), Diagnostic>,
+    visit_call: impl FnMut(
+        Option<FunctionId>,
+        Builtin,
+        &[CheckedExpr],
+        Span,
+        bool,
+    ) -> Result<(), Diagnostic>,
 ) -> Result<Vec<Requirement>, Diagnostic> {
     let mut analysis = Analysis {
         visit_call,
@@ -142,7 +148,7 @@ pub(crate) fn analyze_effects_with_calls(
 
 impl<F> Analysis<F>
 where
-    F: FnMut(Option<FunctionId>, Builtin, &[CheckedExpr], Span) -> Result<(), Diagnostic>,
+    F: FnMut(Option<FunctionId>, Builtin, &[CheckedExpr], Span, bool) -> Result<(), Diagnostic>,
 {
     fn record(&mut self, effect: Effect, condition: Condition, origin: Span) {
         let (index, target) = match effect {
@@ -299,12 +305,21 @@ where
         // No wildcard: new expression kinds must explicitly define how
         // their children and effects participate in analysis.
         match &expression.kind {
-            CheckedExprKind::TableRead { .. } | CheckedExprKind::Filter { .. } => {
-                return Err(Diagnostic::error(
-                    DiagnosticCode::InternalError,
-                    "table analysis escaped the execution gate",
-                    Some(expression.span),
-                ));
+            CheckedExprKind::TableRead { path, .. } => {
+                self.expression(path, condition)?;
+                (self.visit_call)(
+                    self.frame,
+                    Builtin::Read,
+                    std::slice::from_ref(path.as_ref()),
+                    expression.span,
+                    true,
+                )?;
+                for &effect in Builtin::Read.spec().effects {
+                    self.record(effect, condition, expression.span);
+                }
+            }
+            CheckedExprKind::Filter { predicate, .. } => {
+                self.expression(&predicate.constant, condition)?;
             }
             CheckedExprKind::Integer(_)
             | CheckedExprKind::Float(_)
@@ -333,7 +348,11 @@ where
                 for argument in args {
                     self.expression(argument, condition)?;
                 }
-                (self.visit_call)(self.frame, *callee, args, expression.span)?;
+                let csv = *callee == Builtin::Save
+                    && args
+                        .first()
+                        .is_some_and(|arg| matches!(arg.ty, crate::Type::Table(_)));
+                (self.visit_call)(self.frame, *callee, args, expression.span, csv)?;
                 for &effect in callee.spec().effects {
                     self.record(effect, condition, expression.span);
                 }
@@ -536,7 +555,9 @@ mod tests {
             check_program(resolve_program(lower_program(parse_program(&source).unwrap())).unwrap())
                 .unwrap();
         let mut analysis = Analysis {
-            visit_call: |_: Option<FunctionId>, _: Builtin, _: &[CheckedExpr], _: Span| Ok(()),
+            visit_call: |_: Option<FunctionId>, _: Builtin, _: &[CheckedExpr], _: Span, _: bool| {
+                Ok(())
+            },
             frame: None,
             requirements: [None; 4],
             reachability: vec![None; checked.functions().len()],

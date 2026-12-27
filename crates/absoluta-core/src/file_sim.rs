@@ -310,8 +310,9 @@ pub(crate) fn preflight_file_targets(
     // Cache successful checks of an immutable choice set per frame,
     // slot and operation. Repeated sites still receive separate proof.
     let mut validated_slots = BTreeSet::new();
-    let requirements =
-        analyze_effects_with_calls(program, |frame: Option<FunctionId>, callee, args, span| {
+    let requirements = analyze_effects_with_calls(
+        program,
+        |frame: Option<FunctionId>, callee, args, span, csv| {
             if callee
                 .spec()
                 .effects
@@ -338,18 +339,27 @@ pub(crate) fn preflight_file_targets(
                         frame.map(FunctionId::index),
                         slot.index(),
                         operation == FileOperation::WriteNew,
+                        csv,
                     )),
                     _ => true,
                 };
                 if needs_validation {
                     for raw in choices.iter() {
                         authorize(grants, ceiling, operation, raw, span)?;
+                        if csv && !raw.ends_with(".csv") {
+                            return Err(error(
+                                DiagnosticCode::CapabilityDenied,
+                                "table file targets must end in .csv",
+                                span,
+                            ));
+                        }
                     }
                 }
                 plan.insert(operation, span, choices)?;
             }
             Ok(())
-        })?;
+        },
+    )?;
     for requirement in requirements {
         if matches!(
             requirement.effect,

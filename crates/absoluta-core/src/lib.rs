@@ -26,13 +26,14 @@ pub mod interpreter;
 pub mod lower;
 pub mod resolve;
 pub mod table;
+pub mod table_runtime;
 pub mod types;
 pub mod value;
 
 pub use checker::{
     CheckedAnalysis, CheckedExpr, CheckedExprKind, CheckedFunction, CheckedProgram, CheckedStmt,
-    CheckedStmtKind, CheckedTableEquality, analyze_program, check_program, check_table_columns,
-    check_table_equality,
+    CheckedStmtKind, CheckedTableEquality, analyze_program, check_program,
+    check_program_for_simulation, check_table_columns, check_table_equality,
 };
 pub use diag::{Diagnostic, DiagnosticCode, Severity};
 pub use dry_run::{
