@@ -700,3 +700,253 @@ fn feature_cli_runtime_rejects_hardlinked_input_without_payload() {
     assert!(status.contains("Run #1: sealed-stopped"));
     assert!(status.contains("fs.read: failed-known"));
 }
+
+// E05.8: real, nondefault CLI and trusted API, synthetic local fixtures.
+const ARCHIVE_ONE: &str = "run-journal/archive-00000001.bin";
+
+fn fill_archive_batch(fixture: &Fixture) {
+    for _ in 0..absoluta_core::file_reconcile::MAX_RETAINED_RUNS {
+        assert_cli_ok(&fixture.invoke(&[SOURCE, "-r", "entrada"]));
+    }
+}
+
+fn backed_up_fixture() -> Fixture {
+    let fixture = prepare("read dados from: \"entrada/data.txt\"");
+    fill_archive_batch(&fixture);
+    assert_cli_ok(&fixture.invoke(&["files", "archive", SOURCE]));
+    fixture
+}
+
+#[test]
+fn feature_cli_archives_full_batches_without_removing_records_or_reusing_ids() {
+    let fixture = prepare("read dados from: \"entrada/data.txt\"");
+    let store = fixture.0.join("run-journal");
+    fill_archive_batch(&fixture);
+    let originals: Vec<_> = (1..=16)
+        .map(|id| fs::read(store.join(format!("run-{id:08}.bin"))).unwrap())
+        .collect();
+    assert_cli_error(
+        &fixture.invoke(&[SOURCE, "-r", "entrada"]),
+        3,
+        "ABS-RUN-003",
+    );
+    let result = assert_cli_ok(&fixture.invoke(&["files", "archive", SOURCE]));
+    assert!(result.contains("batch #1 archived"));
+    assert!(result.contains("Original records preserved"));
+    let snapshot = fs::read(fixture.0.join(ARCHIVE_ONE)).unwrap();
+    assert!(
+        !snapshot
+            .windows(b"synthetic".len())
+            .any(|bytes| bytes == b"synthetic")
+    );
+    for (index, bytes) in originals.iter().enumerate() {
+        assert_eq!(
+            &fs::read(store.join(format!("run-{:08}.bin", index + 1))).unwrap(),
+            bytes
+        );
+    }
+    let status = assert_cli_ok(&fixture.invoke(&["files", "status", SOURCE]));
+    assert!(status.contains("Runs: 0/16"));
+    assert!(status.contains("Archived batches: 1/16"));
+    assert!(status.contains("Run #1: sealed-completed (archived)"));
+    assert_cli_error(&fixture.invoke(&[SOURCE]), 4, "ABS-CAP-001");
+    assert_cli_error(
+        &fixture.invoke(&["files", "archive", SOURCE]),
+        1,
+        "ABS-CLI-001",
+    );
+    fill_archive_batch(&fixture);
+    assert_cli_ok(&fixture.invoke(&["files", "archive", SOURCE]));
+    assert_eq!(fs::read(fixture.0.join(ARCHIVE_ONE)).unwrap(), snapshot);
+    assert_cli_ok(&fixture.invoke(&[SOURCE, "-r", "entrada"]));
+    let status = assert_cli_ok(&fixture.invoke(&["files", "status", SOURCE]));
+    assert!(status.contains("Runs: 1/16"));
+    assert!(status.contains("Archived runs: 32"));
+    assert!(status.contains("Run #33: sealed-completed"));
+}
+
+#[test]
+fn feature_cli_archive_requires_explicit_setup_and_full_batch() {
+    let fixture = Fixture::new("show 7");
+    assert_cli_error(
+        &fixture.invoke(&["files", "archive", SOURCE]),
+        3,
+        "ABS-RUN-008",
+    );
+    assert!(!fixture.0.join("run-journal").exists());
+    assert_cli_error(
+        &fixture.invoke(&["files", "archive", SOURCE, "extra"]),
+        1,
+        "ABS-CLI-001",
+    );
+    assert_cli_ok(&fixture.invoke(&["files", "init", SOURCE]));
+    assert_cli_error(
+        &fixture.invoke(&["files", "archive", SOURCE]),
+        1,
+        "ABS-CLI-001",
+    );
+    assert_cli_ok(&fixture.invoke(&[SOURCE, "-r", "entrada"]));
+    assert_cli_error(
+        &fixture.invoke(&["files", "archive", SOURCE]),
+        1,
+        "ABS-CLI-001",
+    );
+    assert!(!fixture.0.join(ARCHIVE_ONE).exists());
+    let help = assert_cli_ok(&fixture.invoke(&["--help"]));
+    assert!(help.contains("files archive FILE.abs"));
+}
+
+#[test]
+fn feature_cli_archive_does_not_release_interrupted_full_batch() {
+    let fixture = prepare("read dados from: \"entrada/data.txt\"");
+    fill_archive_batch(&fixture);
+    let last = fixture.0.join("run-journal/run-00000016.bin");
+    let mut interrupted = fs::read(&last).unwrap();
+    interrupted.truncate(interrupted.len() - absoluta_core::file_journal::EVENT_BYTES);
+    fs::write(&last, &interrupted).unwrap();
+    assert_cli_error(
+        &fixture.invoke(&["files", "archive", SOURCE]),
+        6,
+        "ABS-RUN-009",
+    );
+    assert_cli_error(
+        &fixture.invoke(&[SOURCE, "-r", "entrada"]),
+        6,
+        "ABS-RUN-009",
+    );
+    assert!(
+        assert_cli_ok(&fixture.invoke(&["files", "status", SOURCE]))
+            .contains("History: needs-review")
+    );
+    assert!(!fixture.0.join(ARCHIVE_ONE).exists());
+    assert_eq!(fs::read(&last).unwrap(), interrupted);
+}
+
+#[test]
+fn feature_cli_invalid_archive_fails_closed_without_repair() {
+    let fixture = backed_up_fixture();
+    let path = fixture.0.join(ARCHIVE_ONE);
+    let original = fs::read(&path).unwrap();
+    let cut = &original[..original.len() - 1];
+    fs::write(&path, cut).unwrap();
+    for args in [
+        vec!["files", "status", SOURCE],
+        vec!["files", "archive", SOURCE],
+        vec![SOURCE, "-r", "entrada"],
+    ] {
+        assert_cli_error(&fixture.invoke(&args), 6, "ABS-RUN-009");
+        assert_eq!(fs::read(&path).unwrap().as_slice(), cut);
+    }
+    // Test-only controlled restoration to exercise an aliased snapshot.
+    fs::write(&path, &original).unwrap();
+    fs::hard_link(&path, fixture.0.join("archive-alias.bin")).unwrap();
+    assert_cli_error(
+        &fixture.invoke(&["files", "status", SOURCE]),
+        6,
+        "ABS-RUN-009",
+    );
+    assert_cli_error(
+        &fixture.invoke(&[SOURCE, "-r", "entrada"]),
+        6,
+        "ABS-RUN-009",
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+}
+
+#[test]
+fn feature_cli_archive_rejects_missing_marker_or_original_after_new_run() {
+    let fixture = backed_up_fixture();
+    assert_cli_ok(&fixture.invoke(&[SOURCE, "-r", "entrada"]));
+    let path = fixture.0.join(ARCHIVE_ONE);
+    let archive = fs::read(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    assert_cli_error(
+        &fixture.invoke(&["files", "status", SOURCE]),
+        6,
+        "ABS-RUN-009",
+    );
+    assert_cli_error(
+        &fixture.invoke(&[SOURCE, "-r", "entrada"]),
+        6,
+        "ABS-RUN-009",
+    );
+    // Test-only reconstruction of baseline, not a recovery operation.
+    fs::write(&path, &archive).unwrap();
+    let original = fixture.0.join("run-journal/run-00000001.bin");
+    fs::remove_file(original).unwrap();
+    assert_cli_error(
+        &fixture.invoke(&["files", "status", SOURCE]),
+        6,
+        "ABS-RUN-009",
+    );
+    assert_cli_error(
+        &fixture.invoke(&["files", "archive", SOURCE]),
+        6,
+        "ABS-RUN-009",
+    );
+    assert_eq!(fs::read(path).unwrap(), archive);
+}
+
+#[test]
+fn feature_cli_archive_retains_known_stopped_runs_and_original_file() {
+    let fixture = prepare("save \"synthetic\" to: \"saida/out.txt\"");
+    assert_cli_ok(&fixture.invoke(&[SOURCE, "-w", "saida"]));
+    for _ in 1..16 {
+        assert_cli_error(&fixture.invoke(&[SOURCE, "-w", "saida"]), 3, "ABS-RUN-008");
+    }
+    assert_cli_ok(&fixture.invoke(&["files", "archive", SOURCE]));
+    let status = assert_cli_ok(&fixture.invoke(&["files", "status", SOURCE]));
+    assert!(status.contains("Run #16: sealed-stopped (archived)"));
+    assert_eq!(
+        fs::read(fixture.0.join("project/saida/out.txt"))
+            .unwrap()
+            .as_slice(),
+        b"synthetic"
+    );
+    let project = ControlledProject::open_at(&fixture.anchor(), SOURCE).unwrap();
+    let mut grants = FileGrants::default();
+    grant(&mut grants, FileOperation::Read, "saida");
+    assert_eq!(
+        project.review_candidate(RunId::new(1).unwrap(), 1, "saida/out.txt", &grants, None),
+        Ok(EvidenceComparison::MetadataMatch)
+    );
+}
+
+#[test]
+fn feature_cli_archive_rejects_other_store_binding_and_changed_original() {
+    let fixture = backed_up_fixture();
+    let other = backed_up_fixture();
+    let path = fixture.0.join(ARCHIVE_ONE);
+    let original = fs::read(&path).unwrap();
+    fs::copy(other.0.join(ARCHIVE_ONE), &path).unwrap();
+    assert_cli_error(
+        &fixture.invoke(&["files", "status", SOURCE]),
+        6,
+        "ABS-RUN-009",
+    );
+    assert_cli_error(
+        &fixture.invoke(&[SOURCE, "-r", "entrada"]),
+        6,
+        "ABS-RUN-009",
+    );
+    // Restore only the fixture snapshot, then change a run to a different
+    // structurally valid known stopped record without updating the archive.
+    fs::write(&path, &original).unwrap();
+    let run_path = fixture.0.join("run-journal/run-00000001.bin");
+    let mut run = fs::read(&run_path).unwrap();
+    let end = run.len() - 1;
+    run[end] = 2;
+    fs::write(&run_path, &run).unwrap();
+    assert_cli_error(
+        &fixture.invoke(&["files", "status", SOURCE]),
+        6,
+        "ABS-RUN-009",
+    );
+    assert_cli_error(
+        &fixture.invoke(&["files", "archive", SOURCE]),
+        6,
+        "ABS-RUN-009",
+    );
+    assert_eq!(fs::read(path).unwrap(), original);
+    assert_eq!(fs::read(run_path).unwrap(), run);
+}

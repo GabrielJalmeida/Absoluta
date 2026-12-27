@@ -3,6 +3,7 @@
 //! authority, payload verification or permission to retry.
 use crate::file_budget::MAX_POC_FILE_BYTES;
 use crate::file_journal::{EVENT_BYTES, FileOutcome, JournalError, MAX_JOURNAL_RECORDS};
+use crate::file_project::{PROJECT_BINDING_BYTES, ProjectBinding};
 use crate::file_run::{MAX_RUN_JOURNAL_BYTES, RecoveredRun, RunId, recover_run};
 use crate::file_scope::FileOperation;
 
@@ -159,7 +160,46 @@ pub fn recover_reconcile_run(id: RunId, bytes: &[u8]) -> Result<ReconciledRun, J
     Ok(result)
 }
 
+/// Active runs per batch, not the total including archived history.
 pub const MAX_RETAINED_RUNS: usize = 16;
+pub const MAX_ARCHIVE_BATCHES: usize = 16;
+pub const MAX_TOTAL_RETAINED_RUNS: usize = MAX_RETAINED_RUNS * (MAX_ARCHIVE_BATCHES + 1);
+const ARCHIVE_HEADER: &[u8] = b"ABS-FS-ARCHIVE-POC-1\n";
+const ARCHIVE_END: &[u8] = b"ABS-FS-ARCHIVE-END\n";
+pub const MAX_ARCHIVE_BYTES: usize = PROJECT_BINDING_BYTES
+    + ARCHIVE_HEADER.len()
+    + 4
+    + MAX_RETAINED_RUNS * (4 + MAX_RECONCILE_RUN_BYTES)
+    + ARCHIVE_END.len();
+
+/// Canonical, bounded snapshot of exactly one full, consecutive batch.
+/// Every record is required to be sealed with a known outcome. The host
+/// compares the entire archive to this encoding of the original records.
+/// No hashes, paths, payloads, authentication or authorization are added.
+pub fn archive_batch_bytes(
+    binding: ProjectBinding,
+    batch: usize,
+    records: &[Vec<u8>],
+) -> Result<Vec<u8>, JournalError> {
+    if batch == 0 || batch > MAX_ARCHIVE_BATCHES || records.len() != MAX_RETAINED_RUNS {
+        return Err(JournalError::Invalid);
+    }
+    let mut bytes = binding.encode();
+    bytes.extend_from_slice(ARCHIVE_HEADER);
+    bytes.extend_from_slice(&(batch as u32).to_le_bytes());
+    for (offset, record) in records.iter().enumerate() {
+        let number = (batch - 1) * MAX_RETAINED_RUNS + offset + 1;
+        let id = RunId::new(number as u32).ok_or(JournalError::Invalid)?;
+        let run = recover_reconcile_run(id, record)?;
+        if !run.run().permits_new_run() {
+            return Err(JournalError::Uncertain);
+        }
+        bytes.extend_from_slice(&(record.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(record);
+    }
+    bytes.extend_from_slice(ARCHIVE_END);
+    Ok(bytes)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HistoryStatus {
@@ -172,7 +212,25 @@ pub enum HistoryStatus {
 /// by any later run is structurally inconsistent with exclusive admission.
 /// The status does not authorize execution; admission still revalidates.
 pub fn history_status(runs: &[ReconciledRun]) -> Result<HistoryStatus, JournalError> {
-    if runs.len() > MAX_RETAINED_RUNS {
+    history_status_with_archives(runs, 0)
+}
+
+/// Classify a complete run sequence after the host has verified each
+/// archive against its corresponding original batch. An archive count
+/// alone is not evidence, nor does this function authorize a new run.
+pub fn history_status_with_archives(
+    runs: &[ReconciledRun],
+    archived_batches: usize,
+) -> Result<HistoryStatus, JournalError> {
+    if archived_batches > MAX_ARCHIVE_BATCHES || runs.len() > MAX_TOTAL_RETAINED_RUNS {
+        return Err(JournalError::Limit);
+    }
+    let archived = archived_batches * MAX_RETAINED_RUNS;
+    let active = runs
+        .len()
+        .checked_sub(archived)
+        .ok_or(JournalError::Invalid)?;
+    if active > MAX_RETAINED_RUNS {
         return Err(JournalError::Limit);
     }
     let mut blocked = false;
@@ -181,10 +239,13 @@ pub fn history_status(runs: &[ReconciledRun]) -> Result<HistoryStatus, JournalEr
             return Err(JournalError::Invalid);
         }
         blocked = !item.run().permits_new_run();
+        if blocked && index < archived {
+            return Err(JournalError::Invalid);
+        }
     }
     Ok(if blocked {
         HistoryStatus::NeedsReview
-    } else if runs.len() == MAX_RETAINED_RUNS {
+    } else if active == MAX_RETAINED_RUNS {
         HistoryStatus::Full
     } else {
         HistoryStatus::Available
@@ -371,5 +432,85 @@ mod tests {
             recover_reconcile_run(id(1), &bytes),
             Err(JournalError::Limit)
         ));
+    }
+
+    fn archive_binding() -> ProjectBinding {
+        use crate::file_project::DirectoryIdentity;
+        ProjectBinding::new(
+            DirectoryIdentity::new(7, 1).unwrap(),
+            DirectoryIdentity::new(7, 2).unwrap(),
+            DirectoryIdentity::new(7, 3).unwrap(),
+        )
+        .unwrap()
+    }
+
+    fn sealed_batch(batch: usize) -> Vec<Vec<u8>> {
+        ((batch - 1) * MAX_RETAINED_RUNS + 1..=batch * MAX_RETAINED_RUNS)
+            .map(|n| write_run(n as u32, true, Some(FileOutcome::Confirmed), true))
+            .collect()
+    }
+
+    #[test]
+    fn archive_is_canonical_bound_and_limited_to_exact_complete_batches() {
+        let binding = archive_binding();
+        let first = sealed_batch(1);
+        let second = sealed_batch(2);
+        let archive = archive_batch_bytes(binding, 1, &first).unwrap();
+        assert!(archive.starts_with(&binding.encode()));
+        assert!(archive.ends_with(ARCHIVE_END));
+        assert!(archive.len() <= MAX_ARCHIVE_BYTES);
+        assert_eq!(archive_batch_bytes(binding, 1, &first).unwrap(), archive);
+        assert_ne!(archive_batch_bytes(binding, 2, &second).unwrap(), archive);
+        assert!(archive_batch_bytes(binding, 1, &second).is_err());
+        assert!(archive_batch_bytes(binding, 1, &first[..15]).is_err());
+        assert!(archive_batch_bytes(binding, 0, &first).is_err());
+        assert!(archive_batch_bytes(binding, MAX_ARCHIVE_BATCHES + 1, &first).is_err());
+    }
+
+    #[test]
+    fn archive_refuses_unsealed_unknown_or_reordered_records() {
+        let mut batch = sealed_batch(1);
+        batch.swap(0, 1);
+        assert!(archive_batch_bytes(archive_binding(), 1, &batch).is_err());
+        batch.swap(0, 1);
+        for outcome in [
+            None,
+            Some(FileOutcome::Unknown),
+            Some(FileOutcome::Confirmed),
+        ] {
+            batch[15] = write_run(16, true, outcome, false);
+            assert!(archive_batch_bytes(archive_binding(), 1, &batch).is_err());
+        }
+    }
+
+    #[test]
+    fn archive_counts_only_valid_sealed_prefix_and_preserves_global_ids() {
+        let build = |n| {
+            recover_reconcile_run(
+                id(n),
+                &write_run(n, true, Some(FileOutcome::Confirmed), true),
+            )
+            .unwrap()
+        };
+        let mut runs: Vec<_> = (1..=16).map(build).collect();
+        assert_eq!(
+            history_status_with_archives(&runs, 1),
+            Ok(HistoryStatus::Available)
+        );
+        assert!(history_status_with_archives(&runs, 2).is_err());
+        runs.push(build(17));
+        assert_eq!(
+            history_status_with_archives(&runs, 1),
+            Ok(HistoryStatus::Available)
+        );
+        assert!(history_status_with_archives(&runs, 0).is_err());
+        runs[15] = recover_reconcile_run(id(16), &write_run(16, true, None, false)).unwrap();
+        assert!(history_status_with_archives(&runs, 1).is_err());
+        runs.pop();
+        assert!(history_status_with_archives(&runs, 1).is_err());
+        assert_eq!(
+            history_status_with_archives(&runs, 0),
+            Ok(HistoryStatus::NeedsReview)
+        );
     }
 }

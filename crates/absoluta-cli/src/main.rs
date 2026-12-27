@@ -766,6 +766,7 @@ fn print_help() {
     {
         println!("  files init FILE.abs     Prepare an experimental local journal");
         println!("  files status FILE.abs   Inspect the journal without execution");
+        println!("  files archive FILE.abs  Archive a full sealed batch; preserve originals");
         println!("  FILE.abs -r DIR -w DIR  Experimental controlled local files");
         println!("  --read DIR, --write DIR  Aliases; requires a prepared journal");
     }

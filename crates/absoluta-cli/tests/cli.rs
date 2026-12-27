@@ -241,7 +241,7 @@ fn experimental_files_administration_is_absent_in_default_binary() {
     let temp = TempDir::new();
     fs::create_dir(temp.0.join("project")).unwrap();
     fs::write(temp.0.join("project/main.abs"), "show 1").unwrap();
-    for action in ["init", "status"] {
+    for action in ["init", "status", "archive"] {
         let output = cli()
             .current_dir(&temp.0)
             .args(["files", action, "project/main.abs"])
@@ -262,4 +262,5 @@ fn experimental_files_administration_is_absent_in_default_binary() {
     let help = run(&["--help"]);
     assert_success(&help);
     assert!(!String::from_utf8_lossy(&help.stdout).contains("files init"));
+    assert!(!String::from_utf8_lossy(&help.stdout).contains("files archive"));
 }

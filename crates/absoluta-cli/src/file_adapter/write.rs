@@ -9,9 +9,10 @@ use super::*;
 use absoluta_core::file_journal::JOURNAL_HEADER;
 use absoluta_core::file_journal::{FileEvent, FileJournal, FileOutcome, JournalError};
 use absoluta_core::file_reconcile::{
-    EvidenceComparison, HistoryStatus, MAX_RECONCILE_RUN_BYTES, MAX_RETAINED_RUNS, ReconciledRun,
-    ResourceObservation, history_status, publication_evidence, reconcile_header,
-    recover_reconcile_run,
+    EvidenceComparison, HistoryStatus, MAX_ARCHIVE_BATCHES, MAX_ARCHIVE_BYTES,
+    MAX_RECONCILE_RUN_BYTES, MAX_RETAINED_RUNS, MAX_TOTAL_RETAINED_RUNS, ReconciledRun,
+    ResourceObservation, archive_batch_bytes, history_status_with_archives, publication_evidence,
+    reconcile_header, recover_reconcile_run,
 };
 use absoluta_core::file_run::{MAX_RUN_JOURNAL_BYTES, RunEnd, RunId, seal_run};
 #[cfg(test)]
@@ -608,6 +609,29 @@ fn run_id_from_index(index: usize) -> RunId {
     RunId::new(u32::try_from(index + 1).unwrap()).unwrap()
 }
 
+fn archive_name(batch: usize) -> String {
+    format!("archive-{batch:08}.bin")
+}
+
+fn read_store_file(
+    directory: &Dir,
+    name: &str,
+    device: u64,
+    work: &MetadataBudget,
+    max_bytes: usize,
+) -> Result<Vec<u8>, WriteFailure> {
+    let (mut file, before) =
+        open_regular(directory, name, device, work).map_err(|_| WriteFailure::Unknown)?;
+    let bytes = read_bounded(&mut file, max_bytes).map_err(|_| WriteFailure::Unknown)?;
+    let after = metered_facts(&file, work).map_err(|_| WriteFailure::Unknown)?;
+    let (_check, named) =
+        open_regular(directory, name, device, work).map_err(|_| WriteFailure::Unknown)?;
+    if before != after || after != named || after.len != bytes.len() as u64 {
+        return Err(WriteFailure::Unknown);
+    }
+    Ok(bytes)
+}
+
 fn read_stored(
     directory: &Dir,
     id: RunId,
@@ -615,21 +639,12 @@ fn read_stored(
     work: &MetadataBudget,
     binding: Option<ProjectBinding>,
 ) -> Result<Vec<u8>, WriteFailure> {
-    let name = run_name(id);
-    let (mut file, before) =
-        open_regular(directory, &name, device, work).map_err(|_| WriteFailure::Unknown)?;
     let max_bytes = if binding.is_some() {
         MAX_RECONCILE_RUN_BYTES + PROJECT_BINDING_BYTES
     } else {
         MAX_RUN_JOURNAL_BYTES
     };
-    let bytes = read_bounded(&mut file, max_bytes).map_err(|_| WriteFailure::Unknown)?;
-    let after = metered_facts(&file, work).map_err(|_| WriteFailure::Unknown)?;
-    let (_check, named) =
-        open_regular(directory, &name, device, work).map_err(|_| WriteFailure::Unknown)?;
-    if before != after || after != named || after.len != bytes.len() as u64 {
-        return Err(WriteFailure::Unknown);
-    }
+    let bytes = read_store_file(directory, &run_name(id), device, work, max_bytes)?;
     let payload = if let Some(binding) = binding {
         bytes
             .strip_prefix(binding.encode().as_slice())
@@ -657,49 +672,25 @@ fn admit_run(fixture: &Fixture) -> Result<(RunId, File, PathBuf), WriteFailure> 
     Ok((id, file, path))
 }
 
-fn store_count(directory: &Dir, work: &MetadataBudget, bound: bool) -> Result<usize, WriteFailure> {
-    // Bound enumeration and require a complete, contiguous store. Unknown
-    // entries, aliases, gaps, malformed records and unsealed runs block.
-    let mut present = [false; MAX_RETAINED_RUNS];
-    let mut binding_seen = false;
-    for entry in directory
-        .entries()
-        .map_err(|_| WriteFailure::Unknown)?
-        .take(MAX_RETAINED_RUNS + 1 + if bound { 1 } else { 0 })
-    {
-        work.charge().map_err(|_| WriteFailure::Unknown)?;
-        let entry = entry.map_err(|_| WriteFailure::Unknown)?;
-        let name = entry.file_name();
-        if bound && name.as_os_str() == OsStr::new(BINDING_NAME) {
-            if binding_seen
-                || !entry
-                    .file_type()
-                    .map_err(|_| WriteFailure::Unknown)?
-                    .is_file()
-            {
-                return Err(WriteFailure::Unknown);
-            }
-            binding_seen = true;
-            continue;
-        }
-        let index = (0..MAX_RETAINED_RUNS)
-            .find(|&index| name.as_os_str() == OsStr::new(&run_name(run_id_from_index(index))))
-            .ok_or(WriteFailure::Unknown)?;
-        if present[index]
-            || !entry
-                .file_type()
-                .map_err(|_| WriteFailure::Unknown)?
-                .is_file()
-        {
-            return Err(WriteFailure::Unknown);
-        }
-        present[index] = true;
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct StoreInventory {
+    runs: usize,
+    archives: usize,
+}
 
-    if bound && !binding_seen {
-        return Err(WriteFailure::Unknown);
+fn canonical_index(name: &str, prefix: &str, maximum: usize) -> Option<usize> {
+    let number = name
+        .strip_prefix(prefix)?
+        .strip_suffix(".bin")?
+        .parse::<usize>()
+        .ok()?;
+    if number == 0 || number > maximum || name != format!("{prefix}{number:08}.bin") {
+        return None;
     }
+    Some(number - 1)
+}
 
+fn contiguous_count(present: &[bool]) -> Result<usize, WriteFailure> {
     let count = present.iter().take_while(|&&exists| exists).count();
     if present[count..].iter().any(|&exists| exists) {
         return Err(WriteFailure::Unknown);
@@ -707,25 +698,134 @@ fn store_count(directory: &Dir, work: &MetadataBudget, bound: bool) -> Result<us
     Ok(count)
 }
 
+fn store_inventory(
+    directory: &Dir,
+    work: &MetadataBudget,
+    bound: bool,
+) -> Result<StoreInventory, WriteFailure> {
+    // Exact, bounded names, no gaps, aliases or unexpected entries. The
+    // unbound fixture format retains its original 16-run-only profile.
+    let max_runs = if bound {
+        MAX_TOTAL_RETAINED_RUNS
+    } else {
+        MAX_RETAINED_RUNS
+    };
+    let max_archives = if bound { MAX_ARCHIVE_BATCHES } else { 0 };
+    let max_entries = max_runs + max_archives + if bound { 1 } else { 0 };
+    let mut runs = [false; MAX_TOTAL_RETAINED_RUNS];
+    let mut archives = [false; MAX_ARCHIVE_BATCHES];
+    let mut binding_seen = false;
+    for entry in directory
+        .entries()
+        .map_err(|_| WriteFailure::Unknown)?
+        .take(max_entries + 1)
+    {
+        work.charge().map_err(|_| WriteFailure::Unknown)?;
+        let entry = entry.map_err(|_| WriteFailure::Unknown)?;
+        if !entry
+            .file_type()
+            .map_err(|_| WriteFailure::Unknown)?
+            .is_file()
+        {
+            return Err(WriteFailure::Unknown);
+        }
+        let name = entry.file_name();
+        let name = name.to_str().ok_or(WriteFailure::Unknown)?;
+        if bound && name == BINDING_NAME {
+            if binding_seen {
+                return Err(WriteFailure::Unknown);
+            }
+            binding_seen = true;
+            continue;
+        }
+        let present = if let Some(index) = canonical_index(name, "run-", max_runs) {
+            &mut runs[index]
+        } else if let Some(index) = canonical_index(name, "archive-", max_archives) {
+            &mut archives[index]
+        } else {
+            return Err(WriteFailure::Unknown);
+        };
+        if *present {
+            return Err(WriteFailure::Unknown);
+        }
+        *present = true;
+    }
+    if bound != binding_seen {
+        return Err(WriteFailure::Unknown);
+    }
+    let runs = contiguous_count(&runs)?;
+    let archives = contiguous_count(&archives)?;
+    let active = runs
+        .checked_sub(archives * MAX_RETAINED_RUNS)
+        .ok_or(WriteFailure::Unknown)?;
+    if active > MAX_RETAINED_RUNS {
+        return Err(WriteFailure::Unknown);
+    }
+    Ok(StoreInventory { runs, archives })
+}
+
+struct BoundHistory {
+    runs: Vec<ReconciledRun>,
+    status: HistoryStatus,
+    archives: usize,
+    archive_candidate: Option<Vec<u8>>,
+}
+
 fn inspect_bound_history(
     directory: &Dir,
     device: u64,
     work: &MetadataBudget,
     binding: ProjectBinding,
-) -> Result<(Vec<ReconciledRun>, HistoryStatus), WriteFailure> {
-    let count = store_count(directory, work, true)?;
-    let mut runs = Vec::with_capacity(count);
-    for index in 0..count {
+) -> Result<BoundHistory, WriteFailure> {
+    let inventory = store_inventory(directory, work, true)?;
+    let mut runs = Vec::with_capacity(inventory.runs);
+    let mut payloads = Vec::with_capacity(inventory.runs);
+    for index in 0..inventory.runs {
         let id = run_id_from_index(index);
         let bytes = read_stored(directory, id, device, work, Some(binding))?;
         runs.push(recover_reconcile_run(id, &bytes).map_err(|_| WriteFailure::Unknown)?);
+        payloads.push(bytes);
     }
-    let status = history_status(&runs).map_err(|_| WriteFailure::Unknown)?;
-    // Re-enumerate for an observed change in inventory; not an atomic snapshot.
-    if store_count(directory, work, true)? != count {
+    let status = history_status_with_archives(&runs, inventory.archives)
+        .map_err(|_| WriteFailure::Unknown)?;
+    // Every snapshot must match all original bytes in its respective
+    // batch. Invalid or missing records are not replaced by an archive.
+    for batch in 1..=inventory.archives {
+        let records = &payloads[(batch - 1) * MAX_RETAINED_RUNS..batch * MAX_RETAINED_RUNS];
+        let expected =
+            archive_batch_bytes(binding, batch, records).map_err(|_| WriteFailure::Unknown)?;
+        let actual = read_store_file(
+            directory,
+            &archive_name(batch),
+            device,
+            work,
+            MAX_ARCHIVE_BYTES,
+        )?;
+        if actual != expected {
+            return Err(WriteFailure::Unknown);
+        }
+    }
+    let archive_candidate =
+        if status == HistoryStatus::Full && inventory.archives < MAX_ARCHIVE_BATCHES {
+            let records = &payloads[inventory.archives * MAX_RETAINED_RUNS..];
+            Some(
+                archive_batch_bytes(binding, inventory.archives + 1, records)
+                    .map_err(|_| WriteFailure::Unknown)?,
+            )
+        } else {
+            None
+        };
+    // Observe the same bounded inventory before returning. Not an atomic
+    // snapshot against a hostile OS process; all directory trust rules apply.
+    if store_inventory(directory, work, true)? != inventory {
         return Err(WriteFailure::Unknown);
     }
-    Ok((runs, status))
+    Ok(BoundHistory {
+        runs,
+        status,
+        archives: inventory.archives,
+        archive_candidate,
+    })
 }
 
 fn reserve_run(
@@ -736,9 +836,9 @@ fn reserve_run(
     verify: impl FnOnce() -> Result<(), WriteFailure>,
 ) -> Result<(RunId, File), WriteFailure> {
     let count = if let Some(binding) = binding {
-        let (runs, status) = inspect_bound_history(directory, device, work, binding)?;
-        match status {
-            HistoryStatus::Available => runs.len(),
+        let history = inspect_bound_history(directory, device, work, binding)?;
+        match history.status {
+            HistoryStatus::Available => history.runs.len(),
             HistoryStatus::Full => return Err(WriteFailure::Limit),
             HistoryStatus::NeedsReview => return Err(WriteFailure::Unknown),
         }
@@ -747,7 +847,7 @@ fn reserve_run(
         return Err(WriteFailure::Unknown);
         #[cfg(test)]
         {
-            let count = store_count(directory, work, false)?;
+            let count = store_inventory(directory, work, false)?.runs;
             for index in 0..count {
                 let id = run_id_from_index(index);
                 let bytes = read_stored(directory, id, device, work, None)?;
@@ -1065,16 +1165,80 @@ impl BoundProject {
     }
 
     // Operator-only read-only inspection, never exposed to a script.
+    // Existing callers still receive all runs in global ID order.
     pub fn review(&self) -> Result<(Vec<ReconciledRun>, HistoryStatus), WriteFailure> {
+        let (runs, status, _) = self.review_history()?;
+        Ok((runs, status))
+    }
+
+    /// All original runs, active history status and number of archived batches.
+    pub fn review_history(
+        &self,
+    ) -> Result<(Vec<ReconciledRun>, HistoryStatus, usize), WriteFailure> {
         self.verify()?;
-        let result = inspect_bound_history(
+        let history = inspect_bound_history(
             self.directory()?,
             self.source.device,
             &self.source.work,
             self.binding,
         )?;
         self.verify()?;
-        Ok(result)
+        Ok((history.runs, history.status, history.archives))
+    }
+
+    /// Explicit trusted maintenance of a full batch. None means the active
+    /// batch is not full. Never deletes/renames originals or resumes runs.
+    /// After any attempted creation failure preserve the journal as-is.
+    pub fn archive_full_history(&self) -> Result<Option<usize>, WriteFailure> {
+        self.verify()?;
+        let directory = self.directory()?;
+        let device = self.source.device;
+        let work = &self.source.work;
+        let history = inspect_bound_history(directory, device, work, self.binding)?;
+        match history.status {
+            HistoryStatus::NeedsReview => return Err(WriteFailure::Unknown),
+            HistoryStatus::Available => return Ok(None),
+            HistoryStatus::Full => {}
+        }
+        let Some(bytes) = history.archive_candidate else {
+            return Err(WriteFailure::Limit);
+        };
+        let batch = history.archives + 1;
+        let name = archive_name(batch);
+        self.verify()?;
+        let mut options = OpenOptions::new();
+        options
+            .write(true)
+            .create_new(true)
+            .follow(FollowSymlinks::No);
+        // Exclusive create of the canonical snapshot: no overwrite or
+        // recovery-by-retry if another operator races this maintenance.
+        let mut file = directory
+            .open_with(&name, &options)
+            .map_err(|_| WriteFailure::Unknown)?
+            .into_std();
+        let initial = metered_facts(&file, work).map_err(|_| WriteFailure::Unknown)?;
+        check_regular(&initial, device).map_err(|_| WriteFailure::Unknown)?;
+        file.write_all(&bytes)
+            .and_then(|()| file.sync_all())
+            .map_err(|_| WriteFailure::Unknown)?;
+        let after = metered_facts(&file, work).map_err(|_| WriteFailure::Unknown)?;
+        let (_named, named) =
+            open_regular(directory, &name, device, work).map_err(|_| WriteFailure::Unknown)?;
+        if !same_object(&initial, &after) || after != named || after.len != bytes.len() as u64 {
+            return Err(WriteFailure::Unknown);
+        }
+        // Recheck the entire resulting history, including both originals
+        // and snapshots, before reporting a successful archival.
+        let result = inspect_bound_history(directory, device, work, self.binding)?;
+        self.verify().map_err(|_| WriteFailure::Unknown)?;
+        if result.archives != batch
+            || result.runs.len() != history.runs.len()
+            || result.status != HistoryStatus::Available
+        {
+            return Err(WriteFailure::Unknown);
+        }
+        Ok(Some(batch))
     }
 
     pub fn review_candidate(

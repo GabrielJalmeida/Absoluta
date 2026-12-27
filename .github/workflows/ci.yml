@@ -1,0 +1,159 @@
+name: Absoluta CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      macos_preview:
+        description: "Also run the optional macOS compatibility preview"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: absoluta-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  validation:
+    name: Validation / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Show Windows filesystem and architecture
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          [System.Runtime.InteropServices.RuntimeInformation]::OSDescription
+          [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
+          $roots = @((Get-Item -LiteralPath $env:GITHUB_WORKSPACE).PSDrive.Root,
+                     (Get-Item -LiteralPath ([System.IO.Path]::GetTempPath())).PSDrive.Root)
+          foreach ($root in ($roots | Select-Object -Unique)) {
+            $letter = $root.Substring(0, 1)
+            Get-Volume -DriveLetter $letter | Select-Object DriveLetter, FileSystem
+          }
+
+      - name: Show Linux filesystem and architecture
+        if: runner.os == 'Linux'
+        run: |
+          uname -sm
+          findmnt -T . -no FSTYPE
+          findmnt -T "${TMPDIR:-/tmp}" -no FSTYPE
+
+      - name: Prepare pinned Rust toolchain and locked dependencies
+        run: |
+          cargo --version
+          rustc --version
+          rustup show active-toolchain
+          rustup component add rustfmt clippy
+          cargo fetch --locked
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Check and lint default configuration
+        run: |
+          cargo check --workspace --locked --offline
+          cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+
+      - name: Check and lint experimental filesystem configuration
+        run: |
+          cargo check -p absoluta-cli --features experimental-files --locked --offline
+          cargo clippy -p absoluta-cli --features experimental-files --all-targets --locked --offline -- -D warnings
+
+      - name: Debug tests (default)
+        run: cargo test --workspace --locked --offline --quiet
+
+      - name: Debug tests (experimental)
+        run: cargo test --workspace --features absoluta-cli/experimental-files --locked --offline --quiet
+
+      - name: Release tests (default)
+        run: cargo test --workspace --release --locked --offline --quiet
+
+      - name: Release build (default)
+        run: cargo build --workspace --release --locked --offline
+
+      - name: Release tests (experimental)
+        run: cargo test --workspace --features absoluta-cli/experimental-files --release --locked --offline --quiet
+
+      # This test is ignored on Windows in the ordinary suite because it needs
+      # symlink privileges. Do not silently skip or change the host's security
+      # settings: report a failure if the hosted runner cannot execute it.
+      - name: Windows symlink test (explicit)
+        if: runner.os == 'Windows'
+        run: >
+          cargo test -p absoluta-cli --test file_read_poc --release --locked --offline
+          rejects_final_and_intermediate_symlinks_even_when_target_stays_inside
+          -- --ignored
+
+      - name: Release build (experimental)
+        run: cargo build -p absoluta-cli --features experimental-files --release --locked --offline
+
+      - name: Real executable filesystem smoke test (Windows)
+        if: runner.os == 'Windows'
+        run: python scripts/ci/smoke_files.py
+
+      - name: Real executable filesystem smoke test (Linux)
+        if: runner.os == 'Linux'
+        run: python3 scripts/ci/smoke_files.py
+
+  macos-preview:
+    name: Optional macOS compatibility preview
+    if: github.event_name == 'workflow_dispatch' && inputs.macos_preview
+    runs-on: macos-15
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Prepare pinned Rust toolchain and locked dependencies
+        run: |
+          uname -sm
+          cargo --version
+          rustc --version
+          rustup show active-toolchain
+          rustup component add rustfmt clippy
+          cargo fetch --locked
+
+      - name: Check formatting and lint default configuration
+        run: |
+          cargo fmt --all -- --check
+          cargo check --workspace --locked --offline
+          cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+
+      - name: Debug and release tests (default)
+        run: |
+          cargo test --workspace --locked --offline --quiet
+          cargo test --workspace --release --locked --offline --quiet
+
+      - name: Release build (default)
+        run: cargo build --workspace --release --locked --offline

@@ -1415,3 +1415,144 @@ fn evidence_failure_prevents_publication_and_leaves_unsealed_run() {
     assert!(!runs[0].has_evidence(1));
     assert!(project.port(&grants, None).is_err());
 }
+
+#[test]
+fn bound_archive_is_explicit_and_keeps_original_records_and_global_ids() {
+    let fixture = Fixture::new();
+    bound_fixture(&fixture, "show 1");
+    let grants = port_grants();
+    let project = BoundProject::open(&fixture, "projeto/programa.abs").unwrap();
+    assert_eq!(project.archive_full_history(), Ok(None));
+    let mut console = TestConsole::default();
+    for _ in 0..MAX_RETAINED_RUNS {
+        assert!(
+            execute_bound_source(&project, &grants, None, &mut console)
+                .unwrap()
+                .result
+                .is_ok()
+        );
+    }
+    let original = fs::read(project.store_path.join(run_name(run_id_from_index(0)))).unwrap();
+    assert_eq!(project.archive_full_history(), Ok(Some(1)));
+    assert_eq!(project.archive_full_history(), Ok(None));
+    let (runs, status, batches) = project.review_history().unwrap();
+    assert_eq!(
+        (runs.len(), status, batches),
+        (16, HistoryStatus::Available, 1)
+    );
+    assert_eq!(
+        fs::read(project.store_path.join(run_name(run_id_from_index(0)))).unwrap(),
+        original
+    );
+    assert!(
+        execute_bound_source(&project, &grants, None, &mut console)
+            .unwrap()
+            .result
+            .is_ok()
+    );
+    let (runs, status, batches) = project.review_history().unwrap();
+    assert_eq!(
+        (runs.len(), status, batches),
+        (17, HistoryStatus::Available, 1)
+    );
+    assert_eq!(runs[16].run().id().get(), 17);
+}
+
+#[test]
+fn bound_archive_cannot_release_uncertain_full_batch() {
+    let fixture = Fixture::new();
+    bound_fixture(&fixture, "show 1");
+    let grants = port_grants();
+    let project = BoundProject::open(&fixture, "projeto/programa.abs").unwrap();
+    let mut console = TestConsole::default();
+    for _ in 1..MAX_RETAINED_RUNS {
+        assert!(
+            execute_bound_source(&project, &grants, None, &mut console)
+                .unwrap()
+                .result
+                .is_ok()
+        );
+    }
+    let mut port = project.port(&grants, None).unwrap();
+    let effect = port
+        .inner
+        .writer
+        .journal
+        .begin(FileOperation::WriteNew)
+        .unwrap();
+    port.inner
+        .writer
+        .journal
+        .finish(effect, FileOutcome::Unknown)
+        .unwrap();
+    drop(port);
+    let path = project.store_path.join(run_name(run_id_from_index(15)));
+    let before = fs::read(&path).unwrap();
+    assert_eq!(project.archive_full_history(), Err(WriteFailure::Unknown));
+    assert_eq!(
+        project.review_history().unwrap().1,
+        HistoryStatus::NeedsReview
+    );
+    assert!(matches!(
+        project.port(&grants, None),
+        Err(WriteFailure::Unknown)
+    ));
+    assert!(!project.store_path.join(archive_name(1)).exists());
+    assert_eq!(fs::read(path).unwrap(), before);
+}
+
+#[test]
+fn bound_archive_total_cap_never_deletes_or_reuses_any_record() {
+    let fixture = Fixture::new();
+    bound_fixture(&fixture, "show 1");
+    let project = BoundProject::open(&fixture, "projeto/programa.abs").unwrap();
+    // Construct valid synthetic historical metadata (no real script effects)
+    // to exercise the maximum bounded inventory without hundreds of runs.
+    for batch in 1..=MAX_ARCHIVE_BATCHES + 1 {
+        let mut records = Vec::new();
+        for offset in 0..MAX_RETAINED_RUNS {
+            let id = run_id_from_index((batch - 1) * MAX_RETAINED_RUNS + offset);
+            let mut payload = reconcile_header(id);
+            payload
+                .extend_from_slice(&seal_run(&FileJournal::default(), RunEnd::Completed).unwrap());
+            let mut stored = project.binding.encode();
+            stored.extend_from_slice(&payload);
+            fs::write(project.store_path.join(run_name(id)), stored).unwrap();
+            records.push(payload);
+        }
+        if batch <= MAX_ARCHIVE_BATCHES {
+            let snapshot = archive_batch_bytes(project.binding, batch, &records).unwrap();
+            fs::write(project.store_path.join(archive_name(batch)), snapshot).unwrap();
+        }
+    }
+    let (runs, status, batches) = project.review_history().unwrap();
+    assert_eq!(
+        (runs.len(), status, batches),
+        (
+            MAX_TOTAL_RETAINED_RUNS,
+            HistoryStatus::Full,
+            MAX_ARCHIVE_BATCHES
+        )
+    );
+    assert_eq!(project.archive_full_history(), Err(WriteFailure::Limit));
+    assert!(matches!(
+        project.port(&port_grants(), None),
+        Err(WriteFailure::Limit)
+    ));
+    assert!(
+        !project
+            .store_path
+            .join(archive_name(MAX_ARCHIVE_BATCHES + 1))
+            .exists()
+    );
+    assert!(
+        !project
+            .store_path
+            .join(run_name(run_id_from_index(MAX_TOTAL_RETAINED_RUNS)))
+            .exists()
+    );
+    assert_eq!(
+        fs::read_dir(&project.store_path).unwrap().count(),
+        1 + MAX_TOTAL_RETAINED_RUNS + MAX_ARCHIVE_BATCHES
+    );
+}

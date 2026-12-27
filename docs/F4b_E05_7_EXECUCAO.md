@@ -1,6 +1,6 @@
 # E05.7 — Execução controlada de arquivos experimental
 
-26/12/2026. Validada no recorte Windows comprovado. Gate E05 pendente; não distribuir
+26/12/2026. Validada no recorte Windows/Linux comprovado. Gate E05 pendente; não distribuir
 como versão pronta ou sandbox. E05.6 validada no recorte local
 observado (ver F4b_E05_6_BOOTSTRAP.md). Sem nova dependência, versão,
 lockfile ou sintaxe da linguagem.
@@ -101,11 +101,11 @@ possível; erro pós publicação ou falha de registro final não implica
 que efeitos tenham sido desfeitos. Um erro de runtime posterior
 pode conservar efeitos anteriores, inclusive stdout e arquivos
 novos. Não transação multi-arquivo nem exactly-once.
+Contrato histórico E05.7 (anterior à candidata E05.8):
 Histórico incerto/interrompido, inválido ou cheio impede admissão
 de um novo run; 16 runs por store, nenhuma rotação, limpeza
 automática, restauração ou retry. Não apagar journal para contornar
-bloqueio. Retenção operacional de longo prazo será decidida antes
-de promover o recurso.
+bloqueio. O autor aprovou arquivamento explícito limitado em E05.8; ver F4b_E05_8_ARQUIVO.md. Retenção ilimitada não foi aprovada.
 
 ## Teste manual proposto (somente dados fictícios)
 
@@ -155,12 +155,10 @@ O teste manual realizado não demonstra segurança contra adversário de SO,
 durabilidade após perda de energia, verificação criptográfica dos bytes
 ou capacidade de processar fontes/dados reais sem supervisão.
 
-Fmt --check, check/Clippy padrão e debug integral das duas builds ainda
-não constam de logs completos desta revisão. Tipo de FS e matriz Linux
-pendentes; sem prova de ausência de bugs. Não houve compilação no
-ambiente de elaboração; os resultados acima são logs locais do autor.
+E05.7: revisão d667788, Windows x86_64 MSVC (NTFS nas unidades do repositório e temporário) e Kali Linux x86_64 GNU (ext4, temporário de testes em ext4; /tmp do sistema em tmpfs); suites debug/release offline e builds padrão/experimental, fmt/check/Clippy aprovados. Windows: 751 ativos padrão e 770 com feature, um symlink ignorado e aprovado separadamente duas vezes; Linux: 751/770 ativos, nenhum ignorado. Três demonstrações Windows e uma Linux completas; cmp confirmou igualdade dos bytes no Linux. Resultados são locais, não auditoria independente.
+Sem prova de ausência de bugs. Não houve compilação no ambiente de elaboração; os resultados são logs locais do autor.
 
 Próximo gate: seguir [F4b_E05_HOMOLOGACAO.md](F4b_E05_HOMOLOGACAO.md):
-qualidade complementar, matriz Windows/Linux/FS, riscos e retenção.
+validação da candidata E05.8 nos dois sistemas, riscos residuais e retenção limitada.
 Sem distribuição ou promoção à build padrão até homologação e decisão
 do autor. Em caso de dúvida, manter bloqueio.
