@@ -1,0 +1,10 @@
+# F4c.2a syntax preview, not executable yet.
+show "antes"
+read clientes from: "entrada/clientes.csv" columns:
+    text id
+    int idade
+    bool ativo
+
+ativos = filter clientes where ativo == true
+show ativos
+save ativos to: "saida/ativos.csv"

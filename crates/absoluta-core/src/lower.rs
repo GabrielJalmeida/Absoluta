@@ -1,7 +1,7 @@
 use crate::source::Span;
 use crate::syntax::{
-    BinaryOp, Expr, ExprKind, NamedArgument, Parameter, Program, ScalarType, Stmt, StmtKind,
-    TextPart, UnaryOp,
+    BinaryOp, ColumnDecl, Expr, ExprKind, NamedArgument, Parameter, Program, ScalarType, Stmt,
+    StmtKind, TextPart, UnaryOp,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -100,6 +100,18 @@ pub enum LoweredExprKind {
         args: Vec<LoweredExpr>,
     },
 
+    TableRead {
+        path: Box<LoweredExpr>,
+        separator: Option<Box<LoweredExpr>>,
+        columns: Vec<ColumnDecl>,
+    },
+
+    Filter {
+        table: String,
+        table_span: Span,
+        predicate: Box<LoweredExpr>,
+    },
+
     NamedCommand {
         callee: String,
         first: Box<LoweredExpr>,
@@ -119,6 +131,26 @@ pub fn lower_program(program: Program) -> LoweredProgram {
 
 fn lower_statement(statement: Stmt) -> LoweredStmt {
     let kind = match statement.kind {
+        StmtKind::ReadTable {
+            name,
+            name_span,
+            path,
+            separator,
+            columns,
+            ..
+        } => LoweredStmtKind::Binding {
+            annotation: None,
+            name,
+            name_span,
+            value: LoweredExpr {
+                kind: LoweredExprKind::TableRead {
+                    path: Box::new(lower_expression(*path)),
+                    separator: separator.map(|value| Box::new(lower_expression(*value))),
+                    columns,
+                },
+                span: statement.span,
+            },
+        },
         StmtKind::Read {
             name,
             name_span,
@@ -273,6 +305,16 @@ fn lower_expression(expression: Expr) -> LoweredExpr {
         ExprKind::Group(inner) => {
             return lower_expression(*inner);
         }
+
+        ExprKind::Filter {
+            table,
+            table_span,
+            predicate,
+        } => LoweredExprKind::Filter {
+            table,
+            table_span,
+            predicate: Box::new(lower_expression(*predicate)),
+        },
 
         ExprKind::NamedCommand {
             callee,

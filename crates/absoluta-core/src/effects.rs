@@ -254,6 +254,43 @@ where
         Ok(false)
     }
 
+    // Preserve the left-to-right visiting order and the conservative
+    // route of each right operand, without one native frame per item
+    // in a long left-associative chain.
+    #[inline(never)]
+    fn operator_chain(
+        &mut self,
+        mut expression: &CheckedExpr,
+        condition: Condition,
+    ) -> Result<(), Diagnostic> {
+        let mut pending = Vec::new();
+        loop {
+            match &expression.kind {
+                CheckedExprKind::Binary { op, left, right } => {
+                    let route = if matches!(*op, BinaryOp::And | BinaryOp::Or) {
+                        Condition::May
+                    } else {
+                        condition
+                    };
+                    pending.push((right.as_ref(), route));
+                    expression = left;
+                }
+                CheckedExprKind::Index { target, index } => {
+                    pending.push((index.as_ref(), condition));
+                    expression = target;
+                }
+                _ => {
+                    self.expression(expression, condition)?;
+                    break;
+                }
+            }
+        }
+        while let Some((child, route)) = pending.pop() {
+            self.expression(child, route)?;
+        }
+        Ok(())
+    }
+
     fn expression(
         &mut self,
         expression: &CheckedExpr,
@@ -262,6 +299,13 @@ where
         // No wildcard: new expression kinds must explicitly define how
         // their children and effects participate in analysis.
         match &expression.kind {
+            CheckedExprKind::TableRead { .. } | CheckedExprKind::Filter { .. } => {
+                return Err(Diagnostic::error(
+                    DiagnosticCode::InternalError,
+                    "table analysis escaped the execution gate",
+                    Some(expression.span),
+                ));
+            }
             CheckedExprKind::Integer(_)
             | CheckedExprKind::Float(_)
             | CheckedExprKind::Text(_)
@@ -279,21 +323,11 @@ where
                     self.expression(item, condition)?;
                 }
             }
-            CheckedExprKind::Index { target, index } => {
-                self.expression(target, condition)?;
-                self.expression(index, condition)?;
+            CheckedExprKind::Index { .. } | CheckedExprKind::Binary { .. } => {
+                self.operator_chain(expression, condition)?;
             }
             CheckedExprKind::Unary { operand, .. } => {
                 self.expression(operand, condition)?;
-            }
-            CheckedExprKind::Binary { op, left, right } => {
-                self.expression(left, condition)?;
-                let route = if matches!(*op, BinaryOp::And | BinaryOp::Or) {
-                    Condition::May
-                } else {
-                    condition
-                };
-                self.expression(right, route)?;
             }
             CheckedExprKind::Call { callee, args } => {
                 for argument in args {
@@ -419,6 +453,18 @@ mod tests {
         let source = "fn teste():\n    ask bool resposta\n    return resposta\nif true:\n    x = 1\nelse if teste():\n    y = 2";
         assert_eq!(
             conditions(source),
+            vec![(Effect::ConsoleRead, Condition::May)]
+        );
+    }
+
+    #[test]
+    fn long_logical_spine_retains_conditional_effects() {
+        let text = format!(
+            "fn teste():\n    ask bool resposta\n    return resposta\nx = false{} and teste()",
+            " and true".repeat(125)
+        );
+        assert_eq!(
+            conditions(&text),
             vec![(Effect::ConsoleRead, Condition::May)]
         );
     }

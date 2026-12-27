@@ -1,4 +1,5 @@
 use crate::syntax::{BinaryOp, ScalarType, UnaryOp};
+use crate::table::SchemaId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Type {
@@ -8,10 +9,12 @@ pub enum Type {
     Bool,
     Unit,
     List(ScalarType),
+    Table(SchemaId),
 }
 
 impl Type {
-    /// The complete finite type universe currently supported by S2.
+    /// The finite S2 function-signature universe. Table schemas are program-local
+    /// and are not candidates for function parameter or return inference.
     pub const ALL: [Self; 9] = [
         Self::Int,
         Self::Float,
@@ -35,6 +38,7 @@ impl Type {
             Self::List(ScalarType::Float) => "List<Float>",
             Self::List(ScalarType::Text) => "List<Text>",
             Self::List(ScalarType::Bool) => "List<Bool>",
+            Self::Table(_) => "Table",
         }
     }
 
@@ -67,8 +71,15 @@ impl Type {
     pub fn is_printable(self) -> bool {
         matches!(
             self,
-            Self::Int | Self::Float | Self::Text | Self::Bool | Self::List(_)
+            Self::Int | Self::Float | Self::Text | Self::Bool | Self::List(_) | Self::Table(_)
         )
+    }
+
+    pub fn table_schema(self) -> Option<SchemaId> {
+        match self {
+            Self::Table(id) => Some(id),
+            _ => None,
+        }
     }
 
     pub fn unary_result(self, op: UnaryOp) -> Option<Self> {
@@ -104,7 +115,7 @@ impl Type {
             ) if left == right => Some(Self::Bool),
 
             (BinaryOp::Equal | BinaryOp::NotEqual, left, right)
-                if left == right && left != Self::Unit =>
+                if left == right && left != Self::Unit && left.table_schema().is_none() =>
             {
                 Some(Self::Bool)
             }

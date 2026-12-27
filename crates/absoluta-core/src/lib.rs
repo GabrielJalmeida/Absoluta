@@ -25,12 +25,14 @@ pub mod intent;
 pub mod interpreter;
 pub mod lower;
 pub mod resolve;
+pub mod table;
 pub mod types;
 pub mod value;
 
 pub use checker::{
-    CheckedExpr, CheckedExprKind, CheckedFunction, CheckedProgram, CheckedStmt, CheckedStmtKind,
-    check_program,
+    CheckedAnalysis, CheckedExpr, CheckedExprKind, CheckedFunction, CheckedProgram, CheckedStmt,
+    CheckedStmtKind, CheckedTableEquality, analyze_program, check_program, check_table_columns,
+    check_table_equality,
 };
 pub use diag::{Diagnostic, DiagnosticCode, Severity};
 pub use dry_run::{
@@ -53,13 +55,15 @@ pub use lower::{
 pub use parser::{ParseReport, parse_expression, parse_program, parse_program_report};
 pub use resolve::{
     AssignmentKind, FunctionId, ResolvedExpr, ResolvedExprKind, ResolvedFunction,
-    ResolvedParameter, ResolvedProgram, ResolvedStmt, ResolvedStmtKind, SlotId, resolve_program,
+    ResolvedParameter, ResolvedProgram, ResolvedStmt, ResolvedStmtKind, ResolvedTableEquality,
+    ResolvedTableFilter, SlotId, resolve_program,
 };
 pub use source::{FileId, MAX_SOURCE_BYTES, Position, SourceError, SourceFile, Span};
 pub use syntax::{
-    BinaryOp, CallStyle, Expr, ExprKind, FunctionDecl, NamedArgument, Parameter, Program,
-    ScalarType, Stmt, StmtKind, TextPart, UnaryOp,
+    BinaryOp, CallStyle, ColumnDecl, Expr, ExprKind, FunctionDecl, NamedArgument, Parameter,
+    Program, ScalarType, Stmt, StmtKind, TextPart, UnaryOp,
 };
+pub use table::SchemaId;
 pub use token::{Token, TokenKind};
 pub use types::Type;
 pub use value::{ListValue, Value};

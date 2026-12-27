@@ -92,7 +92,11 @@ financeira foi alterada pelo pacote.
 modos aprovados; release offline padrão 757 ativos, experimental
 783 ativos, 27/27 adapter_api dentro da experimental; zero falhas,
 1 symlink ignorado por suite. Debug integral, symlink explícito, builds
-release separados e E05.8 em outro SO ainda pendentes. Não contar
-as suítes padrão/feature como testes únicos somados. Ainda não há log
-da CI. A validação do YAML e sintaxe Python no ambiente de elaboração
+release separados não constam dos logs locais E05.8. Não contar
+as suítes padrão/feature como testes únicos somados. Na CI #1, o
+resumo comprova jobs obrigatórios verdes, não logs individuais. A validação do YAML e sintaxe Python no ambiente de elaboração
 não substitui a execução real do workflow e do Rust no GitHub.
+
+## Primeira execução confirmada
+
+Commit 6763265, push main, [Absoluta CI #1](https://github.com/GabrielJalmeida/Absoluta/actions/runs/52050570715) Success, duração total 4m05s, Ubuntu 24.04 e Windows 2025 verdes, macOS opcional não executado. Evidência: captura do autor. Consulta dos jobs pela API retornou 404; logs individuais, números exatos e FS dos runners não comprovados. O workflow está aprovado, não há alegação de segurança universal.

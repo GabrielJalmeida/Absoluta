@@ -1,0 +1,6 @@
+show "antes"
+read dados from: "entrada/dados.csv" columns:
+    text id
+    bool ativo
+
+saida = filter dados where inexistente == true

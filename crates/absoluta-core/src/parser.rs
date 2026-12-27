@@ -2,8 +2,8 @@ use crate::diag::{Diagnostic, DiagnosticCode};
 use crate::lexer::lex;
 use crate::source::{SourceFile, Span};
 use crate::syntax::{
-    BinaryOp, CallStyle, Expr, ExprKind, FunctionDecl, NamedArgument, Parameter, Program,
-    ScalarType, Stmt, StmtKind, TextPart, UnaryOp,
+    BinaryOp, CallStyle, ColumnDecl, Expr, ExprKind, FunctionDecl, NamedArgument, Parameter,
+    Program, ScalarType, Stmt, StmtKind, TextPart, UnaryOp,
 };
 use crate::token::{Token, TokenKind};
 
@@ -434,7 +434,10 @@ impl Parser<'_> {
 
         if matches!(
             &statement.kind,
-            StmtKind::If { .. } | StmtKind::For { .. } | StmtKind::Function(_)
+            StmtKind::If { .. }
+                | StmtKind::For { .. }
+                | StmtKind::Function(_)
+                | StmtKind::ReadTable { .. }
         ) {
             return Ok(statement);
         }
@@ -836,6 +839,141 @@ impl Parser<'_> {
             })
     }
 
+    /// The new words remain ordinary identifiers outside their contextual
+    /// grammar positions, preserving S1/S2 variable and function names.
+    fn contextual_at(&self, offset: usize, word: &str) -> bool {
+        self.tokens.get(self.cursor + offset).is_some_and(|token| {
+            token.kind == TokenKind::Identifier && self.source.slice(token.span) == Some(word)
+        })
+    }
+
+    fn option_at(&self, word: &str) -> bool {
+        self.contextual_at(0, word)
+            && self
+                .peek_next()
+                .is_some_and(|token| token.kind == TokenKind::Colon)
+    }
+
+    fn read_binding_start(&self) -> bool {
+        self.contextual_at(0, "read")
+            && self
+                .peek_next()
+                .is_some_and(|token| token.kind == TokenKind::Identifier)
+            && self.contextual_at(2, "from")
+            && self
+                .tokens
+                .get(self.cursor + 3)
+                .is_some_and(|token| token.kind == TokenKind::Colon)
+    }
+
+    fn read_binding(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
+        let first = self.advance()?;
+        let name_token = self.expect_token(TokenKind::Identifier, "expected read binding name")?;
+        let name = self.token_text(name_token)?;
+        let from = self.advance()?;
+        if name_token.span.end_byte() >= from.span.start_byte() {
+            return Err(syntax_error("expected space before from:", from.span));
+        }
+        self.expect_token(TokenKind::Colon, "expected ':' after from")?;
+        // Same expression grammar and nesting accounting as named commands.
+        let path = self.expression(0, depth + 1, false)?.expr;
+        let mut end = path.span;
+        let separator = if self.option_at("separator") {
+            let label = self.advance()?;
+            if end.end_byte() >= label.span.start_byte() {
+                return Err(syntax_error("expected space before separator:", label.span));
+            }
+            self.advance()?; // colon
+            let expr = self.expression(0, depth + 1, false)?.expr;
+            end = expr.span;
+            Some(Box::new(expr))
+        } else {
+            None
+        };
+
+        if !self.option_at("columns") {
+            if separator.is_some() {
+                return Err(syntax_error(
+                    "separator: requires a columns: table declaration",
+                    end,
+                ));
+            }
+            return Ok(Stmt {
+                kind: StmtKind::Read {
+                    name,
+                    name_span: name_token.span,
+                    from_span: from.span,
+                    path: Box::new(path),
+                },
+                span: self.join_spans(first.span, end)?,
+            });
+        }
+
+        let label = self.advance()?;
+        if end.end_byte() >= label.span.start_byte() {
+            return Err(syntax_error("expected space before columns:", label.span));
+        }
+        if depth >= MAX_PARSE_NESTING - 1 {
+            return Err(syntax_error("block nesting limit exceeded", label.span));
+        }
+        self.expect_token(TokenKind::Colon, "expected ':' after columns")?;
+        self.expect_token(TokenKind::Newline, "expected newline after columns:")?;
+        self.skip_newlines()?;
+        self.expect_token(TokenKind::Indent, "expected indented column declarations")?;
+
+        let mut columns = Vec::new();
+        self.skip_newlines()?;
+        while self.peek()?.kind != TokenKind::Dedent {
+            let token = self.peek()?;
+            if columns.len() >= crate::table::MAX_COLUMNS {
+                return Err(syntax_error(
+                    "column declaration limit exceeded",
+                    token.span,
+                ));
+            }
+            let type_token = self.expect_token(TokenKind::Identifier, "expected column type")?;
+            let kind =
+                ScalarType::from_keyword(&self.token_text(type_token)?).ok_or_else(|| {
+                    syntax_error(
+                        "expected int, float, text or bool column type",
+                        type_token.span,
+                    )
+                })?;
+            let column = self.expect_token(TokenKind::Identifier, "expected column name")?;
+            let column_name = self.token_text(column)?;
+            columns.push(ColumnDecl {
+                kind,
+                type_span: type_token.span,
+                name: column_name,
+                name_span: column.span,
+            });
+            end = column.span;
+            let next = self.peek()?;
+            if !matches!(next.kind, TokenKind::Newline | TokenKind::Dedent) {
+                return Err(syntax_error(
+                    "expected one column declaration per line",
+                    next.span,
+                ));
+            }
+            self.skip_newlines()?;
+        }
+        if columns.is_empty() {
+            return Err(syntax_error("columns: cannot be empty", label.span));
+        }
+        self.advance()?; // dedent: same boundary convention as if/for/fn
+        Ok(Stmt {
+            kind: StmtKind::ReadTable {
+                name,
+                name_span: name_token.span,
+                from_span: from.span,
+                path: Box::new(path),
+                separator,
+                columns,
+            },
+            span: self.join_spans(first.span, end)?,
+        })
+    }
+
     fn statement(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
         let first = self.peek()?;
 
@@ -867,6 +1005,10 @@ impl Parser<'_> {
                 });
             }
             return Err(syntax_error("expected statement", first.span));
+        }
+
+        if self.read_binding_start() {
+            return self.read_binding(depth);
         }
 
         // Type prefixes are contextual: only a type followed by NAME =.
@@ -1008,6 +1150,42 @@ impl Parser<'_> {
 
     fn rhs(&mut self, statement_position: bool, nesting: usize) -> Result<ParsedExpr, Diagnostic> {
         let first = self.peek()?;
+
+        // filter NAME where EXPR is a contextual command form, not a
+        // globally reserved keyword or a new expression language.
+        if self.contextual_at(0, "filter")
+            && self
+                .peek_next()
+                .is_some_and(|token| token.kind == TokenKind::Identifier)
+            && self.contextual_at(2, "where")
+        {
+            self.advance()?; // filter
+            let table = self.advance()?;
+            let where_token = self.advance()?;
+            if first.span.end_byte() >= table.span.start_byte()
+                || table.span.end_byte() >= where_token.span.start_byte()
+            {
+                return Err(syntax_error(
+                    "expected space around where",
+                    where_token.span,
+                ));
+            }
+            let predicate = self.expression(0, nesting + 1, false)?;
+            let span = self.join_spans(first.span, predicate.expr.span)?;
+            let depth = predicate.depth + 1;
+            if nesting + depth > MAX_EXPR_DEPTH {
+                return Err(syntax_error("expression depth limit exceeded", span));
+            }
+            return make_expr(
+                ExprKind::Filter {
+                    table: self.token_text(table)?,
+                    table_span: table.span,
+                    predicate: Box::new(predicate.expr),
+                },
+                span,
+                depth,
+            );
+        }
 
         let starts_command_argument = self.peek_next().is_some_and(|token| {
             let separated = first.span.end_byte() < token.span.start_byte();
@@ -2365,17 +2543,29 @@ mod tests {
             }
         }
 
-        fn execute(text: &str) -> String {
+        fn execute(case: &str, text: &str) -> String {
+            // These are breadcrumbs for diagnosing a native stack overflow.
+            // They are captured normally and visible under --nocapture.
+            eprintln!("depth regression [{case}]: parse");
             let program = parse_program_text(text).unwrap();
-            let resolved = crate::resolve_program(crate::lower_program(program)).unwrap();
+            eprintln!("depth regression [{case}]: lower");
+            let lowered = crate::lower_program(program);
+            eprintln!("depth regression [{case}]: resolve");
+            let resolved = crate::resolve_program(lowered).unwrap();
+            eprintln!("depth regression [{case}]: check");
             let checked = crate::check_program(resolved).unwrap();
             let mut host = OutputHost::default();
+            eprintln!("depth regression [{case}]: execute");
             crate::run_program(&checked, &mut host, crate::RuntimeLimits::default()).unwrap();
+            eprintln!("depth regression [{case}]: completed");
             host.output
         }
 
         let chain = format!("total = {}1\nshow total", "1+".repeat(MAX_EXPR_DEPTH - 1));
-        assert_eq!(execute(&chain), format!("{MAX_EXPR_DEPTH}\n"));
+        assert_eq!(
+            execute("arithmetic chain", &chain),
+            format!("{MAX_EXPR_DEPTH}\n")
+        );
 
         let mut nested = String::from("total = 0\n");
         let blocks = MAX_PARSE_NESTING / 2;
@@ -2391,7 +2581,7 @@ mod tests {
             ")".repeat(groups)
         ));
         nested.push_str("show total");
-        assert_eq!(execute(&nested), "1\n");
+        assert_eq!(execute("nested groups and blocks", &nested), "1\n");
     }
 
     #[test]

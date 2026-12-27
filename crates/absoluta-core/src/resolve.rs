@@ -6,7 +6,8 @@ use crate::lower::{
     LoweredExpr, LoweredExprKind, LoweredFunction, LoweredProgram, LoweredStmt, LoweredStmtKind,
 };
 use crate::source::Span;
-use crate::syntax::{BinaryOp, ScalarType, TextPart, UnaryOp};
+use crate::syntax::{BinaryOp, ColumnDecl, NamedArgument, ScalarType, TextPart, UnaryOp};
+use crate::table::{MAX_SCHEMAS, Schema, SchemaId, Separator};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlotId(usize);
@@ -40,6 +41,14 @@ pub struct ResolvedProgram {
     pub functions: Vec<ResolvedFunction>,
     // Dependency order: all callees before their callers.
     pub function_order: Vec<FunctionId>,
+    pub(crate) table_schemas: Vec<Schema>,
+    pub(crate) first_table_span: Option<Span>,
+}
+
+impl ResolvedProgram {
+    pub fn table_schemas(&self) -> &[Schema] {
+        &self.table_schemas
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -118,6 +127,14 @@ pub struct ResolvedExpr {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ResolvedExprKind {
+    TableRead {
+        schema: SchemaId,
+        separator: Separator,
+        path: Box<ResolvedExpr>,
+    },
+    // Keep the table-specific span and predicate off the scalar expression
+    // enum's stack payload. The box replaces the previous predicate box.
+    Filter(Box<ResolvedTableFilter>),
     Integer(String),
     Float(String),
     Text(String),
@@ -153,7 +170,24 @@ pub enum ResolvedExprKind {
     },
 }
 
+/// The schema resolves the column name, not the lexical variable scope.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ResolvedTableEquality {
+    pub(crate) column: String,
+    pub(crate) column_span: Span,
+    pub(crate) constant: ResolvedExpr,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ResolvedTableFilter {
+    pub table: SlotId,
+    pub table_span: Span,
+    pub predicate: ResolvedTableEquality,
+}
+
 struct Resolver<'a> {
+    table_schemas: Vec<Schema>,
+    first_table_span: Option<Span>,
     // Names are visible only within their lexical scope and its children.
     scopes: Vec<HashMap<String, SlotId>>,
     // IDs remain unique across all branches in this frame.
@@ -217,6 +251,8 @@ pub fn resolve_program(program: LoweredProgram) -> Result<ResolvedProgram, Diagn
         slot_count: resolver.slot_count,
         functions,
         function_order,
+        table_schemas: resolver.table_schemas,
+        first_table_span: resolver.first_table_span,
     })
 }
 
@@ -352,6 +388,8 @@ fn dependency_order(
 impl<'a> Resolver<'a> {
     fn new(functions: &'a HashMap<String, FunctionId>, in_function: bool) -> Self {
         Self {
+            table_schemas: Vec::new(),
+            first_table_span: None,
             scopes: vec![HashMap::new()],
             slot_count: 0,
             functions,
@@ -580,10 +618,199 @@ impl<'a> Resolver<'a> {
         })
     }
 
+    // Non-scalar work must not reserve locals in every recursive arithmetic
+    // expression frame in debug builds.
+    #[inline(never)]
+    fn resolve_table_read(
+        &mut self,
+        path: LoweredExpr,
+        separator: Option<&LoweredExpr>,
+        columns: &[ColumnDecl],
+        span: Span,
+    ) -> Result<ResolvedExprKind, Diagnostic> {
+        if self.in_function {
+            return Err(Diagnostic::error(
+                DiagnosticCode::UnsupportedFeature,
+                "table declarations inside functions are not supported yet",
+                Some(span),
+            ));
+        }
+        let (schema, separator) = crate::checker::check_table_columns(columns, separator, span)?;
+        let path = Box::new(self.expression(path)?);
+        let index = if let Some(index) = self.table_schemas.iter().position(|item| item == &schema)
+        {
+            index
+        } else {
+            if self.table_schemas.len() >= MAX_SCHEMAS {
+                return Err(Diagnostic::error(
+                    DiagnosticCode::TypeMismatch,
+                    "distinct table schema limit exceeded",
+                    Some(span),
+                ));
+            }
+            let index = self.table_schemas.len();
+            self.table_schemas.push(schema);
+            index
+        };
+        let id = SchemaId::from_index(index).ok_or_else(|| {
+            Diagnostic::error(
+                DiagnosticCode::InternalError,
+                "table schema index overflow",
+                Some(span),
+            )
+        })?;
+        if self.first_table_span.is_none() {
+            self.first_table_span = Some(span);
+        }
+        Ok(ResolvedExprKind::TableRead {
+            schema: id,
+            separator,
+            path,
+        })
+    }
+
+    #[inline(never)]
+    fn resolve_table_filter(
+        &self,
+        table: &str,
+        table_span: Span,
+        predicate: LoweredExpr,
+        span: Span,
+    ) -> Result<ResolvedExprKind, Diagnostic> {
+        if self.in_function {
+            return Err(Diagnostic::error(
+                DiagnosticCode::UnsupportedFeature,
+                "table filtering inside functions is not supported yet",
+                Some(span),
+            ));
+        }
+        let table = self.lookup(table).ok_or_else(|| {
+            Diagnostic::error(
+                DiagnosticCode::UndefinedName,
+                "undefined table binding",
+                Some(table_span),
+            )
+        })?;
+        let predicate = crate::checker::resolve_table_equality(predicate)?;
+        Ok(ResolvedExprKind::Filter(Box::new(ResolvedTableFilter {
+            table,
+            table_span,
+            predicate,
+        })))
+    }
+
+    #[inline(never)]
+    fn resolve_named_call(
+        &mut self,
+        callee: String,
+        first: LoweredExpr,
+        options: Vec<NamedArgument<LoweredExpr>>,
+        span: Span,
+    ) -> Result<ResolvedExprKind, Diagnostic> {
+        let builtin = Builtin::lookup(&callee).ok_or_else(|| {
+            let (code, message) =
+                if self.functions.contains_key(&callee) || self.lookup(&callee).is_some() {
+                    (
+                        DiagnosticCode::InvalidSignature,
+                        "named command options require a supported builtin",
+                    )
+                } else {
+                    (
+                        DiagnosticCode::UndefinedName,
+                        "undefined callable in named command",
+                    )
+                };
+            Diagnostic::error(code, message, Some(span))
+        })?;
+        let spec = builtin.spec();
+        if spec.command_options.is_empty() || options.len() != spec.command_options.len() {
+            return Err(Diagnostic::error(
+                DiagnosticCode::InvalidSignature,
+                format!("invalid named options for '{}'", spec.name),
+                Some(span),
+            ));
+        }
+        for (option, expected) in options.iter().zip(spec.command_options) {
+            if option.name != *expected {
+                return Err(Diagnostic::error(
+                    DiagnosticCode::InvalidSignature,
+                    format!("expected command option '{expected}:'"),
+                    Some(option.name_span),
+                ));
+            }
+        }
+        let mut args = Vec::with_capacity(1 + options.len());
+        args.push(self.expression(first)?);
+        for option in options {
+            args.push(self.expression(option.value)?);
+        }
+        Ok(ResolvedExprKind::Call {
+            callee: builtin,
+            args,
+        })
+    }
+
+    #[inline(never)]
+    fn resolve_call(
+        &mut self,
+        callee: String,
+        args: Vec<LoweredExpr>,
+        span: Span,
+    ) -> Result<ResolvedExprKind, Diagnostic> {
+        let builtin = Builtin::lookup(&callee);
+        let function = self.functions.get(&callee).copied();
+        if builtin.is_none() && function.is_none() {
+            let diagnostic = if self.lookup(&callee).is_some() {
+                Diagnostic::error(
+                    DiagnosticCode::InvalidSignature,
+                    format!("'{callee}' is not callable"),
+                    Some(span),
+                )
+            } else {
+                Diagnostic::error(
+                    DiagnosticCode::UndefinedName,
+                    format!("undefined function '{callee}'"),
+                    Some(span),
+                )
+            };
+            return Err(diagnostic);
+        }
+
+        let args = args
+            .into_iter()
+            .map(|argument| self.expression(argument))
+            .collect::<Result<Vec<_>, _>>()?;
+
+        Ok(if let Some(callee) = builtin {
+            ResolvedExprKind::Call { callee, args }
+        } else if let Some(callee) = function {
+            if self.in_function {
+                self.calls.push((callee, span));
+            }
+            ResolvedExprKind::FunctionCall { callee, args }
+        } else {
+            return Err(Diagnostic::error(
+                DiagnosticCode::InternalError,
+                "missing resolved callable",
+                Some(span),
+            ));
+        })
+    }
+
     fn expression(&mut self, expression: LoweredExpr) -> Result<ResolvedExpr, Diagnostic> {
         let LoweredExpr { kind, span } = expression;
 
         let kind = match kind {
+            LoweredExprKind::TableRead {
+                path,
+                separator,
+                columns,
+            } => self.resolve_table_read(*path, separator.as_deref(), &columns, span)?,
+            LoweredExprKind::Filter {
+                table,
+                table_span,
+                predicate,
+            } => self.resolve_table_filter(&table, table_span, *predicate, span)?,
             LoweredExprKind::Integer(value) => ResolvedExprKind::Integer(value),
             LoweredExprKind::Float(value) => ResolvedExprKind::Float(value),
 
@@ -653,90 +880,8 @@ impl<'a> Resolver<'a> {
                 callee,
                 first,
                 options,
-            } => {
-                let builtin = Builtin::lookup(&callee).ok_or_else(|| {
-                    let (code, message) =
-                        if self.functions.contains_key(&callee) || self.lookup(&callee).is_some() {
-                            (
-                                DiagnosticCode::InvalidSignature,
-                                "named command options require a supported builtin",
-                            )
-                        } else {
-                            (
-                                DiagnosticCode::UndefinedName,
-                                "undefined callable in named command",
-                            )
-                        };
-                    Diagnostic::error(code, message, Some(span))
-                })?;
-                let spec = builtin.spec();
-                if spec.command_options.is_empty() || options.len() != spec.command_options.len() {
-                    return Err(Diagnostic::error(
-                        DiagnosticCode::InvalidSignature,
-                        format!("invalid named options for '{}'", spec.name),
-                        Some(span),
-                    ));
-                }
-                for (option, expected) in options.iter().zip(spec.command_options) {
-                    if option.name != *expected {
-                        return Err(Diagnostic::error(
-                            DiagnosticCode::InvalidSignature,
-                            format!("expected command option '{expected}:'"),
-                            Some(option.name_span),
-                        ));
-                    }
-                }
-                let mut args = Vec::with_capacity(1 + options.len());
-                args.push(self.expression(*first)?);
-                for option in options {
-                    args.push(self.expression(option.value)?);
-                }
-                ResolvedExprKind::Call {
-                    callee: builtin,
-                    args,
-                }
-            }
-
-            LoweredExprKind::Call { callee, args } => {
-                let builtin = Builtin::lookup(&callee);
-                let function = self.functions.get(&callee).copied();
-                if builtin.is_none() && function.is_none() {
-                    let diagnostic = if self.lookup(&callee).is_some() {
-                        Diagnostic::error(
-                            DiagnosticCode::InvalidSignature,
-                            format!("'{callee}' is not callable"),
-                            Some(span),
-                        )
-                    } else {
-                        Diagnostic::error(
-                            DiagnosticCode::UndefinedName,
-                            format!("undefined function '{callee}'"),
-                            Some(span),
-                        )
-                    };
-                    return Err(diagnostic);
-                }
-
-                let args = args
-                    .into_iter()
-                    .map(|argument| self.expression(argument))
-                    .collect::<Result<Vec<_>, _>>()?;
-
-                if let Some(callee) = builtin {
-                    ResolvedExprKind::Call { callee, args }
-                } else if let Some(callee) = function {
-                    if self.in_function {
-                        self.calls.push((callee, span));
-                    }
-                    ResolvedExprKind::FunctionCall { callee, args }
-                } else {
-                    return Err(Diagnostic::error(
-                        DiagnosticCode::InternalError,
-                        "missing resolved callable",
-                        Some(span),
-                    ));
-                }
-            }
+            } => self.resolve_named_call(callee, *first, options, span)?,
+            LoweredExprKind::Call { callee, args } => self.resolve_call(callee, args, span)?,
         };
 
         Ok(ResolvedExpr { kind, span })

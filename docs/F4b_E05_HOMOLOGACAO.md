@@ -1,8 +1,8 @@
 # E05 — Matriz de homologação e retenção
 
 27/12/2026 · baseline 4.0 · E05.7 validada no recorte Windows/Linux;
-E05.8 release Windows validada; CI e gate pendentes.
-**Gate E05 aberto. Não habilitar a rota por padrão nem distribuir.**
+E05.8 release Windows validada; CI #1 verde; E05 encerrada no recorte experimental.
+**Gate E05 encerrado no recorte experimental controlado. Não habilitar a rota por padrão nem distribuir.**
 
 ## Evidência E05.7 — d667788
 
@@ -33,13 +33,13 @@ Autor aprovou arquivamento explícito de lotes selados conhecidos,
 sem eliminar os originais nem reutilizar IDs. Implementação candidata:
 16 runs ativos, até 16 lotes arquivados, teto de 272 runs por store.
 A manutenção não libera espaço físico nem concede acesso de script;
-ver [contrato](F4b_E05_8_ARQUIVO.md). Antes de aprovar, completar a matriz via CI Windows/Linux e smoke do executável.
+ver [contrato](F4b_E05_8_ARQUIVO.md). CI #1 posteriormente verde; parecer restrito disponível, sem aprovar promoção.
 
-27/12/2026: Windows local E05.8 — cargo fmt, cargo check padrão e Clippy padrão/experimental aprovados; release offline 757 ativos padrão e 783 com feature, zero falhas, 1 symlink ignorado por suite; adapter_api 27/27 (incluídos nos 783). Debug integral, fmt --check, symlink separado, builds release separados e Linux/CI desta revisão ainda pendentes.
+27/12/2026: Windows local E05.8 — cargo fmt, cargo check padrão e Clippy padrão/experimental aprovados; release offline 757 ativos padrão e 783 com feature, zero falhas, 1 symlink ignorado por suite; adapter_api 27/27 (incluídos nos 783). Debug integral, fmt --check, symlink separado e builds release separados não constam do log local; CI #1 posteriormente verde nos dois jobs obrigatórios, sem logs individuais nesta revisão.
 
 ## Matriz de regressão E05.8
 
-CI aprovada pelo autor em 27/12/2026: automatizar Windows/Linux no GitHub Actions para cada push em main e PR para main; macOS opcional sob execução manual. Workflow e smoke real preparados, primeira execução remota pendente. Kali permanece para testes específicos de segurança/FS. Repositório privado e feature de arquivos continuam restritos.
+CI aprovada pelo autor em 27/12/2026: automatizar Windows/Linux no GitHub Actions para cada push em main e PR para main; macOS opcional sob execução manual. Workflow e smoke sintético versionados em 6763265. CI #1: Success (Ubuntu 24.04 e Windows 2025, macOS opcional não executado, 4m05s), conforme captura do autor; logs individuais e FS dos runners não acessíveis. Kali permanece para testes específicos de segurança/FS. Repositório privado e feature de arquivos continuam restritos.
 
 Não mudar toolchain nem Cargo.lock. O workflow registra sistema, FS e versão,
 prepara dependências online e valida offline. O smoke substitui a
@@ -65,8 +65,8 @@ cargo build -p absoluta-cli --features experimental-files --release --locked --o
 ```
 
 Windows release local: 757 ativos padrão e 783 feature, adapter_api
-27/27. Confirmar debug, release e teste explícito de symlink na CI;
-confirmar totais Linux conforme cfg. O smoke executa read/save e archive
+27/27. CI #1 verde no resumo dos dois jobs; logs individuais (totais,
+FS e etapas específicas) ainda não obtidos. O smoke executa read/save e archive
 no binário novo, valida bytes e preservação de journal nos runners.
 Não instalar binário experimental global nem pular testes negativos.
 Anotar erros e não promover até correção e validação.
@@ -89,4 +89,8 @@ Anotar erros e não promover até correção e validação.
 - Antes de promoção: validar candidata, revisão de riscos residuais
   e critérios de suporte explícitos, decisão do autor. Não anunciar
   segurança universal. Abertura pública permanece sujeita ao gate F5.
-  F4c depende do gate E05 e da revisão comparativa de dados aprovada.
+  F4c pura/experimental autorizada pelo autor após revisão comparativa e E05 restrito; promoção continua separada.
+
+## Parecer atual
+
+Ver [F4b_E05_PARECER.md](F4b_E05_PARECER.md): recomendar encerramento apenas no recorte experimental para desenvolvimento F4c, aprovado pelo autor em 27/12/2026. Promoção e distribuição permanecem bloqueadas.

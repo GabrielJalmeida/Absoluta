@@ -26,6 +26,8 @@ impl Effect {
 pub enum ArgumentTypes {
     Printable,
     List,
+    ListOrTable,
+    TextOrTable,
     Exact(Type),
 }
 
@@ -34,8 +36,17 @@ impl ArgumentTypes {
         match self {
             Self::Printable => ty.is_printable(),
             Self::List => ty.list_element().is_some(),
+            Self::ListOrTable => ty.list_element().is_some() || ty.table_schema().is_some(),
+            Self::TextOrTable => ty == Type::Text || ty.table_schema().is_some(),
             Self::Exact(expected) => ty == expected,
         }
+    }
+
+    pub(crate) fn accepts_table(self) -> bool {
+        matches!(
+            self,
+            Self::Printable | Self::ListOrTable | Self::TextOrTable | Self::Exact(Type::Table(_))
+        )
     }
 
     /// Only a concrete expected list type can determine the element
@@ -101,7 +112,7 @@ static SHOW: BuiltinSpec = BuiltinSpec {
     name: "show",
     parameters: &[ParameterSpec {
         types: ArgumentTypes::Printable,
-        diagnostic: "show expects Int, Float, Text, Bool or a list",
+        diagnostic: "show expects Int, Float, Text, Bool, a list or a table",
     }],
     result: Type::Unit,
     effects: &[Effect::ConsoleWrite],
@@ -111,8 +122,8 @@ static SHOW: BuiltinSpec = BuiltinSpec {
 static LEN: BuiltinSpec = BuiltinSpec {
     name: "len",
     parameters: &[ParameterSpec {
-        types: ArgumentTypes::List,
-        diagnostic: "len expects a list",
+        types: ArgumentTypes::ListOrTable,
+        diagnostic: "len expects a list or a table",
     }],
     result: Type::Int,
     effects: &[],
@@ -136,8 +147,8 @@ static SAVE: BuiltinSpec = BuiltinSpec {
     name: "save",
     parameters: &[
         ParameterSpec {
-            types: ArgumentTypes::Exact(Type::Text),
-            diagnostic: "save expects Text content",
+            types: ArgumentTypes::TextOrTable,
+            diagnostic: "save expects Text or a table",
         },
         ParameterSpec {
             types: ArgumentTypes::Exact(Type::Text),

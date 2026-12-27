@@ -1,0 +1,12 @@
+# Historical F4c.1 entry point; canonical implementation now lives in Core.
+[package]
+name = "absoluta-csv-poc"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+resolver = "3"
+
+[dependencies]
+absoluta-core = { path = "../../crates/absoluta-core" }

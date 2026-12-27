@@ -1,6 +1,6 @@
 # E05.8 — Arquivamento explícito de histórico experimental
 
-27/12/2026 · decisão do autor aprovada; release Windows validada; CI pendente.
+27/12/2026 · decisão do autor aprovada; release Windows validada; CI #1 verde; promoção pendente.
 Base confirmada: d667788; E05.7 validada em Windows/NTFS e Kali Linux/ext4.
 Sem mudança de sintaxe, grants, dependências ou Cargo.lock. Feature não padrão.
 
@@ -61,9 +61,9 @@ dois lotes, setup/cheio, interrupção, truncamento/alias, falta de marker
 ou original, stopped conhecido, vínculo estrangeiro e original alterado.
 Teste existente de CLI padrão ampliado para rejeitar archive.
 
-27/12/2026: Windows local E05.8 — cargo fmt, cargo check padrão e Clippy padrão/experimental aprovados; release offline 757 ativos padrão e 783 com feature, zero falhas, 1 symlink ignorado por suite; adapter_api 27/27 (incluídos nos 783). Debug integral, fmt --check, symlink separado, builds release separados e Linux/CI desta revisão ainda pendentes.
+27/12/2026: Windows local E05.8 — cargo fmt, cargo check padrão e Clippy padrão/experimental aprovados; release offline 757 ativos padrão e 783 com feature, zero falhas, 1 symlink ignorado por suite; adapter_api 27/27 (incluídos nos 783). Debug integral, fmt --check, symlink separado e builds release separados não constam do log local; CI #1 posteriormente verde nos dois jobs obrigatórios, sem logs individuais nesta revisão.
 
-Executar a matriz restante por [CI](CI.md) e consultar [homologação](F4b_E05_HOMOLOGACAO.md).
+CI #1 verde no resumo; consultar [homologação](F4b_E05_HOMOLOGACAO.md) e [parecer](F4b_E05_PARECER.md).
 
 ## Demonstração smoke (automatizada na CI)
 
@@ -77,4 +77,4 @@ mais com -r, conferir #17 e preservação dos 16 originais. O smoke automatizado
 Windows/Linux e confere os originais byte a byte. Verificar FS nos logs. Não usar o binário global.
 Não manipular o journal para fazer essa demonstração passar.
 
-Gate E05 permanece pendente de evidências e revisão explícita dos riscos.
+Gate E05: parecer para encerramento restrito em F4c, aprovado pelo autor em 27/12/2026; promoção segue bloqueada.

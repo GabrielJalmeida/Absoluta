@@ -30,6 +30,9 @@ const LIST_BOOL: Domain = BOOL << LIST_SHIFT;
 const LIST_FLOAT: Domain = FLOAT << LIST_SHIFT;
 const VALUE: Domain = SCALAR | LIST;
 const ALL: Domain = VALUE | UNIT;
+// One kind bit for root-frame table values, not a candidate for inferred
+// function signatures. Exact schema identity is checked sequentially.
+const TABLE: Domain = 1 << 9;
 
 fn domain(ty: Type) -> Domain {
     match ty {
@@ -39,6 +42,7 @@ fn domain(ty: Type) -> Domain {
         Type::Bool => BOOL,
         Type::Unit => UNIT,
         Type::List(element) => domain(Type::from_scalar(element)) << LIST_SHIFT,
+        Type::Table(_) => TABLE,
     }
 }
 
@@ -46,7 +50,9 @@ fn argument_domain(types: ArgumentTypes) -> Domain {
     Type::ALL
         .into_iter()
         .filter(|ty| types.accepts(*ty))
-        .fold(0, |mask, ty| mask | domain(ty))
+        .fold(if types.accepts_table() { TABLE } else { 0 }, |mask, ty| {
+            mask | domain(ty)
+        })
 }
 
 fn unique_type(mask: Domain) -> Option<Type> {
@@ -137,8 +143,13 @@ impl Graph {
     }
 
     fn frame(&mut self, slot_count: usize, result: Option<Var>) -> Frame {
+        let mask = if result.is_none() {
+            VALUE | TABLE
+        } else {
+            VALUE
+        };
         Frame {
-            slots: (0..slot_count).map(|_| self.variable(VALUE)).collect(),
+            slots: (0..slot_count).map(|_| self.variable(mask)).collect(),
             result,
         }
     }
@@ -234,6 +245,101 @@ impl Graph {
         Ok(())
     }
 
+    // Visit a potentially long left spine iteratively. Constraint creation
+    // still follows the original left, right, operator order.
+    #[inline(never)]
+    fn operator_chain(
+        &mut self,
+        mut expr: &ResolvedExpr,
+        frame: &Frame,
+        functions: &[FunctionVars],
+    ) -> Result<Var, Diagnostic> {
+        enum Pending<'a> {
+            Binary {
+                op: BinaryOp,
+                left_span: Span,
+                right: &'a ResolvedExpr,
+                span: Span,
+            },
+            Index {
+                index: &'a ResolvedExpr,
+                span: Span,
+            },
+        }
+        let mut pending = Vec::new();
+        let mut value = loop {
+            match &expr.kind {
+                ResolvedExprKind::Binary { op, left, right } => {
+                    pending.push(Pending::Binary {
+                        op: *op,
+                        left_span: left.span,
+                        right,
+                        span: expr.span,
+                    });
+                    expr = left;
+                }
+                ResolvedExprKind::Index { target, index } => {
+                    pending.push(Pending::Index {
+                        index,
+                        span: expr.span,
+                    });
+                    expr = target;
+                }
+                _ => break self.expression(expr, frame, functions)?,
+            }
+        };
+
+        while let Some(operation) = pending.pop() {
+            value = match operation {
+                Pending::Binary {
+                    op,
+                    left_span,
+                    right,
+                    span,
+                } => {
+                    let a = value;
+                    let b = self.expression(right, frame, functions)?;
+                    self.equal(a, b, span, "binary operands require compatible types");
+                    let (operand_mask, result_mask) = match op {
+                        BinaryOp::Add => (NUMERIC | TEXT, NUMERIC | TEXT),
+                        BinaryOp::Subtract
+                        | BinaryOp::Multiply
+                        | BinaryOp::Divide
+                        | BinaryOp::Remainder => (NUMERIC, NUMERIC),
+                        BinaryOp::Less
+                        | BinaryOp::LessEqual
+                        | BinaryOp::Greater
+                        | BinaryOp::GreaterEqual => (NUMERIC, BOOL),
+                        BinaryOp::Equal | BinaryOp::NotEqual => (VALUE, BOOL),
+                        BinaryOp::And | BinaryOp::Or => (BOOL, BOOL),
+                    };
+                    self.require(a, operand_mask, left_span, "invalid left operand type")?;
+                    self.require(b, operand_mask, right.span, "invalid right operand type")?;
+                    let result = self.variable(result_mask);
+                    if matches!(
+                        op,
+                        BinaryOp::Add
+                            | BinaryOp::Subtract
+                            | BinaryOp::Multiply
+                            | BinaryOp::Divide
+                            | BinaryOp::Remainder
+                    ) {
+                        self.equal(result, a, span, "arithmetic result must match its operands");
+                    }
+                    result
+                }
+                Pending::Index { index, span } => {
+                    let subscript = self.expression(index, frame, functions)?;
+                    self.require(subscript, INT, index.span, "list index must be Int")?;
+                    let result = self.variable(SCALAR);
+                    self.element(value, result, span);
+                    result
+                }
+            };
+        }
+        Ok(value)
+    }
+
     fn expression(
         &mut self,
         expr: &ResolvedExpr,
@@ -242,6 +348,16 @@ impl Graph {
     ) -> Result<Var, Diagnostic> {
         let span = expr.span;
         let id = match &expr.kind {
+            ResolvedExprKind::TableRead { path, .. } => {
+                let path_id = self.expression(path, frame, functions)?;
+                self.require(path_id, TEXT, path.span, "table read path must be Text")?;
+                self.variable(TABLE)
+            }
+            ResolvedExprKind::Filter(filter) => {
+                let target = frame.slot(filter.table, filter.table_span)?;
+                self.require(target, TABLE, filter.table_span, "filter requires a table")?;
+                self.variable(TABLE)
+            }
             ResolvedExprKind::Integer(_) => self.variable(INT),
             ResolvedExprKind::Float(_) => self.variable(FLOAT),
             ResolvedExprKind::Text(_) => self.variable(TEXT),
@@ -269,13 +385,8 @@ impl Graph {
                 }
                 list
             }
-            ResolvedExprKind::Index { target, index } => {
-                let list = self.expression(target, frame, functions)?;
-                let subscript = self.expression(index, frame, functions)?;
-                self.require(subscript, INT, index.span, "list index must be Int")?;
-                let result = self.variable(SCALAR);
-                self.element(list, result, span);
-                result
+            ResolvedExprKind::Index { .. } | ResolvedExprKind::Binary { .. } => {
+                self.operator_chain(expr, frame, functions)?
             }
             ResolvedExprKind::Unary { op, operand } => {
                 let arg = self.expression(operand, frame, functions)?;
@@ -286,38 +397,6 @@ impl Graph {
                 self.require(arg, mask, operand.span, "invalid unary operand type")?;
                 // Both unary operators preserve the concrete operand type.
                 arg
-            }
-            ResolvedExprKind::Binary { op, left, right } => {
-                let a = self.expression(left, frame, functions)?;
-                let b = self.expression(right, frame, functions)?;
-                self.equal(a, b, span, "binary operands require compatible types");
-                let (operand_mask, result_mask) = match op {
-                    BinaryOp::Add => (NUMERIC | TEXT, NUMERIC | TEXT),
-                    BinaryOp::Subtract
-                    | BinaryOp::Multiply
-                    | BinaryOp::Divide
-                    | BinaryOp::Remainder => (NUMERIC, NUMERIC),
-                    BinaryOp::Less
-                    | BinaryOp::LessEqual
-                    | BinaryOp::Greater
-                    | BinaryOp::GreaterEqual => (NUMERIC, BOOL),
-                    BinaryOp::Equal | BinaryOp::NotEqual => (VALUE, BOOL),
-                    BinaryOp::And | BinaryOp::Or => (BOOL, BOOL),
-                };
-                self.require(a, operand_mask, left.span, "invalid left operand type")?;
-                self.require(b, operand_mask, right.span, "invalid right operand type")?;
-                let result = self.variable(result_mask);
-                if matches!(
-                    op,
-                    BinaryOp::Add
-                        | BinaryOp::Subtract
-                        | BinaryOp::Multiply
-                        | BinaryOp::Divide
-                        | BinaryOp::Remainder
-                ) {
-                    self.equal(result, a, span, "arithmetic result must match its operands");
-                }
-                result
             }
             ResolvedExprKind::Call { callee, args } => {
                 let spec = callee.spec();

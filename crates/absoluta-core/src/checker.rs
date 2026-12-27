@@ -2,12 +2,14 @@ use crate::diag::{Diagnostic, DiagnosticCode};
 use crate::float::FiniteFloat;
 use crate::infer::{Signature, infer_signatures};
 use crate::intent::Builtin;
+use crate::lower::{LoweredExpr, LoweredExprKind};
 use crate::resolve::{
     AssignmentKind, FunctionId, ResolvedExpr, ResolvedExprKind, ResolvedProgram, ResolvedStmt,
-    ResolvedStmtKind, SlotId,
+    ResolvedStmtKind, ResolvedTableEquality, ResolvedTableFilter, SlotId,
 };
 use crate::source::Span;
-use crate::syntax::{BinaryOp, ScalarType, TextPart, UnaryOp};
+use crate::syntax::{BinaryOp, ColumnDecl, ScalarType, TextPart, UnaryOp};
+use crate::table::{ColumnSpec, MAX_COLUMNS, Schema, SchemaId, Separator, identifier};
 use crate::types::Type;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -28,6 +30,47 @@ impl CheckedProgram {
 
     pub fn functions(&self) -> &[CheckedFunction] {
         &self.functions
+    }
+}
+
+/// A fully typed analysis, possibly containing table operations that are
+/// still unavailable to the runtime. Only check_program can construct an
+/// executable CheckedProgram from this representation.
+///
+/// ```compile_fail
+/// use absoluta_core::{CheckedAnalysis, analyze_effects};
+/// fn cannot_run_effect_analysis(preview: &CheckedAnalysis) {
+///     let _ = analyze_effects(preview);
+/// }
+/// ```
+#[derive(Debug, PartialEq, Eq)]
+pub struct CheckedAnalysis {
+    statements: Vec<CheckedStmt>,
+    slot_types: Vec<Type>,
+    functions: Vec<CheckedFunction>,
+    table_schemas: Vec<Schema>,
+    first_table_span: Option<Span>,
+}
+
+impl CheckedAnalysis {
+    pub fn statements(&self) -> &[CheckedStmt] {
+        &self.statements
+    }
+
+    pub fn slot_types(&self) -> &[Type] {
+        &self.slot_types
+    }
+
+    pub fn functions(&self) -> &[CheckedFunction] {
+        &self.functions
+    }
+
+    pub fn table_schemas(&self) -> &[Schema] {
+        &self.table_schemas
+    }
+
+    pub fn schema(&self, id: SchemaId) -> Option<&Schema> {
+        self.table_schemas.get(id.index())
     }
 }
 
@@ -127,6 +170,15 @@ pub struct CheckedExpr {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CheckedExprKind {
+    TableRead {
+        schema: SchemaId,
+        separator: Separator,
+        path: Box<CheckedExpr>,
+    },
+    Filter {
+        table: SlotId,
+        predicate: Box<CheckedTableEquality>,
+    },
     Integer(i64),
     Float(FiniteFloat),
     Text(String),
@@ -161,12 +213,31 @@ pub enum CheckedExprKind {
 }
 
 struct TypeChecker<'a> {
+    table_schemas: &'a [Schema],
     slot_types: Vec<Type>,
     signatures: &'a [Signature],
     return_type: Option<Type>,
 }
 
 pub fn check_program(program: ResolvedProgram) -> Result<CheckedProgram, Diagnostic> {
+    let analysis = analyze_program(program)?;
+    if !analysis.table_schemas.is_empty() {
+        return Err(Diagnostic::error(
+            DiagnosticCode::UnsupportedFeature,
+            "table execution is not enabled yet; static table analysis succeeded",
+            analysis.first_table_span,
+        ));
+    }
+    Ok(CheckedProgram {
+        statements: analysis.statements,
+        slot_types: analysis.slot_types,
+        functions: analysis.functions,
+    })
+}
+
+/// Type-check all statements and functions, including table operations.
+/// This preview cannot be passed to effects, simulation, or execution.
+pub fn analyze_program(program: ResolvedProgram) -> Result<CheckedAnalysis, Diagnostic> {
     let signatures = infer_signatures(&program)?;
     let mut functions = Vec::with_capacity(program.functions.len());
 
@@ -175,6 +246,7 @@ pub fn check_program(program: ResolvedProgram) -> Result<CheckedProgram, Diagnos
             internal_error("missing function signature", Some(function.name_span))
         })?;
         let mut checker = TypeChecker {
+            table_schemas: &[],
             slot_types: signature.parameters.clone(),
             signatures: &signatures,
             return_type: Some(signature.result),
@@ -198,6 +270,7 @@ pub fn check_program(program: ResolvedProgram) -> Result<CheckedProgram, Diagnos
     }
 
     let mut checker = TypeChecker {
+        table_schemas: &program.table_schemas,
         slot_types: Vec::new(),
         signatures: &signatures,
         return_type: None,
@@ -209,10 +282,12 @@ pub fn check_program(program: ResolvedProgram) -> Result<CheckedProgram, Diagnos
         return Err(internal_error("inconsistent slot count", None));
     }
 
-    Ok(CheckedProgram {
+    Ok(CheckedAnalysis {
         statements,
         slot_types: checker.slot_types,
         functions,
+        table_schemas: program.table_schemas,
+        first_table_span: program.first_table_span,
     })
 }
 
@@ -338,6 +413,14 @@ impl TypeChecker<'_> {
                         let expected = self.slot_type(slot, name_span)?;
 
                         if expected != value.ty {
+                            if expected.table_schema().is_some()
+                                && value.ty.table_schema().is_some()
+                            {
+                                return Err(type_error(
+                                    "cannot change table schema (column names, order or types)",
+                                    value.span,
+                                ));
+                            }
                             return Err(type_error(
                                 format!(
                                     "cannot assign {} to variable of type {}",
@@ -497,6 +580,249 @@ impl TypeChecker<'_> {
         self.expression_with_list_context(expression, None)
     }
 
+    // Isolate the extra locals of table analysis from the recursive scalar
+    // checker; in particular, a 128-term left-associative chain should not
+    // pay for these locals on every frame.
+    #[inline(never)]
+    fn check_table_read(
+        &self,
+        schema: SchemaId,
+        separator: Separator,
+        path: ResolvedExpr,
+        span: Span,
+    ) -> Result<(CheckedExprKind, Type), Diagnostic> {
+        if self.table_schemas.get(schema.index()).is_none() {
+            return Err(internal_error("invalid table schema reference", Some(span)));
+        }
+        let path = self.expression(path)?;
+        if path.ty != Type::Text {
+            return Err(type_error("table read path must be Text", path.span));
+        }
+        Ok((
+            CheckedExprKind::TableRead {
+                schema,
+                separator,
+                path: Box::new(path),
+            },
+            Type::Table(schema),
+        ))
+    }
+
+    #[inline(never)]
+    fn check_table_filter(
+        &self,
+        filter: ResolvedTableFilter,
+    ) -> Result<(CheckedExprKind, Type), Diagnostic> {
+        let ty = self.slot_type(filter.table, filter.table_span)?;
+        let id = ty
+            .table_schema()
+            .ok_or_else(|| type_error("filter requires a table", filter.table_span))?;
+        let schema = self.table_schemas.get(id.index()).ok_or_else(|| {
+            internal_error("invalid filter schema reference", Some(filter.table_span))
+        })?;
+        let predicate = check_resolved_table_equality(schema, filter.predicate, self)?;
+        Ok((
+            CheckedExprKind::Filter {
+                table: filter.table,
+                predicate: Box::new(predicate),
+            },
+            ty,
+        ))
+    }
+
+    #[inline(never)]
+    fn check_function_call(
+        &self,
+        callee: FunctionId,
+        args: Vec<ResolvedExpr>,
+        span: Span,
+    ) -> Result<(CheckedExprKind, Type), Diagnostic> {
+        let signature = self
+            .signatures
+            .get(callee.index())
+            .ok_or_else(|| internal_error("missing checked function signature", Some(span)))?;
+        if args.len() != signature.parameters.len() {
+            return Err(Diagnostic::error(
+                DiagnosticCode::InvalidSignature,
+                format!(
+                    "function expects {} arguments, got {}",
+                    signature.parameters.len(),
+                    args.len()
+                ),
+                Some(span),
+            ));
+        }
+        let args = args
+            .into_iter()
+            .zip(&signature.parameters)
+            .map(|(argument, expected)| {
+                let argument =
+                    self.expression_with_list_context(argument, expected.list_element())?;
+                if argument.ty != *expected {
+                    return Err(type_error(
+                        format!(
+                            "function expects {}, got {}",
+                            expected.as_str(),
+                            argument.ty.as_str()
+                        ),
+                        argument.span,
+                    ));
+                }
+                Ok(argument)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok((
+            CheckedExprKind::FunctionCall { callee, args },
+            signature.result,
+        ))
+    }
+
+    #[inline(never)]
+    fn check_builtin_call(
+        &self,
+        callee: Builtin,
+        args: Vec<ResolvedExpr>,
+        span: Span,
+    ) -> Result<(CheckedExprKind, Type), Diagnostic> {
+        let spec = callee.spec();
+        let args = args
+            .into_iter()
+            .enumerate()
+            .map(|(index, argument)| {
+                let context = spec
+                    .parameters
+                    .get(index)
+                    .and_then(|parameter| parameter.types.list_context());
+                self.expression_with_list_context(argument, context)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+
+        if args.len() != spec.parameters.len() {
+            return Err(Diagnostic::error(
+                DiagnosticCode::InvalidSignature,
+                spec.arity_error(),
+                Some(span),
+            ));
+        }
+
+        for (argument, parameter) in args.iter().zip(spec.parameters) {
+            if !parameter.types.accepts(argument.ty) {
+                return Err(Diagnostic::error(
+                    DiagnosticCode::InvalidSignature,
+                    parameter.diagnostic,
+                    Some(argument.span),
+                ));
+            }
+        }
+
+        Ok((CheckedExprKind::Call { callee, args }, spec.result))
+    }
+
+    // Pratt parsing can create a long left-associative spine without
+    // recursive parser calls. Store the pending operators on the heap
+    // rather than reserving a large checker frame for each AST node.
+    #[inline(never)]
+    fn check_operator_chain(
+        &self,
+        mut expression: ResolvedExpr,
+    ) -> Result<CheckedExpr, Diagnostic> {
+        enum Pending {
+            Binary {
+                op: BinaryOp,
+                right: Box<ResolvedExpr>,
+                span: Span,
+            },
+            Index {
+                index: Box<ResolvedExpr>,
+                span: Span,
+            },
+        }
+
+        let mut pending = Vec::new();
+        let mut checked = loop {
+            let ResolvedExpr { kind, span } = expression;
+            match kind {
+                ResolvedExprKind::Binary { op, left, right } => {
+                    // A literal empty list on the left of equality needs
+                    // the right operand's type first, exactly as before.
+                    if matches!(op, BinaryOp::Equal | BinaryOp::NotEqual)
+                        && matches!(&left.kind, ResolvedExprKind::List(items) if items.is_empty())
+                    {
+                        let right = self.expression(*right)?;
+                        let left =
+                            self.expression_with_list_context(*left, right.ty.list_element())?;
+                        break Self::checked_binary(op, left, right, span)?;
+                    }
+                    pending.push(Pending::Binary { op, right, span });
+                    expression = *left;
+                }
+                ResolvedExprKind::Index { target, index } => {
+                    pending.push(Pending::Index { index, span });
+                    expression = *target;
+                }
+                kind => break self.expression(ResolvedExpr { kind, span })?,
+            }
+        };
+
+        // Finish the innermost operation first, visiting its right
+        // operand before the enclosing operation. Do not reassociate.
+        while let Some(operation) = pending.pop() {
+            checked = match operation {
+                Pending::Binary { op, right, span } => {
+                    let context = if matches!(op, BinaryOp::Equal | BinaryOp::NotEqual) {
+                        checked.ty.list_element()
+                    } else {
+                        None
+                    };
+                    let right = self.expression_with_list_context(*right, context)?;
+                    Self::checked_binary(op, checked, right, span)?
+                }
+                Pending::Index { index, span } => {
+                    // Validate the target before checking the index,
+                    // preserving the existing diagnostic order.
+                    let ty = indexed_element_type(checked.ty, checked.span)?;
+                    let index = self.check_index(*index)?;
+                    CheckedExpr {
+                        kind: CheckedExprKind::Index {
+                            target: Box::new(checked),
+                            index: Box::new(index),
+                        },
+                        ty,
+                        span,
+                    }
+                }
+            };
+        }
+        Ok(checked)
+    }
+
+    fn checked_binary(
+        op: BinaryOp,
+        left: CheckedExpr,
+        right: CheckedExpr,
+        span: Span,
+    ) -> Result<CheckedExpr, Diagnostic> {
+        let ty = left.ty.binary_result(op, right.ty).ok_or_else(|| {
+            type_error(
+                format!(
+                    "operator {op:?} does not accept {} and {}",
+                    left.ty.as_str(),
+                    right.ty.as_str()
+                ),
+                span,
+            )
+        })?;
+        Ok(CheckedExpr {
+            kind: CheckedExprKind::Binary {
+                op,
+                left: Box::new(left),
+                right: Box::new(right),
+            },
+            ty,
+            span,
+        })
+    }
+
     fn expression_with_list_context(
         &self,
         expression: ResolvedExpr,
@@ -505,6 +831,12 @@ impl TypeChecker<'_> {
         let ResolvedExpr { kind, span } = expression;
 
         let (kind, ty) = match kind {
+            ResolvedExprKind::TableRead {
+                schema,
+                separator,
+                path,
+            } => self.check_table_read(schema, separator, *path, span)?,
+            ResolvedExprKind::Filter(filter) => self.check_table_filter(*filter)?,
             ResolvedExprKind::Integer(digits) => {
                 let value = digits
                     .parse::<i64>()
@@ -580,17 +912,8 @@ impl TypeChecker<'_> {
                 )
             }
 
-            ResolvedExprKind::Index { target, index } => {
-                let target = self.expression(*target)?;
-                let ty = indexed_element_type(target.ty, target.span)?;
-                let index = self.check_index(*index)?;
-                (
-                    CheckedExprKind::Index {
-                        target: Box::new(target),
-                        index: Box::new(index),
-                    },
-                    ty,
-                )
+            kind @ (ResolvedExprKind::Index { .. } | ResolvedExprKind::Binary { .. }) => {
+                return self.check_operator_chain(ResolvedExpr { kind, span });
             }
 
             ResolvedExprKind::Variable(slot) => {
@@ -629,124 +952,166 @@ impl TypeChecker<'_> {
                 )
             }
 
-            ResolvedExprKind::Binary { op, left, right } => {
-                let equality = matches!(op, BinaryOp::Equal | BinaryOp::NotEqual);
-                let (left, right) = if equality
-                    && matches!(&left.kind, ResolvedExprKind::List(items) if items.is_empty())
-                {
-                    let right = self.expression(*right)?;
-                    let left = self.expression_with_list_context(*left, right.ty.list_element())?;
-                    (left, right)
-                } else {
-                    let left = self.expression(*left)?;
-                    let context = if equality {
-                        left.ty.list_element()
-                    } else {
-                        None
-                    };
-                    let right = self.expression_with_list_context(*right, context)?;
-                    (left, right)
-                };
-
-                let ty = left.ty.binary_result(op, right.ty).ok_or_else(|| {
-                    type_error(
-                        format!(
-                            "operator {op:?} does not accept {} and {}",
-                            left.ty.as_str(),
-                            right.ty.as_str()
-                        ),
-                        span,
-                    )
-                })?;
-
-                (
-                    CheckedExprKind::Binary {
-                        op,
-                        left: Box::new(left),
-                        right: Box::new(right),
-                    },
-                    ty,
-                )
-            }
-
             ResolvedExprKind::FunctionCall { callee, args } => {
-                let signature = self.signatures.get(callee.index()).ok_or_else(|| {
-                    internal_error("missing checked function signature", Some(span))
-                })?;
-                if args.len() != signature.parameters.len() {
-                    return Err(Diagnostic::error(
-                        DiagnosticCode::InvalidSignature,
-                        format!(
-                            "function expects {} arguments, got {}",
-                            signature.parameters.len(),
-                            args.len()
-                        ),
-                        Some(span),
-                    ));
-                }
-                let args = args
-                    .into_iter()
-                    .zip(&signature.parameters)
-                    .map(|(argument, expected)| {
-                        let argument =
-                            self.expression_with_list_context(argument, expected.list_element())?;
-                        if argument.ty != *expected {
-                            return Err(type_error(
-                                format!(
-                                    "function expects {}, got {}",
-                                    expected.as_str(),
-                                    argument.ty.as_str()
-                                ),
-                                argument.span,
-                            ));
-                        }
-                        Ok(argument)
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
-                (
-                    CheckedExprKind::FunctionCall { callee, args },
-                    signature.result,
-                )
+                self.check_function_call(callee, args, span)?
             }
-
             ResolvedExprKind::Call { callee, args } => {
-                let spec = callee.spec();
-                let args = args
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, argument)| {
-                        let context = spec
-                            .parameters
-                            .get(index)
-                            .and_then(|parameter| parameter.types.list_context());
-                        self.expression_with_list_context(argument, context)
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
-
-                if args.len() != spec.parameters.len() {
-                    return Err(Diagnostic::error(
-                        DiagnosticCode::InvalidSignature,
-                        spec.arity_error(),
-                        Some(span),
-                    ));
-                }
-
-                for (argument, parameter) in args.iter().zip(spec.parameters) {
-                    if !parameter.types.accepts(argument.ty) {
-                        return Err(Diagnostic::error(
-                            DiagnosticCode::InvalidSignature,
-                            parameter.diagnostic,
-                            Some(argument.span),
-                        ));
-                    }
-                }
-
-                (CheckedExprKind::Call { callee, args }, spec.result)
+                self.check_builtin_call(callee, args, span)?
             }
         };
 
         Ok(CheckedExpr { kind, ty, span })
     }
+}
+
+/// Validate declarations without observing any filesystem state.
+/// A separator is intentionally a static Text literal in the first S3 slice.
+pub fn check_table_columns(
+    columns: &[ColumnDecl],
+    separator: Option<&LoweredExpr>,
+    span: Span,
+) -> Result<(Schema, Separator), Diagnostic> {
+    let mut names = std::collections::BTreeSet::new();
+    if columns.is_empty() || columns.len() > MAX_COLUMNS {
+        return Err(type_error("invalid table column count", span));
+    }
+    let mut specs = Vec::with_capacity(columns.len());
+    for column in columns {
+        if !identifier(&column.name) {
+            return Err(type_error("invalid table column name", column.name_span));
+        }
+        if !names.insert(column.name.as_str()) {
+            return Err(Diagnostic::error(
+                DiagnosticCode::NameConflict,
+                "duplicate table column",
+                Some(column.name_span),
+            ));
+        }
+        specs.push(ColumnSpec {
+            name: column.name.clone(),
+            kind: column.kind,
+        });
+    }
+    let schema = Schema::new(specs).map_err(|_| type_error("invalid table schema", span))?;
+    let separator = if let Some(value) = separator {
+        let LoweredExprKind::Text(text) = &value.kind else {
+            return Err(type_error("separator must be a Text literal", value.span));
+        };
+        Separator::new(text).map_err(|_| type_error("invalid CSV separator", value.span))?
+    } else {
+        Separator::default()
+    };
+    Ok((schema, separator))
+}
+
+/// The first typed where subset. The containing schema supplies the binding,
+/// so no external name, interpreted string, or call can enter this plan.
+/// The literal is checked by the same TypeChecker as all S1/S2 expressions.
+#[derive(Debug, PartialEq, Eq)]
+pub struct CheckedTableEquality {
+    pub column: usize,
+    pub constant: CheckedExpr,
+}
+
+pub fn check_table_equality(
+    schema: &Schema,
+    predicate: LoweredExpr,
+) -> Result<CheckedTableEquality, Diagnostic> {
+    let predicate = resolve_table_equality(predicate)?;
+    let checker = TypeChecker {
+        table_schemas: &[],
+        slot_types: Vec::new(),
+        signatures: &[],
+        return_type: None,
+    };
+    check_resolved_table_equality(schema, predicate, &checker)
+}
+
+pub(crate) fn resolve_table_equality(
+    predicate: LoweredExpr,
+) -> Result<ResolvedTableEquality, Diagnostic> {
+    let span = predicate.span;
+    let LoweredExprKind::Binary {
+        op: BinaryOp::Equal,
+        left,
+        right,
+    } = predicate.kind
+    else {
+        return Err(Diagnostic::error(
+            DiagnosticCode::UnsupportedFeature,
+            "this table slice supports where COLUMN == LITERAL",
+            Some(span),
+        ));
+    };
+    let LoweredExprKind::Name(name) = left.kind else {
+        return Err(type_error(
+            "where requires a column name on the left",
+            left.span,
+        ));
+    };
+    Ok(ResolvedTableEquality {
+        column: name,
+        column_span: left.span,
+        constant: resolve_table_literal(*right)?,
+    })
+}
+
+fn check_resolved_table_equality(
+    schema: &Schema,
+    predicate: ResolvedTableEquality,
+    checker: &TypeChecker<'_>,
+) -> Result<CheckedTableEquality, Diagnostic> {
+    let column = schema
+        .columns()
+        .iter()
+        .position(|c| c.name == predicate.column)
+        .ok_or_else(|| {
+            Diagnostic::error(
+                DiagnosticCode::UndefinedName,
+                "undefined table column",
+                Some(predicate.column_span),
+            )
+        })?;
+    let constant = checker.expression(predicate.constant)?;
+    let expected = Type::from_scalar(schema.columns()[column].kind);
+    if expected.binary_result(BinaryOp::Equal, constant.ty) != Some(Type::Bool) {
+        return Err(type_error(
+            "where equality requires identical scalar types",
+            constant.span,
+        ));
+    }
+    Ok(CheckedTableEquality { column, constant })
+}
+
+fn resolve_table_literal(literal: LoweredExpr) -> Result<ResolvedExpr, Diagnostic> {
+    let LoweredExpr { kind, span } = literal;
+    let kind = match kind {
+        LoweredExprKind::Integer(value) => ResolvedExprKind::Integer(value),
+        LoweredExprKind::Float(value) => ResolvedExprKind::Float(value),
+        LoweredExprKind::Text(value) => ResolvedExprKind::Text(value),
+        LoweredExprKind::Bool(value) => ResolvedExprKind::Bool(value),
+        LoweredExprKind::Unary {
+            op: UnaryOp::Negate,
+            operand,
+        } if matches!(
+            &operand.kind,
+            LoweredExprKind::Integer(_) | LoweredExprKind::Float(_)
+        ) =>
+        {
+            ResolvedExprKind::Unary {
+                op: UnaryOp::Negate,
+                operand: Box::new(resolve_table_literal(*operand)?),
+            }
+        }
+        _ => {
+            return Err(Diagnostic::error(
+                DiagnosticCode::UnsupportedFeature,
+                "this table slice requires a scalar literal in where",
+                Some(span),
+            ));
+        }
+    };
+    Ok(ResolvedExpr { kind, span })
 }
 
 fn indexed_element_type(ty: Type, span: Span) -> Result<Type, Diagnostic> {
@@ -962,6 +1327,57 @@ mod tests {
 
             assert_eq!(error.code, DiagnosticCode::TypeMismatch);
         }
+    }
+
+    #[test]
+    fn checks_binary_spines_at_depth_limit_without_reassociation() {
+        let text = format!(
+            "total = 256{}\nint empty = []\na = [] == empty\nb = empty == []",
+            "-1".repeat(127)
+        );
+        let program = check(&text).unwrap();
+        assert_eq!(
+            program.slot_types(),
+            &[
+                Type::Int,
+                Type::List(ScalarType::Int),
+                Type::Bool,
+                Type::Bool
+            ]
+        );
+
+        let CheckedStmtKind::Assignment { value, .. } = &program.statements()[0].kind else {
+            panic!("expected assignment");
+        };
+        let mut current = value;
+        for _ in 0..127 {
+            let CheckedExprKind::Binary { op, left, right } = &current.kind else {
+                panic!("expected left-associative binary expression");
+            };
+            assert_eq!(*op, BinaryOp::Subtract);
+            assert_eq!(right.kind, CheckedExprKind::Integer(1));
+            current = left;
+        }
+        assert_eq!(current.kind, CheckedExprKind::Integer(256));
+    }
+
+    #[test]
+    fn operator_chain_keeps_inner_error_before_outer_operand() {
+        let text = "x = 1+true+[]";
+        let error = check(text).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::TypeMismatch);
+        assert!(error.message.contains("operator Add"));
+        let span = error.primary_span.unwrap();
+        assert_eq!(&text[span.start_byte()..span.end_byte()], "1+true");
+    }
+
+    #[test]
+    fn rejects_long_index_spine_at_first_non_list_target() {
+        let text = format!("items = [1]\nx = items{}", "[0]".repeat(127));
+        let error = check(&text).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::TypeMismatch);
+        let span = error.primary_span.unwrap();
+        assert_eq!(&text[span.start_byte()..span.end_byte()], "items[0]");
     }
 
     #[test]

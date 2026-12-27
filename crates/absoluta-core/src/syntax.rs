@@ -83,6 +83,13 @@ pub enum ExprKind {
         style: CallStyle,
     },
 
+    /// Contextual table filtering form; predicate keeps the general expression AST.
+    Filter {
+        table: String,
+        table_span: Span,
+        predicate: Box<Expr>,
+    },
+
     NamedCommand {
         callee: String,
         first: Box<Expr>,
@@ -136,8 +143,26 @@ pub struct FunctionDecl {
     pub body: Vec<Stmt>,
 }
 
+/// One statically declared table column. Types reuse the existing scalar universe.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ColumnDecl {
+    pub kind: ScalarType,
+    pub type_span: Span,
+    pub name: String,
+    pub name_span: Span,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum StmtKind {
+    /// Table read binding. Its schema is syntax, not a runtime object or block.
+    ReadTable {
+        name: String,
+        name_span: Span,
+        from_span: Span,
+        path: Box<Expr>,
+        separator: Option<Box<Expr>>,
+        columns: Vec<ColumnDecl>,
+    },
     /// File read binding. The path is evaluated before introducing the name.
     Read {
         name: String,

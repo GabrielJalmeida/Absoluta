@@ -466,6 +466,12 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
         self.step(span)?;
 
         let result = match &expression.kind {
+            CheckedExprKind::TableRead { .. } | CheckedExprKind::Filter { .. } => {
+                return Err(internal_error(
+                    "table analysis escaped the execution gate",
+                    span,
+                ));
+            }
             CheckedExprKind::Integer(value) => Value::Int(*value),
             CheckedExprKind::Float(value) => Value::Float(*value),
 
@@ -506,106 +512,13 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
                 operand.unary(*op, span)?
             }
 
-            CheckedExprKind::Binary { op, left, right }
-                if matches!(*op, BinaryOp::And | BinaryOp::Or) =>
-            {
-                let Value::Bool(left_value) = self.expression(left, depth)? else {
-                    return Err(internal_error("logical operand must be Bool", left.span));
-                };
-
-                let short_circuit =
-                    (*op == BinaryOp::And && !left_value) || (*op == BinaryOp::Or && left_value);
-
-                if short_circuit {
-                    Value::Bool(left_value)
-                } else {
-                    // Only evaluate the right operand when it is needed.
-                    let right_value = self.expression(right, depth)?;
-                    Value::Bool(left_value).binary(
-                        *op,
-                        right_value,
-                        span,
-                        self.limits.max_text_bytes,
-                    )?
-                }
-            }
-
-            CheckedExprKind::Binary { op, left, right } => {
-                let left = self.expression(left, depth)?;
-                let right = self.expression(right, depth)?;
-
-                if let (BinaryOp::Add, Value::Text(left_text), Value::Text(right_text)) =
-                    (*op, &left, &right)
-                {
-                    let length = left_text
-                        .len()
-                        .checked_add(right_text.len())
-                        .ok_or_else(|| limit_error("text size overflow", Some(span)))?;
-
-                    charge_text(
-                        length,
-                        self.limits.max_text_bytes,
-                        &mut self.remaining_text_bytes,
-                        span,
-                    )?;
-                }
-
-                left.binary(*op, right, span, self.limits.max_text_bytes)?
-            }
+            CheckedExprKind::Binary { .. } => self.evaluate_binary_chain(expression, depth)?,
 
             CheckedExprKind::FunctionCall { callee, args } => {
                 self.function_call(*callee, args, span, depth)?
             }
             CheckedExprKind::Call { callee, args } => {
-                let spec = callee.spec();
-                if !spec.accepts_signature(args.iter().map(|argument| argument.ty), expression.ty) {
-                    return Err(internal_error("invalid checked builtin signature", span));
-                }
-                match callee {
-                    // Only an explicitly installed, preflighted file session can authorize file calls.
-                    // The ordinary execution path still fails closed.
-                    Builtin::Read | Builtin::Save => self.file_call(*callee, args, span, depth)?,
-                    Builtin::Show => {
-                        let [argument] = args.as_slice() else {
-                            return Err(internal_error("invalid checked show signature", span));
-                        };
-
-                        let value = self.expression(argument, depth)?;
-
-                        self.emit(value, span)?;
-
-                        Value::Unit
-                    }
-
-                    Builtin::Len => {
-                        let [argument] = args.as_slice() else {
-                            return Err(internal_error("invalid checked len signature", span));
-                        };
-                        let Value::List(list) = self.expression(argument, depth)? else {
-                            return Err(internal_error("invalid checked len argument", span));
-                        };
-                        let length = i64::try_from(list.items().len()).map_err(|_| {
-                            Diagnostic::error(
-                                DiagnosticCode::ArithmeticOverflow,
-                                "list length exceeds Int range",
-                                Some(span),
-                            )
-                        })?;
-                        Value::Int(length)
-                    }
-                    #[cfg(test)]
-                    Builtin::Rf06Probe => {
-                        let [number, enabled] = args.as_slice() else {
-                            return Err(internal_error("invalid checked probe signature", span));
-                        };
-                        let number = self.expression(number, depth)?;
-                        let enabled = self.expression(enabled, depth)?;
-                        let (Value::Int(number), Value::Bool(enabled)) = (number, enabled) else {
-                            return Err(internal_error("invalid checked probe arguments", span));
-                        };
-                        Value::Int(if enabled { number } else { 0 })
-                    }
-                }
+                self.builtin_call(*callee, args, expression.ty, span, depth)?
             }
         };
 
@@ -614,6 +527,168 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
         }
 
         Ok(result)
+    }
+
+    // The root's depth and step were already charged by expression().
+    // Suspend binary operations on a heap-backed work stack while
+    // evaluating the left spine. Retain the logical depth of every node:
+    // reducing native recursion must not enlarge the language budget.
+    #[inline(never)]
+    fn evaluate_binary_chain(
+        &mut self,
+        mut expression: &CheckedExpr,
+        mut depth: usize,
+    ) -> Result<Value, Diagnostic> {
+        struct Pending<'a> {
+            op: BinaryOp,
+            left_span: Span,
+            right: &'a CheckedExpr,
+            span: Span,
+            ty: Type,
+            depth: usize,
+        }
+
+        let mut pending = Vec::new();
+        let mut value = loop {
+            let CheckedExprKind::Binary { op, left, right } = &expression.kind else {
+                return Err(internal_error(
+                    "expected checked binary expression",
+                    expression.span,
+                ));
+            };
+            pending.push(Pending {
+                op: *op,
+                left_span: left.span,
+                right,
+                span: expression.span,
+                ty: expression.ty,
+                depth,
+            });
+            if matches!(&left.kind, CheckedExprKind::Binary { .. }) {
+                depth = descend(depth, left.span)?;
+                self.step(left.span)?;
+                expression = left;
+            } else {
+                break self.expression(left, depth)?;
+            }
+        };
+
+        while let Some(Pending {
+            op,
+            left_span,
+            right,
+            span,
+            ty,
+            depth,
+        }) = pending.pop()
+        {
+            // Each suspended operation is completed before its enclosing
+            // operation. Short circuit never visits its skipped right side.
+            value = if matches!(op, BinaryOp::And | BinaryOp::Or) {
+                let Value::Bool(left_value) = value else {
+                    return Err(internal_error("logical operand must be Bool", left_span));
+                };
+                let short_circuit =
+                    (op == BinaryOp::And && !left_value) || (op == BinaryOp::Or && left_value);
+                if short_circuit {
+                    Value::Bool(left_value)
+                } else {
+                    let right_value = self.expression(right, depth)?;
+                    Value::Bool(left_value).binary(
+                        op,
+                        right_value,
+                        span,
+                        self.limits.max_text_bytes,
+                    )?
+                }
+            } else {
+                let right_value = self.expression(right, depth)?;
+                if let (BinaryOp::Add, Value::Text(left_text), Value::Text(right_text)) =
+                    (op, &value, &right_value)
+                {
+                    let length = left_text
+                        .len()
+                        .checked_add(right_text.len())
+                        .ok_or_else(|| limit_error("text size overflow", Some(span)))?;
+                    charge_text(
+                        length,
+                        self.limits.max_text_bytes,
+                        &mut self.remaining_text_bytes,
+                        span,
+                    )?;
+                }
+                value.binary(op, right_value, span, self.limits.max_text_bytes)?
+            };
+
+            // This check was previously done on return from each
+            // recursive expression frame, including the inner binaries.
+            if value.ty() != ty {
+                return Err(internal_error("runtime expression type mismatch", span));
+            }
+        }
+        Ok(value)
+    }
+
+    // Keep host-call dispatch and its temporaries out of recursive scalar
+    // evaluator frames. The caller still charges its step and checks type.
+    #[inline(never)]
+    fn builtin_call(
+        &mut self,
+        callee: Builtin,
+        args: &[CheckedExpr],
+        expected: Type,
+        span: Span,
+        depth: usize,
+    ) -> Result<Value, Diagnostic> {
+        let spec = callee.spec();
+        if !spec.accepts_signature(args.iter().map(|argument| argument.ty), expected) {
+            return Err(internal_error("invalid checked builtin signature", span));
+        }
+        Ok(match callee {
+            // Only an explicitly installed, preflighted file session can authorize file calls.
+            // The ordinary execution path still fails closed.
+            Builtin::Read | Builtin::Save => self.file_call(callee, args, span, depth)?,
+            Builtin::Show => {
+                let [argument] = args else {
+                    return Err(internal_error("invalid checked show signature", span));
+                };
+
+                let value = self.expression(argument, depth)?;
+
+                self.emit(value, span)?;
+
+                Value::Unit
+            }
+
+            Builtin::Len => {
+                let [argument] = args else {
+                    return Err(internal_error("invalid checked len signature", span));
+                };
+                let Value::List(list) = self.expression(argument, depth)? else {
+                    return Err(internal_error("invalid checked len argument", span));
+                };
+                let length = i64::try_from(list.items().len()).map_err(|_| {
+                    Diagnostic::error(
+                        DiagnosticCode::ArithmeticOverflow,
+                        "list length exceeds Int range",
+                        Some(span),
+                    )
+                })?;
+                Value::Int(length)
+            }
+            #[cfg(test)]
+            Builtin::Rf06Probe => {
+                let [number, enabled] = args else {
+                    return Err(internal_error("invalid checked probe signature", span));
+                };
+                let number = self.expression(number, depth)?;
+                let enabled = self.expression(enabled, depth)?;
+                let (Value::Int(number), Value::Bool(enabled)) = (number, enabled) else {
+                    return Err(internal_error("invalid checked probe arguments", span));
+                };
+                Value::Int(if enabled { number } else { 0 })
+            }
+        })
     }
 
     fn file_call(
@@ -1354,6 +1429,27 @@ mod tests {
         run("show 1", &mut host, limits).unwrap();
 
         assert_eq!(host.output, "1\n");
+    }
+
+    #[test]
+    fn long_binary_spine_retains_exact_step_accounting_and_associativity() {
+        let text = format!("total = 256{}\nshow total", "-1".repeat(127));
+        // 1 assignment + (127 binaries + 128 literals) + 3 show steps.
+        let mut host = SpyHost::default();
+        let limits = RuntimeLimits {
+            max_steps: 258,
+            ..RuntimeLimits::default()
+        };
+        let error = run(&text, &mut host, limits).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::RuntimeLimit);
+        assert!(host.output.is_empty());
+
+        let limits = RuntimeLimits {
+            max_steps: 259,
+            ..RuntimeLimits::default()
+        };
+        run(&text, &mut host, limits).unwrap();
+        assert_eq!(host.output, "129\n");
     }
 
     #[test]
