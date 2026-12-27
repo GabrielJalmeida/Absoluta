@@ -1,0 +1,13 @@
+[package]
+name = "absoluta-json-poc"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+resolver = "3"
+
+[dependencies]
+absoluta-core = { path = "../../crates/absoluta-core" }
+serde = "=1.0.230"
+serde_json = { version = "=1.0.157", features = ["raw_value"] }

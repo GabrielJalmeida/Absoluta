@@ -1,11 +1,11 @@
 # ABSOLUTA — Estado de desenvolvimento
 
-Data: 27/12/2026 (F4c.3a–3b concluídas, bcb9e69 e CI #3 verde; F4c.4 validada, commit 0fc984c e CI #4 verde; F4c.5 aprovada no benchmark; aceite S3 e CI do checkpoint pendentes).\
+Data: 27/12/2026 (F4c.3a–3b concluídas, bcb9e69 e CI #3 verde; F4c.4 validada, commit 0fc984c e CI #4 verde; F4c.5 aprovada no benchmark; aceite S3 e CI #5 aprovados (3ffbf24)).\
 Baseline: 4.0 | Spec: 0.1-draft | CLI/Core: 0.1.0.
 
-**Fase: E05.8 e CI #1 verificadas no recorte observado; E05 encerrada no recorte experimental; F4c.1 PoC validada no Windows; F4c.2a validada no Windows; F4c.2b validada em debug/release padrão e experimental no Windows após correção iterativa de pilha; commit e CI aprovados (74c5345); F4c.3a validada localmente: 829/855 ativos padrão/experimental em debug/release; F4c.3b validada: 847/873 ativos padrão/experimental em debug/release; bcb9e69 e CI #3 verde; F4c.4 validada no Windows: 851/888 ativos padrão/experimental, zero falhas; commit 0fc984c e CI #4 verde; F4c.5 aprovada no benchmark Windows: 126/126 amostras, 36 aquecimentos, 18 medições de memória, 16/16 probes Absoluta, 12/12 testes Python; aceite pessoal S3 e CI do checkpoint pendentes.** F4b.2: 523/523 release offline, commit/push 6cdf580. F4b.3: 549/549 debug e exemplos manuais comprovados. F4b.4a: 560 ativos debug/release offline aprovados (428 Core + 132 CLI), 1 symlink ignorado por padrão e aprovado separadamente em debug, fmt/check/Clippy/build release aprovados no Windows. F4b.4b: 572 ativos debug (432 Core + 140 CLI), symlink aprovado separadamente, fmt/check/Clippy aprovados no Windows; dois bloqueios de mutação pelo SO (erro 32); aprovação Windows confirmada pelo autor. F4b.4c: 584 ativos previstos (440 Core + 144 CLI), 1 ignorado no Windows; modelo puro Core e I/O exclusivo de testes. Aprovação de toda F4b.4 no Windows confirmada expressamente pelo autor em 26/12/2026; logs detalhados de F4b.4c indisponíveis. F4b.4d: 590 ativos release offline Windows (440 Core + 150 CLI), 1 symlink ignorado, Core 440 debug no trecho recebido, alvo 29 ativos debug, Clippy e build release aprovados. F4b.5a: 600 ativos release offline Windows (440 Core + 160 CLI), 1 ignorado, Core 440 e alvo 39 debug no trecho, Clippy/build release aprovados. F4b.5b: 613 ativos release offline Windows (448 Core + 165 CLI), 1 ignorado; Core 448 e alvo 44 debug no trecho anterior; build release aprovado antes da correção. Fmt/check/Clippy e release offline aprovados após correção de chunks_exact_to_as_chunks. F4b.6a: 630 ativos release offline Windows, 1 ignorado, Clippy/check JSON aprovados. F4b.6b: 650 ativos release offline Windows, 1 ignorado, Clippy/build release aprovados após correção. F4b.6c: 664 ativos release offline Windows aprovados, Core debug 493 no trecho, 1 symlink ignorado, Clippy/build release e checks dos exemplos aprovados. F4b.6d: 679 ativos release offline Windows, 1 ignorado, Core debug 508 no trecho, Clippy/build release aprovados. F4b.6e: 694 ativos release offline Windows aprovados, 1 symlink ignorado, Clippy/build e exemplos simulate aprovados. E05.1 verificada: 705 ativos release offline Windows, 1 ignorado, Clippy/build aprovados; E05.2 verificada: 719 ativos release offline Windows, 1 ignorado, Clippy/build aprovados; E05.3 verificada: 732 ativos release offline Windows, 1 ignorado, build release aprovado; fmt/check/debug integral e Clippy não aparecem no log. E05.4 verificada: 746 ativos release offline Windows, 1 ignorado, build aprovado; fmt/check/debug integral e Clippy não aparecem no log. E05.5 validada no recorte local observado: 749 ativos padrão previstos (683 nos resumos visíveis do log truncado), 3/3 adapter_api com feature, builds release e check com feature aprovados antes da correção de lint; Clippy padrão/com feature aprovado após a correção, testes release observados aprovados. E05.6 validada no recorte local observado: bootstrap/status na CLI experimental, 750 ativos padrão previstos (683 nos resumos visíveis do log truncado), 10/10 adapter_api com feature; check/Clippy/build com feature e build padrão aprovados. E05.7: grants -r/-w e policy restritiva, apenas build não padrão; 751 ativos padrão e 770 com feature em release offline; teste de symlink separado aprovado; 20/20 no alvo adapter_api; três execuções manuais independentes completas. Check/Clippy/build experimentais e build padrão aprovados.
+**Fase: E05.8 e CI #1 verificadas no recorte observado; E05 encerrada no recorte experimental; F4c.1 PoC validada no Windows; F4c.2a validada no Windows; F4c.2b validada em debug/release padrão e experimental no Windows após correção iterativa de pilha; commit e CI aprovados (74c5345); F4c.3a validada localmente: 829/855 ativos padrão/experimental em debug/release; F4c.3b validada: 847/873 ativos padrão/experimental em debug/release; bcb9e69 e CI #3 verde; F4c.4 validada no Windows: 851/888 ativos padrão/experimental, zero falhas; commit 0fc984c e CI #4 verde; F4c.5 aprovada no benchmark Windows: 126/126 amostras, 36 aquecimentos, 18 medições de memória, 16/16 probes Absoluta, 12/12 testes Python; aceite pessoal S3 e CI #5 aprovados (3ffbf24).** F4b.2: 523/523 release offline, commit/push 6cdf580. F4b.3: 549/549 debug e exemplos manuais comprovados. F4b.4a: 560 ativos debug/release offline aprovados (428 Core + 132 CLI), 1 symlink ignorado por padrão e aprovado separadamente em debug, fmt/check/Clippy/build release aprovados no Windows. F4b.4b: 572 ativos debug (432 Core + 140 CLI), symlink aprovado separadamente, fmt/check/Clippy aprovados no Windows; dois bloqueios de mutação pelo SO (erro 32); aprovação Windows confirmada pelo autor. F4b.4c: 584 ativos previstos (440 Core + 144 CLI), 1 ignorado no Windows; modelo puro Core e I/O exclusivo de testes. Aprovação de toda F4b.4 no Windows confirmada expressamente pelo autor em 26/12/2026; logs detalhados de F4b.4c indisponíveis. F4b.4d: 590 ativos release offline Windows (440 Core + 150 CLI), 1 symlink ignorado, Core 440 debug no trecho recebido, alvo 29 ativos debug, Clippy e build release aprovados. F4b.5a: 600 ativos release offline Windows (440 Core + 160 CLI), 1 ignorado, Core 440 e alvo 39 debug no trecho, Clippy/build release aprovados. F4b.5b: 613 ativos release offline Windows (448 Core + 165 CLI), 1 ignorado; Core 448 e alvo 44 debug no trecho anterior; build release aprovado antes da correção. Fmt/check/Clippy e release offline aprovados após correção de chunks_exact_to_as_chunks. F4b.6a: 630 ativos release offline Windows, 1 ignorado, Clippy/check JSON aprovados. F4b.6b: 650 ativos release offline Windows, 1 ignorado, Clippy/build release aprovados após correção. F4b.6c: 664 ativos release offline Windows aprovados, Core debug 493 no trecho, 1 symlink ignorado, Clippy/build release e checks dos exemplos aprovados. F4b.6d: 679 ativos release offline Windows, 1 ignorado, Core debug 508 no trecho, Clippy/build release aprovados. F4b.6e: 694 ativos release offline Windows aprovados, 1 symlink ignorado, Clippy/build e exemplos simulate aprovados. E05.1 verificada: 705 ativos release offline Windows, 1 ignorado, Clippy/build aprovados; E05.2 verificada: 719 ativos release offline Windows, 1 ignorado, Clippy/build aprovados; E05.3 verificada: 732 ativos release offline Windows, 1 ignorado, build release aprovado; fmt/check/debug integral e Clippy não aparecem no log. E05.4 verificada: 746 ativos release offline Windows, 1 ignorado, build aprovado; fmt/check/debug integral e Clippy não aparecem no log. E05.5 validada no recorte local observado: 749 ativos padrão previstos (683 nos resumos visíveis do log truncado), 3/3 adapter_api com feature, builds release e check com feature aprovados antes da correção de lint; Clippy padrão/com feature aprovado após a correção, testes release observados aprovados. E05.6 validada no recorte local observado: bootstrap/status na CLI experimental, 750 ativos padrão previstos (683 nos resumos visíveis do log truncado), 10/10 adapter_api com feature; check/Clippy/build com feature e build padrão aprovados. E05.7: grants -r/-w e policy restritiva, apenas build não padrão; 751 ativos padrão e 770 com feature em release offline; teste de symlink separado aprovado; 20/20 no alvo adapter_api; três execuções manuais independentes completas. Check/Clippy/build experimentais e build padrão aprovados.
 
-Branch: main (último estado confirmado). Último commit local/remoto comprovado: `0fc984c` — feat: validate experimental typed CSV execution and dependency audit. Remoto: `origin/main` (GabrielJalmeida/Absoluta). Clone Linux limpo no log (main...origin/main). E05.8 aplicada, validada em release Windows e versionada com CI; working tree Windows limpo no checkpoint E05.8; F4c.1–F4c.2b aplicadas e validadas localmente depois, ambas as lockfiles atualizadas; versionadas no commit 74c5345, working tree limpo segundo log do autor; CI Windows/Linux aprovada. F4c.3a–3b aprovadas localmente no Windows, commit/push bcb9e69 e working tree limpo no log; CI #3 Success em 5m44s conforme captura do autor. F4c.4 aplicada e aprovada na matriz Windows, commit/push 0fc984c, working tree limpo no log, Cargo.lock inalterado; CI #4 verde em 6m21s na captura do autor. F4c.5 aprovada na matriz completa Windows sobre 0fc984c; harness independente, sem mudanças no Rust; commit/CI deste checkpoint pendentes. Repositório deve permanecer privado conforme decisão do autor.
+Branch: main (último estado confirmado). Último commit local/remoto comprovado: `3ffbf24` — feat: finalize F4c CSV benchmarks and validation. Remoto: `origin/main` (GabrielJalmeida/Absoluta). Clone Linux limpo no log (main...origin/main). E05.8 aplicada, validada em release Windows e versionada com CI; working tree Windows limpo no checkpoint E05.8; F4c.1–F4c.2b aplicadas e validadas localmente depois, ambas as lockfiles atualizadas; versionadas no commit 74c5345, working tree limpo segundo log do autor; CI Windows/Linux aprovada. F4c.3a–3b aprovadas localmente no Windows, commit/push bcb9e69 e working tree limpo no log; CI #3 Success em 5m44s conforme captura do autor. F4c.4 aplicada e aprovada na matriz Windows, commit/push 0fc984c, working tree limpo no log, Cargo.lock inalterado; CI #4 verde em 6m21s na captura do autor. F4c.5 aprovada na matriz completa Windows sobre 0fc984c; harness independente, sem mudanças no Rust; commit/push 3ffbf24 e CI #5 aprovada em 5m21s; aceite manual S3 aprovado no recorte experimental. F4d.1 iniciada com as decisões aprovadas pelo autor; PoC JSON isolada aprovada (19/19 debug e release offline, Clippy e fmt no Windows); F4d.2 aprovada localmente no Windows (888 padrão / 925 experimental, debug/release, zero falhas, um ignorado por configuração, exit 0); F4d.3 aprovada localmente no Windows (907 padrão / 950 experimental, debug/release, zero falhas, um ignorado por configuração, exit 0 em duas rodadas; 89 testes direcionados distintos, check/Clippy/build release experimental, smoke e simulação aprovados). Commit/push/CI de F4d ainda não comprovados. Repositório deve permanecer privado conforme decisão do autor.
 
 ## Histórico
 
@@ -390,22 +390,52 @@ Ver [F4c.4](F4c_4_EXECUCAO_CSV.md) e [protocolo F4c.5](F4c_5_BENCHMARKS.md).
 
 ## Próxima tarefa única
 
-F4c.5 aprovada, ver [parecer](F4c_5_PARECER.md) e [relatório v2](F4c_5_RESULTADOS_WINDOWS.json).
-Todos os hashes dos scripts/corpora e agregações foram conferidos.
-A matriz completa teve 126/126 amostras cronometradas, 36 aquecimentos,
-18 medições de memória, 16/16 probes de contrato e 12/12 testes
-Python no Windows. Sem mudanças no código Rust.
-Concluir o [aceite manual S3](F4c_S3_ACEITE.md), commit/push deste
-checkpoint e CI verde; então iniciar revisão E06/F4d (JSON limitado,
-XLSX read-only condicionado a limites comprovados e decisão do autor).
-Nenhuma promoção de arquivos à build padrão, homologação geral ou
-publicação do repositório.
+S3 encerrado no recorte experimental: aceite manual aprovado, commit/push
+3ffbf24, working tree limpo e CI #5 verde em 5m21s conforme evidências
+do autor. F4c.5: [parecer](F4c_5_PARECER.md), [relatório v2](F4c_5_RESULTADOS_WINDOWS.json),
+126/126 amostras, 36 aquecimentos, 18 medições de memória, 16/16 probes
+e 12/12 testes Python. Nenhuma promoção de feature.
+
+F4d.1 aprovada no Windows conforme log do autor: 19/19 debug e release
+offline, zero falhas; lockfile offline gerada, fmt executado e Clippy
+-D warnings verde. Ver [PoC](F4d_1_POC_JSON.md).
+
+F4d.2: [leitura JSON integrada](F4d_2_LEITURA_JSON.md) aprovada
+no Windows: 888 padrão e 925 experimental em debug/release, todos com
+zero falhas, um ignorado e exit 0; matriz repetida com mesmos resultados.
+Check, Clippy ambos os modos, execução virtual JSON -> CSV e testes
+direcionados aprovados conforme logs. Cargo.lock raiz mudou apenas as
+arestas serde e serde_json do Core; nenhuma versão nova no lock.
+
+F4d.3: [encoder e conversão CSV/JSON](F4d_3_CONVERSAO_JSON.md)
+aprovados no Windows. Formato por extensão, serialização JSON
+limitada/determinística, preflight comum à simulação e ao adapter
+real experimental. Sem mudanças nas permissões padrão, sem XLSX, sem
+novas dependências nesta etapa. Check, Clippy padrão/experimental,
+build release experimental, 89 testes direcionados distintos, smoke
+real e demonstração virtual aprovados conforme logs do autor.
+
+| Configuração | Aprovados | Falhas | Ignorados | Exit |
+|---|---:|---:|---:|---:|
+| Debug padrão | 907 | 0 | 1 | 0 |
+| Release padrão | 907 | 0 | 1 | 0 |
+| Debug experimental | 950 | 0 | 1 | 0 |
+| Release experimental | 950 | 0 | 1 | 0 |
+
+Matriz executada duas vezes, sem mudança de resultados. Contagens
+por configuração, não somar como testes únicos.
+
+**Próxima ação:** consolidar F4d.1–3 no Git, incluindo lockfile raiz
+e lockfiles isoladas da PoC após conferir coerência com o Core atual.
+CI Windows/Linux do novo commit ainda não comprovada. Após CI verde,
+iniciar [F4d.4 — pesquisa e gate XLSX](F4d_4_GATE.md). Não liberar
+filesystem no build padrão nem inserir dependência XLSX antes da PoC.
 
 ## Próximas etapas dependentes
 
 1. F4b — encerrada no recorte experimental controlado, promoção separada e bloqueada.
-2. F4c — revisão estratégica aprovada pelo autor; PoC isolada validada; sintaxe F4c.2a validada; tipos F4c.2b aprovados localmente e CI (74c5345); runtime puro F4c.3a validado no Windows; F4c.3b simulação validada e CI verde em bcb9e69; F4c.4 religa o adapter real experimental, aprovada localmente e CI #4 verde em 0fc984c; F4c.5 benchmark comparativo aprovado; aceite pessoal S3 e CI do checkpoint antes de avançar. Repetir revisão nos gates de IA, APIs de consumo, futura construção de APIs e visualização.
-3. F4d e F5; abertura pública elegível após F5 mediante gates e autorização.
+2. F4c — revisão estratégica aprovada pelo autor; PoC isolada validada; sintaxe F4c.2a validada; tipos F4c.2b aprovados localmente e CI (74c5345); runtime puro F4c.3a validado no Windows; F4c.3b simulação validada e CI verde em bcb9e69; F4c.4 religa o adapter real experimental, aprovada localmente e CI #4 verde em 0fc984c; F4c.5 benchmark comparativo aprovado; aceite pessoal S3 e CI #5 (3ffbf24) aprovados. Repetir revisão nos gates de IA, APIs de consumo, futura construção de APIs e visualização.
+3. F4d.1–3 aprovadas localmente; commit/push e CI pendentes; F4d.4 pesquisa/PoC XLSX condicionada ao gate, F4d.5 homologação RF11, depois F5. Abertura pública elegível após F5 mediante gates e autorização.
 4. F6a DX incremental, F6b experimental e caminho principal F6c–h conforme [ROADMAP_BACKEND.md](ROADMAP_BACKEND.md); F7 estabilização e F8 evolução. Não antecipar implementação.
 
 Autoria: Gabriel José de Almeida, com assistência de IA. Evidências registradas a partir de logs locais compartilhados, não de auditoria independente.

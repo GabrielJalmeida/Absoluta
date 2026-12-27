@@ -1,0 +1,15 @@
+simulation_version = 1
+directories = ["entrada", "saida"]
+absent = ["saida/ativos.json"]
+
+[files]
+"entrada/clientes.csv" = '''
+id,nome,idade,ativo
+0001,Gabriel,22,true
+0002,Maria,31,false
+0003,Ana,26,true
+'''
+
+[grants]
+read = ["entrada"]
+write = ["saida"]

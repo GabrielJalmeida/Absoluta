@@ -4,6 +4,8 @@ Linguagem de programação autoral escrita em Rust, com sintaxe simples, tipagem
 
 **Estado:** 0.1.0 de desenvolvimento · spec 0.1-draft · F4a/S2 tecnicamente concluída; 454 testes aprovados em debug e release offline no Windows x86_64 MSVC. Catálogo RF06 consolidado (09365ec). F4b.1 concluída tecnicamente: 485 testes release offline aprovados; Core debug 400/400, commit a801ef0. F4b.2a: política TOML de console e limites, 508 testes debug aprovados. F4b.2b: escopos lexicais, 523/523 testes release offline, Core debug 416/416, Clippy e build release aprovados; commit/push F4b.2 confirmados (6cdf580). F4b.3: dry-run estrito, 549/549 debug e casos manuais aprovados. F4b.4a: POC de leitura exclusivo de testes, 560 ativos debug/release offline Windows e 1 symlink aprovado em execução debug separada; release cumulativo e build aprovados. F4b.4b verificada em debug no Windows: 572 ativos e symlink aprovado separadamente. F4b.4c: orçamento cumulativo de leitura (584 ativos previstos e 1 ignorado no Windows; aprovação Windows confirmada pelo autor; logs detalhados indisponíveis). F4b.4d verificada: 590 ativos release offline Windows, 1 ignorado, Clippy/build release aprovados. F4b.5a verificada em release Windows: 600 ativos, 1 ignorado. F4b.5b verificada no Windows: 613 ativos release offline aprovados, 1 ignorado, fmt/check e Clippy aprovados após correção; E05 pendente. F4b.6a verificada em release Windows (630 ativos, 1 ignorado, Clippy/check JSON aprovados); F4b.6b verificada: 650 ativos release offline Windows, 1 ignorado; F4b.6c verificada: 664 ativos release offline Windows, 1 ignorado, Clippy/build/check exemplos aprovados. F4b.6d verificada: 679 ativos release offline Windows, 1 ignorado, Clippy/build release aprovados. F4b.6e verificada: simulate/--with, 694 ativos release offline Windows; E05.1 verificada, 705 ativos release offline Windows; E05.2 verificada, recuperação de journal em fixtures, 719 ativos release offline Windows; E05.3 verificada, vínculo entre fonte, raiz e store, 732 ativos release offline Windows; E05.4 verificada, 746 ativos release offline Windows; E05.5 validada no recorte local observado, adapter Rust não padrão, 683 ativos nos resumos visíveis (749 previstos), 3/3 API com feature e Clippy aprovado nos dois modos; E05.6 validada no recorte local observado, 683 ativos nos resumos visíveis (750 previstos), 10/10 no alvo com feature, Clippy/check/build experimentais aprovados; E05.7 validada no Windows no recorte comprovado: 751 ativos padrão e 770 com feature em release offline; teste de symlink separado aprovado; 20/20 no alvo adapter_api; três execuções manuais independentes completas. Gate E05 ainda pendente. Commit F4b.3/4a/4b/4c/4d/5a/5b/6a/6b/6c/6d/6e pendente. Não é um release estável nem um sandbox.
 
+**Checkpoint atual:** S3 aceito no escopo experimental; F4c.5 versionada em 3ffbf24, CI #5 verde. F4d.1 aprovada (19/19 debug e release offline); F4d.2 aprovada na matriz Windows (888 padrão / 925 experimental, debug e release, zero falhas e um ignorado por configuração). F4d.3 aprovada localmente no Windows (907 padrão / 950 experimental, debug e release, zero falhas e um ignorado por configuração); commit/push e CI Windows/Linux de F4d.1–3 ainda pendentes de confirmação. O histórico abaixo não substitui os gates atuais de [STATE.md](docs/STATE.md).
+
 ## Primeiro programa
 
 Salve como hello.abs:
@@ -242,4 +244,48 @@ cargo build -p absoluta-cli --features experimental-files --release --locked --o
 python scripts/ci/smoke_files.py
 ```
 
-O smoke usa apenas arquivos temporários sintéticos e verifica bytes, contagem, recusa de grants, no-clobber e journal. Não há novo comando, dependência, alteração de lockfile, schema de journal ou sintaxe nesta revisão. Validação Windows: matriz offline debug/release, 851 ativos padrão e 888 experimentais por modo, zero falhas, um ignorado por configuração. Smoke real, check, Clippy e build release experimental aprovados; inventário de dependências e cargo audit exit 0. Commit/push 0fc984c e CI #4 Success em 6m21s conforme captura do autor; revisão integral de licenças antes de publicação. Ver [F4c.4](docs/F4c_4_EXECUCAO_CSV.md). [F4c.5](docs/F4c_5_BENCHMARKS.md) medirá correção, desempenho e ergonomia sem afrouxar os limites. O [harness de comparação](docs/F4c_5_HARNESS.md) é independente do workspace Rust. O [parecer F4c.5](docs/F4c_5_PARECER.md) registra 126/126 amostras válidas, 16/16 probes Absoluta, 12/12 testes do harness no Windows, tempo e memória observados, com [evidências](docs/F4c_5_RESULTADOS_WINDOWS.json). Aguardar aceite manual S3 e CI deste checkpoint antes da F4d.
+O smoke usa apenas arquivos temporários sintéticos e verifica bytes, contagem, recusa de grants, no-clobber e journal. Não há novo comando, dependência, alteração de lockfile, schema de journal ou sintaxe nesta revisão. Validação Windows: matriz offline debug/release, 851 ativos padrão e 888 experimentais por modo, zero falhas, um ignorado por configuração. Smoke real, check, Clippy e build release experimental aprovados; inventário de dependências e cargo audit exit 0. Commit/push 0fc984c e CI #4 Success em 6m21s conforme captura do autor; revisão integral de licenças antes de publicação. Ver [F4c.4](docs/F4c_4_EXECUCAO_CSV.md). [F4c.5](docs/F4c_5_BENCHMARKS.md) medirá correção, desempenho e ergonomia sem afrouxar os limites. O [harness de comparação](docs/F4c_5_HARNESS.md) é independente do workspace Rust. O [parecer F4c.5](docs/F4c_5_PARECER.md) registra 126/126 amostras válidas, 16/16 probes Absoluta, 12/12 testes do harness no Windows, tempo e memória observados, com [evidências](docs/F4c_5_RESULTADOS_WINDOWS.json). Aceite manual S3 aprovado e CI #5 verde em 5m21s no commit 3ffbf24.
+
+
+### F4d.1 — JSON tipado (prova de conceito histórica)
+
+Direção aprovada: reutilizar read/columns/filter/save para JSON e CSV,
+com XLSX read-only condicionado aos próximos gates e sheet explícito.
+Ver [decisões F4d](docs/F4d_DECISOES.md) e [PoC JSON](docs/F4d_1_POC_JSON.md).
+O workspace isolado tooling/json-poc teve 19/19 aprovados em debug e
+release offline, Clippy aprovado e lockfile gerada conforme log Windows. Na F4d.1 isolada, ainda não usar essas extensões na CLI;
+nenhuma mudança no Core, CLI, permissões ou lockfile de produção.
+
+
+### F4d.2 — Leitura JSON tipada em simulação (Windows aprovado)
+
+Ver [contrato e validação](docs/F4d_2_LEITURA_JSON.md).
+Mesma tabela tipada do CSV; filter, show, len e save CSV virtual
+reutilizados. Nenhuma execução real de tabela JSON e nenhuma escrita
+JSON nessa etapa histórica. O binário padrão continua sem permissões de arquivo.
+
+```powershell
+cargo run --quiet -p absoluta-cli --locked --offline -- simulate examples/data/json_simulation.abs --with examples/simulations/clientes-json.toml
+```
+
+### F4d.3 — Conversão de tabelas CSV/JSON (Windows aprovado)
+
+Mesma tabela, mesma sintaxe, formato selecionado pela extensão do destino.
+Nenhuma função convert nem grant implícito.
+
+```abs
+read clientes from: "entrada/clientes.csv" columns:
+    text id
+    text nome
+    int idade
+    bool ativo
+ativos = filter clientes where ativo == true
+save ativos to: "saida/ativos.json"
+```
+
+O caminho inverso troca apenas as extensões. A escrita JSON compacta
+preserva tipos e ordem de columns; orçamento, autorização e no-clobber
+são compartilhados. Simulação com fixtures e execução real exclusivamente
+no build experimental, ambas validadas no Windows. Matriz offline
+completa aprovada (907/950 ativos padrão/experimental em debug/release).
+CI do checkpoint pendente. XLSX ainda indisponível. Ver [contrato e gate](docs/F4d_3_CONVERSAO_JSON.md).

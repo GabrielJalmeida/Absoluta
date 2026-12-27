@@ -1,0 +1,16 @@
+simulation_version = 1
+directories = ["entrada", "saida"]
+absent = ["saida/ativos.csv"]
+
+[files]
+"entrada/clientes.json" = '''
+[
+    {"ativo": true, "id": "0001", "nome": "Gabriel", "idade": 22},
+    {"id": "0002", "nome": "Maria", "idade": 31, "ativo": false},
+    {"nome": "Ana", "id": "0003", "ativo": true, "idade": 26}
+]
+'''
+
+[grants]
+read = ["entrada"]
+write = ["saida"]

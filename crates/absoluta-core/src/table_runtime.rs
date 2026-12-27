@@ -2,8 +2,8 @@
 //! Trusted callers supply bytes; no paths, file handles, or grants enter here.
 
 use crate::table::{
-    Cell, DataError, ErrorKind, MAX_CELLS, MAX_INPUT_BYTES, MAX_ROWS, Schema, Separator, Table,
-    read_csv, save_csv_bounded,
+    Cell, DataError, ErrorKind, JsonError, JsonErrorKind, MAX_CELLS, MAX_INPUT_BYTES, MAX_ROWS,
+    Schema, Separator, Table, read_csv, read_json, save_csv_bounded, save_json_bounded,
 };
 use std::fmt;
 use std::sync::Arc;
@@ -57,6 +57,7 @@ pub enum TableRuntimeError {
     OutputLimit,
     ForeignValue,
     Data(DataError),
+    Json(JsonError),
 }
 
 impl From<DataError> for TableRuntimeError {
@@ -65,10 +66,17 @@ impl From<DataError> for TableRuntimeError {
     }
 }
 
+impl From<JsonError> for TableRuntimeError {
+    fn from(error: JsonError) -> Self {
+        Self::Json(error)
+    }
+}
+
 impl fmt::Display for TableRuntimeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Data(error) => fmt::Display::fmt(error, f),
+            Self::Json(error) => fmt::Display::fmt(error, f),
             other => write!(f, "{other:?}"),
         }
     }
@@ -247,6 +255,44 @@ impl TableRuntime {
         Ok(self.wrap(table))
     }
 
+    /// Same canonical storage, ownership and cumulative ceilings as CSV.
+    /// Reserve before the lexical guard, decoder and canonical cell copies.
+    pub fn decode_json(
+        &mut self,
+        input: &[u8],
+        schema: Schema,
+    ) -> Result<TableValue, TableRuntimeError> {
+        self.begin()?;
+        if input.len() > MAX_INPUT_BYTES {
+            return Err(TableRuntimeError::InputLimit);
+        }
+        take(
+            &mut self.remaining.input_bytes,
+            input.len(),
+            TableRuntimeError::InputLimit,
+        )?;
+        self.work(input.len())?;
+        // Every valid record requires an opening brace; braces inside
+        // strings only increase this conservative bound. No trust of
+        // JSON length hints or input-declared allocations.
+        let rows = input
+            .iter()
+            .filter(|&&byte| byte == b'{')
+            .count()
+            .min(MAX_ROWS)
+            .min(MAX_CELLS / schema.columns().len());
+        let reservation = estimate(&schema, rows, input.len());
+        // Charge extra for the lexical scan, parser, bounded field/key
+        // decoding, ordered schema lookup and cell copies. Logical work,
+        // not CPU time. All arithmetic operands are bounded above.
+        // Count transient decoded strings, record-origin scratch and
+        // schema lookup slots as well as canonical storage.
+        let scratch = input.len() + rows * 32 + schema.columns().len() * 64;
+        self.work(16 * input.len() + 4 * reservation + scratch)?;
+        self.materialize(reservation + scratch)?;
+        Ok(self.wrap(read_json(input, schema)?))
+    }
+
     pub fn share(&mut self, value: &TableValue) -> Result<TableValue, TableRuntimeError> {
         self.begin()?;
         self.own(value)?;
@@ -377,6 +423,37 @@ impl TableRuntime {
                 error.into()
             }
         })?;
+        self.output(bytes.len())?;
+        Ok(bytes)
+    }
+
+    /// Encode the same canonical table as compact UTF-8 JSON. All output
+    /// bytes share the budget used by CSV serialization and previews.
+    pub fn encode_json(&mut self, value: &TableValue) -> Result<Vec<u8>, TableRuntimeError> {
+        self.encode_json_bounded(value, usize::MAX)
+    }
+
+    pub(crate) fn encode_json_bounded(
+        &mut self,
+        value: &TableValue,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, TableRuntimeError> {
+        self.begin()?;
+        self.own(value)?;
+        let table = &value.0.table;
+        // JSON repeats column names for each row. Account for this bounded
+        // traversal as well as values, escaping, punctuation and copies.
+        let key_bytes: usize = table.schema().columns().iter().map(|c| c.name.len()).sum();
+        self.work(4 * value.0.size + 4 * (table.len() * key_bytes))?;
+        let bytes = save_json_bounded(table, self.remaining.output_bytes.min(max_bytes)).map_err(
+            |error| {
+                if error.kind == JsonErrorKind::OutputLimit {
+                    TableRuntimeError::OutputLimit
+                } else {
+                    error.into()
+                }
+            },
+        )?;
         self.output(bytes.len())?;
         Ok(bytes)
     }

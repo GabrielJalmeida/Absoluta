@@ -11,6 +11,7 @@ use crate::intent::{Builtin, Effect, ask_effects};
 use crate::resolve::FunctionId;
 use crate::source::Span;
 use crate::syntax::{BinaryOp, TextPart};
+use crate::table::TableTarget;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Condition {
@@ -107,7 +108,7 @@ pub(crate) fn analyze_effects_with_calls(
         Builtin,
         &[CheckedExpr],
         Span,
-        bool,
+        TableTarget,
     ) -> Result<(), Diagnostic>,
 ) -> Result<Vec<Requirement>, Diagnostic> {
     let mut analysis = Analysis {
@@ -148,7 +149,13 @@ pub(crate) fn analyze_effects_with_calls(
 
 impl<F> Analysis<F>
 where
-    F: FnMut(Option<FunctionId>, Builtin, &[CheckedExpr], Span, bool) -> Result<(), Diagnostic>,
+    F: FnMut(
+        Option<FunctionId>,
+        Builtin,
+        &[CheckedExpr],
+        Span,
+        TableTarget,
+    ) -> Result<(), Diagnostic>,
 {
     fn record(&mut self, effect: Effect, condition: Condition, origin: Span) {
         let (index, target) = match effect {
@@ -305,14 +312,20 @@ where
         // No wildcard: new expression kinds must explicitly define how
         // their children and effects participate in analysis.
         match &expression.kind {
-            CheckedExprKind::TableRead { path, .. } => {
+            CheckedExprKind::TableRead {
+                path, separator, ..
+            } => {
                 self.expression(path, condition)?;
                 (self.visit_call)(
                     self.frame,
                     Builtin::Read,
                     std::slice::from_ref(path.as_ref()),
                     expression.span,
-                    true,
+                    if separator.is_some() {
+                        TableTarget::ReadWithSeparator
+                    } else {
+                        TableTarget::ReadDefault
+                    },
                 )?;
                 for &effect in Builtin::Read.spec().effects {
                     self.record(effect, condition, expression.span);
@@ -348,11 +361,16 @@ where
                 for argument in args {
                     self.expression(argument, condition)?;
                 }
-                let csv = *callee == Builtin::Save
+                let target = if *callee == Builtin::Save
                     && args
                         .first()
-                        .is_some_and(|arg| matches!(arg.ty, crate::Type::Table(_)));
-                (self.visit_call)(self.frame, *callee, args, expression.span, csv)?;
+                        .is_some_and(|arg| matches!(arg.ty, crate::Type::Table(_)))
+                {
+                    TableTarget::Write
+                } else {
+                    TableTarget::Untyped
+                };
+                (self.visit_call)(self.frame, *callee, args, expression.span, target)?;
                 for &effect in callee.spec().effects {
                     self.record(effect, condition, expression.span);
                 }
@@ -555,9 +573,11 @@ mod tests {
             check_program(resolve_program(lower_program(parse_program(&source).unwrap())).unwrap())
                 .unwrap();
         let mut analysis = Analysis {
-            visit_call: |_: Option<FunctionId>, _: Builtin, _: &[CheckedExpr], _: Span, _: bool| {
-                Ok(())
-            },
+            visit_call: |_: Option<FunctionId>,
+                         _: Builtin,
+                         _: &[CheckedExpr],
+                         _: Span,
+                         _: TableTarget| Ok(()),
             frame: None,
             requirements: [None; 4],
             reachability: vec![None; checked.functions().len()],

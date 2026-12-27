@@ -6,6 +6,9 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::io::{self, Write};
 
+mod json;
+pub use json::{ErrorKind as JsonErrorKind, JsonError, read_json, save_json, save_json_bounded};
+
 pub const MAX_INPUT_BYTES: usize = 1024 * 1024;
 pub const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
 pub const MAX_ROWS: usize = 10_000;
@@ -33,8 +36,9 @@ impl SchemaId {
     }
 }
 
-/// One-based logical CSV record (header is record 1), one-based physical
-/// line at record start, zero-based byte offset in the original input.
+/// One-based logical record (CSV header is record 1; JSON starts at the
+/// first object), one-based physical line at record start, zero-based
+/// byte offset in the original input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Origin {
     pub record: usize,
@@ -112,6 +116,47 @@ impl fmt::Display for DataError {
 }
 
 impl std::error::Error for DataError {}
+
+/// Distinguish the table option at each file effect site. The path proof
+/// must not cache a scalar read or a default-format read as a stricter site.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum TableTarget {
+    Untyped,
+    ReadDefault,
+    ReadWithSeparator,
+    Write,
+}
+
+/// Dispatch strictly by the approved, case-sensitive extension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TableFormat {
+    Csv,
+    Json,
+}
+
+impl TableFormat {
+    pub(crate) fn from_path(path: &str) -> Option<Self> {
+        if path.ends_with(".csv") {
+            Some(Self::Csv)
+        } else if path.ends_with(".json") {
+            Some(Self::Json)
+        } else {
+            None
+        }
+    }
+}
+
+impl TableTarget {
+    /// Both approved codecs are available to simulation and the explicitly
+    /// authorized experimental port; scalar Text I/O retains its contract.
+    pub(crate) fn accepts(self, path: &str) -> bool {
+        match self {
+            Self::Untyped => true,
+            Self::ReadDefault | Self::Write => TableFormat::from_path(path).is_some(),
+            Self::ReadWithSeparator => TableFormat::from_path(path) == Some(TableFormat::Csv),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Separator(u8);

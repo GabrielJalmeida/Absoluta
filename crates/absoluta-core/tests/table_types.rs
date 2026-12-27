@@ -50,7 +50,7 @@ fn resolves_schema_identity_by_ordered_names_and_types_not_path_or_separator() {
         panic!("expected typed table read");
     };
     assert_eq!(*schema, first);
-    assert_eq!(*separator, Separator::new(";").unwrap());
+    assert_eq!(*separator, Some(Separator::new(";").unwrap()));
     assert_eq!(path.ty, Type::Text);
 }
 

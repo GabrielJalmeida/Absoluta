@@ -129,7 +129,7 @@ pub struct ResolvedExpr {
 pub enum ResolvedExprKind {
     TableRead {
         schema: SchemaId,
-        separator: Separator,
+        separator: Option<Separator>,
         path: Box<ResolvedExpr>,
     },
     // Keep the table-specific span and predicate off the scalar expression
@@ -635,7 +635,9 @@ impl<'a> Resolver<'a> {
                 Some(span),
             ));
         }
+        let explicit_separator = separator.is_some();
         let (schema, separator) = crate::checker::check_table_columns(columns, separator, span)?;
+        let separator = explicit_separator.then_some(separator);
         let path = Box::new(self.expression(path)?);
         let index = if let Some(index) = self.table_schemas.iter().position(|item| item == &schema)
         {

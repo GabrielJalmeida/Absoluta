@@ -7,7 +7,7 @@ use crate::intent::Builtin;
 use crate::resolve::{AssignmentKind, FunctionId, SlotId};
 use crate::source::Span;
 use crate::syntax::{BinaryOp, ScalarType, TextPart};
-use crate::table::{Cell, ErrorKind, SchemaId, Separator};
+use crate::table::{Cell, ErrorKind, SchemaId, Separator, TableFormat, TableTarget};
 use crate::table_runtime::{TableLimits, TableRuntime, TableRuntimeError};
 use crate::types::Type;
 use crate::value::{ListValue, RuntimeTable, Value};
@@ -757,7 +757,7 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
     fn table_read(
         &mut self,
         schema: SchemaId,
-        separator: Separator,
+        separator: Option<Separator>,
         path: &CheckedExpr,
         span: Span,
         depth: usize,
@@ -766,7 +766,22 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
         let Value::Text(path) = self.expression(path, depth)? else {
             return Err(internal_error("invalid table read path", span));
         };
-        require_csv_path(&path, span)?;
+        let target = if separator.is_some() {
+            TableTarget::ReadWithSeparator
+        } else {
+            TableTarget::ReadDefault
+        };
+        // Revalidate the options before any actual host read. The private
+        // site proof and the file port independently enforce authorization.
+        if !target.accepts(&path) {
+            return Err(Diagnostic::error(
+                DiagnosticCode::CapabilityDenied,
+                "invalid table read extension or separator",
+                Some(span),
+            ));
+        }
+        let format = TableFormat::from_path(&path)
+            .ok_or_else(|| internal_error("missing checked table format", span))?;
         let schema_value = self
             .program
             .table_schema(schema)
@@ -784,10 +799,17 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
             &mut self.remaining_text_bytes,
             span,
         )?;
-        let value = self
-            .tables
-            .decode(text.as_bytes(), schema_value.clone(), separator)
-            .map_err(|e| table_error(e, span))?;
+        let value = match format {
+            TableFormat::Json => self
+                .tables
+                .decode_json(text.as_bytes(), schema_value.clone()),
+            TableFormat::Csv => self.tables.decode(
+                text.as_bytes(),
+                schema_value.clone(),
+                separator.unwrap_or_default(),
+            ),
+        }
+        .map_err(|e| table_error(e, span))?;
         Ok(Value::Table(Box::new(RuntimeTable { schema, value })))
     }
 
@@ -828,19 +850,29 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
         path: &str,
         span: Span,
     ) -> Result<String, Diagnostic> {
-        require_csv_path(path, span)?;
+        let format = TableFormat::from_path(path).ok_or_else(|| {
+            Diagnostic::error(
+                DiagnosticCode::CapabilityDenied,
+                "table save target must end in .csv or .json",
+                Some(span),
+            )
+        })?;
         let max_bytes = self.limits.max_text_bytes.min(self.remaining_text_bytes);
-        let bytes = self
-            .tables
-            .encode_bounded(&table.value, Separator::default(), max_bytes)
-            .map_err(|e| table_error(e, span))?;
+        let bytes = match format {
+            TableFormat::Csv => {
+                self.tables
+                    .encode_bounded(&table.value, Separator::default(), max_bytes)
+            }
+            TableFormat::Json => self.tables.encode_json_bounded(&table.value, max_bytes),
+        }
+        .map_err(|e| table_error(e, span))?;
         charge_text(
             bytes.len(),
             self.limits.max_text_bytes,
             &mut self.remaining_text_bytes,
             span,
         )?;
-        String::from_utf8(bytes).map_err(|_| internal_error("invalid encoded CSV", span))
+        String::from_utf8(bytes).map_err(|_| internal_error("invalid encoded table UTF-8", span))
     }
 
     fn function_call(
@@ -1168,18 +1200,6 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
     }
 }
 
-fn require_csv_path(path: &str, span: Span) -> Result<(), Diagnostic> {
-    if path.ends_with(".csv") {
-        Ok(())
-    } else {
-        Err(Diagnostic::error(
-            DiagnosticCode::CapabilityDenied,
-            "table file targets must end in .csv",
-            Some(span),
-        ))
-    }
-}
-
 fn table_error(error: TableRuntimeError, span: Span) -> Diagnostic {
     match error {
         TableRuntimeError::Data(data) => {
@@ -1194,6 +1214,20 @@ fn table_error(error: TableRuntimeError, span: Span) -> Diagnostic {
                 _ => DiagnosticCode::FileOperationFailed,
             };
             Diagnostic::error(code, format!("table data: {data}"), Some(span))
+        }
+        TableRuntimeError::Json(data) => {
+            use crate::table::JsonErrorKind;
+            let code = match data.kind {
+                JsonErrorKind::InputLimit
+                | JsonErrorKind::OutputLimit
+                | JsonErrorKind::RowLimit
+                | JsonErrorKind::CellLimit
+                | JsonErrorKind::FieldLimit
+                | JsonErrorKind::DepthLimit => DiagnosticCode::RuntimeLimit,
+                JsonErrorKind::CodecDisagreement => DiagnosticCode::InternalError,
+                _ => DiagnosticCode::FileOperationFailed,
+            };
+            Diagnostic::error(code, format!("JSON table data: {data}"), Some(span))
         }
         TableRuntimeError::ForeignValue => internal_error("foreign table value", span),
         _ => limit_error("table runtime budget exceeded", Some(span)),

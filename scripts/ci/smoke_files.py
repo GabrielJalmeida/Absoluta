@@ -134,6 +134,50 @@ def smoke_csv(binary: Path, root: Path) -> None:
     print("PASS: real typed CSV, grant denial, exact bytes, no-clobber and journal")
 
 
+def smoke_json(binary: Path, root: Path) -> None:
+    csv_bytes = "id,nome,idade,ativo\n0001,João,22,true\n0002,Maria,31,false\n".encode("utf-8")
+    json_bytes = '[{"id":"0001","nome":"João","idade":22,"ativo":true}]'.encode("utf-8")
+    for source_format, dest_format, original, expected in (
+        ("csv", "json", csv_bytes, json_bytes),
+        ("json", "csv", json_bytes, "id,nome,idade,ativo\n0001,João,22,true\n".encode("utf-8")),
+    ):
+        anchor = fixture(
+            root,
+            f"{source_format}-to-{dest_format}",
+            f'read clientes from: "entrada/clientes.{source_format}" columns:\n'
+            '    text id\n    text nome\n    int idade\n    bool ativo\n'
+            'ativos = filter clientes where ativo == true\n'
+            f'save ativos to: "saida/ativos.{dest_format}"\n'
+            'show len(ativos)\n',
+        )
+        input_path = anchor / f"project/entrada/clientes.{source_format}"
+        output_path = anchor / f"project/saida/ativos.{dest_format}"
+        input_path.write_bytes(original)
+        invoke(binary, anchor, "files", "init", SOURCE)
+        denied = invoke(binary, anchor, SOURCE, "-r", "entrada", expected=4)
+        require("ABS-CAP-001" in denied, "Expected conversion grant denial")
+        require(not output_path.exists(), "Denied conversion created output")
+        require("Runs: 0/16" in invoke(binary, anchor, "files", "status", SOURCE),
+                "Denied conversion reserved run")
+        result = invoke(binary, anchor, SOURCE, "-r", "entrada", "-w", "saida")
+        require(result == "1\n", "Wrong converted row count")
+        require(output_path.read_bytes() == expected, "Wrong converted bytes")
+        require(input_path.read_bytes() == original, "Source modified")
+        status = invoke(binary, anchor, "files", "status", SOURCE)
+        require("Run #1: sealed-completed" in status and
+                "#1 fs.read: confirmed" in status and
+                "#2 fs.write.new: confirmed (metadata evidence)" in status,
+                "Missing conversion evidence")
+        denied = invoke(binary, anchor, SOURCE, "-r", "entrada", "-w", "saida", expected=3)
+        require("ABS-RUN-008" in denied, "Expected conversion no-clobber conflict")
+        require(output_path.read_bytes() == expected and input_path.read_bytes() == original,
+                "Conflict modified bytes")
+        status = invoke(binary, anchor, "files", "status", SOURCE)
+        require("Run #2: sealed-stopped" in status and "#2 fs.write.new: failed-known" in status,
+                "Conversion conflict not retained")
+    print("PASS: experimental CSV/JSON conversion, grant denial, exact bytes, no-clobber and journal")
+
+
 def smoke_archive(binary: Path, root: Path) -> None:
     anchor = fixture(root, "archive", 'read dados from: "entrada/dados.txt"\n')
     store = anchor / "run-journal"
@@ -183,6 +227,7 @@ def main() -> None:
     try:
         smoke_read_write(binary, temp_dir)
         smoke_csv(binary, temp_dir)
+        smoke_json(binary, temp_dir)
         smoke_archive(binary, temp_dir)
     except Exception:
         print(f"Smoke test failed; synthetic fixture retained at {temp_dir}", flush=True)

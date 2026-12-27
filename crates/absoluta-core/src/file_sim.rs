@@ -17,6 +17,7 @@ use crate::host::CapabilitySet;
 use crate::intent::{Builtin, Effect};
 use crate::resolve::{FunctionId, SlotId};
 use crate::source::Span;
+use crate::table::TableTarget;
 
 const MAX_WRITE_BYTES: usize = 1024 * 1024;
 const MAX_TOTAL_WRITE_BYTES: usize = 8 * 1024 * 1024;
@@ -308,11 +309,11 @@ pub(crate) fn preflight_file_targets(
         .collect();
     let mut plan = FileTargetPlan::default();
     // Cache successful checks of an immutable choice set per frame,
-    // slot and operation. Repeated sites still receive separate proof.
+    // slot, operation and format constraint. Repeated sites still receive separate proof.
     let mut validated_slots = BTreeSet::new();
     let requirements = analyze_effects_with_calls(
         program,
-        |frame: Option<FunctionId>, callee, args, span, csv| {
+        |frame: Option<FunctionId>, callee, args, span, target| {
             if callee
                 .spec()
                 .effects
@@ -339,17 +340,28 @@ pub(crate) fn preflight_file_targets(
                         frame.map(FunctionId::index),
                         slot.index(),
                         operation == FileOperation::WriteNew,
-                        csv,
+                        target,
                     )),
                     _ => true,
                 };
                 if needs_validation {
                     for raw in choices.iter() {
                         authorize(grants, ceiling, operation, raw, span)?;
-                        if csv && !raw.ends_with(".csv") {
+                        if !target.accepts(raw) {
                             return Err(error(
                                 DiagnosticCode::CapabilityDenied,
-                                "table file targets must end in .csv",
+                                match target {
+                                    TableTarget::ReadDefault => {
+                                        "table read target must end in .csv or .json"
+                                    }
+                                    TableTarget::ReadWithSeparator => {
+                                        "separator: is supported only for .csv table reads"
+                                    }
+                                    TableTarget::Write => {
+                                        "table save targets must end in .csv or .json"
+                                    }
+                                    TableTarget::Untyped => "invalid file target",
+                                },
                                 span,
                             ));
                         }

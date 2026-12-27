@@ -1210,3 +1210,164 @@ fn feature_csv_read_runs_archive_without_replaying_or_granting_writes() {
     assert!(csv_status(&fixture).contains("Run #17: sealed-completed"));
     assert_no_csv_output(&fixture);
 }
+
+const JSON_INPUT: &[u8] =
+    br#"[{"ativo":true,"id":"0001"},{"id":"0002","ativo":false},{"id":"0003","ativo":true}]"#;
+const JSON_EXPECTED: &[u8] = br#"[{"id":"0001","ativo":true},{"id":"0003","ativo":true}]"#;
+
+fn json_fixture(program: &str, bytes: &[u8]) -> Fixture {
+    let fixture = prepare(program);
+    fs::write(fixture.0.join("project/entrada/clientes.json"), bytes).unwrap();
+    fixture
+}
+
+fn json_output(fixture: &Fixture) -> PathBuf {
+    fixture.0.join("project/saida/ativos.json")
+}
+
+#[test]
+fn feature_csv_to_json_preserves_exact_bytes_and_no_clobber() {
+    let save = CSV_SAVE.replace("ativos.csv", "ativos.json");
+    let fixture = csv_fixture(&format!("{CSV_READ}{save}"), CSV_INPUT);
+    assert_cli_error(
+        &fixture.invoke(&[SOURCE, "-r", "entrada"]),
+        4,
+        "ABS-CAP-001",
+    );
+    assert_empty_history(&fixture);
+    assert_no_csv_output(&fixture);
+    assert_eq!(assert_cli_ok(&csv_run(&fixture)), "2\n");
+    let output = json_output(&fixture);
+    assert_eq!(fs::read(&output).unwrap(), JSON_EXPECTED);
+    assert_cli_error(&csv_run(&fixture), 3, "ABS-RUN-008");
+    assert_eq!(fs::read(output).unwrap(), JSON_EXPECTED);
+    assert_eq!(
+        fs::read(fixture.0.join("project/entrada/clientes.csv")).unwrap(),
+        CSV_INPUT
+    );
+    let status = csv_status(&fixture);
+    assert!(status.contains("Run #1: sealed-completed"));
+    assert!(status.contains("#2 fs.write.new: confirmed (metadata evidence)"));
+    assert!(status.contains("Run #2: sealed-stopped"));
+    assert!(status.contains("#2 fs.write.new: failed-known"));
+}
+
+#[test]
+fn feature_json_to_csv_preserves_types_and_source() {
+    let read = CSV_READ.replace("clientes.csv", "clientes.json");
+    let fixture = json_fixture(&format!("{read}{CSV_SAVE}"), JSON_INPUT);
+    assert_cli_error(&fixture.invoke(&[SOURCE, "-w", "saida"]), 4, "ABS-CAP-001");
+    assert_empty_history(&fixture);
+    assert_eq!(assert_cli_ok(&csv_run(&fixture)), "2\n");
+    assert_eq!(
+        fs::read(csv_output(&fixture)).unwrap(),
+        b"id,ativo\n0001,true\n0003,true\n"
+    );
+    assert_eq!(
+        fs::read(fixture.0.join("project/entrada/clientes.json")).unwrap(),
+        JSON_INPUT
+    );
+    let status = csv_status(&fixture);
+    assert!(status.contains("#1 fs.read: confirmed"));
+    assert!(status.contains("#2 fs.write.new: confirmed (metadata evidence)"));
+}
+
+#[test]
+fn feature_json_to_json_handles_empty_and_formula_like_values() {
+    let read = CSV_READ.replace("clientes.csv", "clientes.json");
+    let save = CSV_SAVE.replace("ativos.csv", "ativos.json");
+    for (input, expected, count) in [
+        (JSON_INPUT, JSON_EXPECTED, "2\n"),
+        (b"[]".as_slice(), b"[]".as_slice(), "0\n"),
+        (
+            br#"[{"id":"=1+2","ativo":true}]"#.as_slice(),
+            br#"[{"id":"=1+2","ativo":true}]"#.as_slice(),
+            "1\n",
+        ),
+    ] {
+        let fixture = json_fixture(&format!("{read}{save}"), input);
+        assert_eq!(assert_cli_ok(&csv_run(&fixture)), count);
+        assert_eq!(fs::read(json_output(&fixture)).unwrap(), expected);
+    }
+}
+
+#[test]
+fn feature_json_bad_records_and_formula_csv_conversion_do_not_publish() {
+    let read = CSV_READ.replace("clientes.csv", "clientes.json");
+    let save = CSV_SAVE.replace("ativos.csv", "ativos.json");
+    for (input, save) in [
+        (
+            br#"[{"id":"PRIVATE","id":"0001","ativo":true}]"#.as_slice(),
+            save.as_str(),
+        ),
+        (
+            br#"{"id":"PRIVATE","ativo":true}"#.as_slice(),
+            save.as_str(),
+        ),
+        (
+            br#"[{"id":"PRIVATE","ativo":null}]"#.as_slice(),
+            save.as_str(),
+        ),
+        (br#"[{"id":"=1+2","ativo":true}]"#.as_slice(), CSV_SAVE),
+    ] {
+        let fixture = json_fixture(&format!("{read}{save}"), input);
+        let output = csv_run(&fixture);
+        assert_cli_error(&output, 3, "ABS-RUN-008");
+        assert!(!String::from_utf8_lossy(&output.stderr).contains("PRIVATE"));
+        assert_no_csv_output(&fixture);
+        let status = csv_status(&fixture);
+        assert!(status.contains("Run #1: sealed-stopped"));
+        assert!(status.contains("#1 fs.read: confirmed"));
+        assert!(!status.contains("fs.write.new"));
+    }
+}
+
+#[test]
+fn feature_json_format_and_policy_preflight_fail_closed() {
+    let read = CSV_READ.replace("clientes.csv", "clientes.json");
+    let save = CSV_SAVE.replace("ativos.csv", "ativos.json");
+    for source in [
+        format!(
+            "show 1\nif false:\n    {}",
+            read.replace(" columns:", " separator: \",\" columns:")
+                .trim_end()
+                .replace('\n', "\n    ")
+        ),
+        format!("show 1\n{read}if false:\n    save clientes to: \"saida/ativos.JSON\""),
+        format!("show 1\n{read}if false:\n    save clientes to: \"saida/../ativos.json\""),
+    ] {
+        let fixture = json_fixture(&source, JSON_INPUT);
+        assert_cli_error(&csv_run(&fixture), 4, "ABS-CAP-001");
+        assert_empty_history(&fixture);
+        assert_no_csv_output(&fixture);
+    }
+    let fixture = json_fixture(&format!("{read}{save}"), JSON_INPUT);
+    fs::write(fixture.0.join("policy.toml"),
+        "policy_version = 1\n[fs]\nread_roots = [\"entrada\"]\nwrite_roots = []\n[console]\nwrite = true\n").unwrap();
+    assert_cli_error(
+        &fixture.invoke(&[SOURCE, "-r", "entrada", "-w", "saida", "-p", "policy.toml"]),
+        4,
+        "ABS-CAP-001",
+    );
+    assert_empty_history(&fixture);
+    assert_no_csv_output(&fixture);
+}
+
+#[test]
+fn feature_json_hardlinked_input_is_not_read() {
+    let read = CSV_READ.replace("clientes.csv", "clientes.json");
+    let save = CSV_SAVE.replace("ativos.csv", "ativos.json");
+    let fixture = prepare(&format!("{read}{save}"));
+    let outside = fixture.0.join("private.json");
+    let input = br#"[{"id":"PRIVATE","ativo":true}]"#;
+    fs::write(&outside, input).unwrap();
+    fs::hard_link(&outside, fixture.0.join("project/entrada/clientes.json")).unwrap();
+    let result = csv_run(&fixture);
+    assert_cli_error(&result, 3, "ABS-RUN-008");
+    assert!(!String::from_utf8_lossy(&result.stderr).contains("PRIVATE"));
+    assert_no_csv_output(&fixture);
+    assert_eq!(fs::read(outside).unwrap(), input);
+    let status = csv_status(&fixture);
+    assert!(status.contains("#1 fs.read: failed-known"));
+    assert!(!status.contains("fs.write.new"));
+}

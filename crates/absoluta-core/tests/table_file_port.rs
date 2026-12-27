@@ -80,7 +80,10 @@ impl ExperimentalFilePort for Port {
         path: &RelativePath,
         max_bytes: usize,
     ) -> Result<String, FilePortError> {
-        assert_eq!(path.as_str(), "entrada/clientes.csv");
+        assert!(matches!(
+            path.as_str(),
+            "entrada/clientes.csv" | "entrada/clientes.json"
+        ));
         self.reads += 1;
         if self.input.len() > max_bytes {
             return Err(FilePortError::Limit);
@@ -89,7 +92,10 @@ impl ExperimentalFilePort for Port {
     }
 
     fn write_new(&mut self, path: &RelativePath, text: &str) -> Result<(), FilePortError> {
-        assert_eq!(path.as_str(), "saida/ativos.csv");
+        assert!(matches!(
+            path.as_str(),
+            "saida/ativos.csv" | "saida/ativos.json"
+        ));
         self.writes.push(text.to_owned());
         match self.write_error {
             Some(error) => Err(error),
@@ -204,4 +210,81 @@ fn real_port_unknown_write_stops_before_later_console_effect() {
     assert_eq!(report.records.len(), 2);
     assert_eq!(report.records[0].outcome, Some(FileOutcome::Confirmed));
     assert_eq!(report.records[1].outcome, Some(FileOutcome::Unknown));
+}
+
+#[test]
+fn real_port_converts_both_formats_using_the_same_grants() {
+    let json_read = READ.replace("clientes.csv", "clientes.json");
+    let json_save = SAVE.replace("ativos.csv", "ativos.json");
+    let json_input = r#"[{"ativo":true,"id":"0001"},{"id":"0002","ativo":false}]"#;
+    let json_output = r#"[{"id":"0001","ativo":true}]"#;
+    for (read, save, input, expected) in [
+        (
+            READ,
+            json_save.as_str(),
+            "id,ativo\n0001,true\n0002,false\n",
+            json_output,
+        ),
+        (
+            json_read.as_str(),
+            SAVE,
+            json_input,
+            "id,ativo\n0001,true\n",
+        ),
+        (
+            json_read.as_str(),
+            json_save.as_str(),
+            json_input,
+            json_output,
+        ),
+    ] {
+        let program = checked(&format!("{read}{save}"));
+        let grants = grants(true);
+        preflight_file_access(&program, CapabilitySet::console(), &grants, None).unwrap();
+        let mut host = Host::default();
+        let mut port = Port::new(input);
+        let report = run(&program, &mut host, &mut port, &grants, None);
+        assert!(report.result.is_ok(), "{:?}", report.result);
+        assert_eq!(port.reads, 1);
+        assert_eq!(port.writes, [expected]);
+        assert_eq!(host.0, "1\n");
+        assert_eq!(report.records.len(), 2);
+        assert!(
+            report
+                .records
+                .iter()
+                .all(|r| r.outcome == Some(FileOutcome::Confirmed))
+        );
+    }
+}
+
+#[test]
+fn real_json_denies_missing_grants_or_incompatible_formats_before_any_effect() {
+    let json = READ.replace("clientes.csv", "clientes.json");
+    let invalid_separator = "if false:\n    read clientes from: \"entrada/clientes.json\" separator: \";\" columns:\n        text id\n";
+    let invalid_read = READ.replace("clientes.csv", "clientes.xlsx");
+    let invalid_save = SAVE.replace("ativos.csv", "ativos.JSON");
+    for (script, write) in [
+        (format!("show 99\n{json}{SAVE}"), false),
+        (format!("show 99\n{invalid_separator}"), true),
+        (format!("show 99\n{invalid_read}{SAVE}"), true),
+        (format!("show 99\n{json}{invalid_save}"), true),
+    ] {
+        let program = checked(&script);
+        let grants = grants(write);
+        let error =
+            preflight_file_access(&program, CapabilitySet::console(), &grants, None).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::CapabilityDenied);
+        let mut host = Host::default();
+        let mut port = Port::new("[]");
+        let report = run(&program, &mut host, &mut port, &grants, None);
+        assert_eq!(
+            report.result.unwrap_err().code,
+            DiagnosticCode::CapabilityDenied
+        );
+        assert!(report.records.is_empty());
+        assert!(host.0.is_empty());
+        assert_eq!(port.reads, 0);
+        assert!(port.writes.is_empty());
+    }
 }

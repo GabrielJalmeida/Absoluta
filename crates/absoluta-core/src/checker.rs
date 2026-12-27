@@ -210,7 +210,7 @@ pub struct CheckedExpr {
 pub enum CheckedExprKind {
     TableRead {
         schema: SchemaId,
-        separator: Separator,
+        separator: Option<Separator>,
         path: Box<CheckedExpr>,
     },
     Filter {
@@ -645,7 +645,7 @@ impl TypeChecker<'_> {
     fn check_table_read(
         &self,
         schema: SchemaId,
-        separator: Separator,
+        separator: Option<Separator>,
         path: ResolvedExpr,
         span: Span,
     ) -> Result<(CheckedExprKind, Type), Diagnostic> {

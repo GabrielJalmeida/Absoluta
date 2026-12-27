@@ -1,7 +1,6 @@
 # S3 — Aceite manual do primeiro workflow de dados
 
-27/12/2026 | F4c.5 benchmark aprovado; aceite do autor e CI do checkpoint
-ainda pendentes. Usar o binário release experimental do benchmark,
+27/12/2026 | F4c.5 benchmark, aceite manual S3 e CI #5 aprovados. Usar o binário release experimental do benchmark,
 dados fictícios e diretório temporário exclusivo. Não usar o executável
 instalado antigo. Não promover a feature à build padrão.
 
@@ -59,3 +58,19 @@ apontar eventuais problemas de legibilidade. Nenhuma nova sintaxe
 faz parte do aceite. O check normal de tabela permanece limitado
 conforme F4c.4. Depois do aceite, commit/push e CI verde do checkpoint,
 iniciar E06/F4d com estudo de formatos e aprovação das decisões.
+
+
+## Evidência de execução registrada (27/12/2026)
+
+- Autor executou a demonstração em diretório temporário: falta de
+  grant de escrita recusada (ABS-CAP-001, exit 4); saída inexistente.
+- Execução autorizada exibiu duas linhas (0001 Ana e 0003 Caio),
+  preservou IDs e gerou CSV correspondente.
+- Nova execução recusou sobrescrita (ABS-RUN-008, exit 3); comparação
+  SHA-256 pelo script passou sem exceção.
+- Status: Run #1 sealed-completed; Run #2 sealed-stopped, escrita
+  failed-known; recusa inicial não reservou execução.
+- Commit/push 3ffbf24, working tree limpo, CI #5 verde (5m21s),
+  conforme log/captura do autor. S3 aceito no recorte experimental;
+  não é homologação universal nem promoção de feature.
+- Autor aprovou a direção de [F4d](F4d_DECISOES.md).

@@ -3,7 +3,7 @@
 27/12/2026 | Base de produção 0fc984cad0843822e9f82ced2d7bc7add218f14f.
 **Benchmark comparativo aprovado no recorte experimental atual.**
 Sem mudança em runtime, gramática, dependências, quotas ou autoridade.
-Aceite pessoal do fluxo S3 e CI do checkpoint ainda pendentes; não
+Aceite pessoal do fluxo S3 e CI #5 aprovados (3ffbf24); não
 promover a feature, nem abrir o repositório por este documento.
 
 ## Proveniência
@@ -171,8 +171,7 @@ files init e -r/-w tornam autorização explícita e impõem custo inicial
 e aprendizado; não vender apenas o trecho de sete linhas como custo
 integral. Check de tabela ainda não é executável pelo comando check
 convencional neste recorte (ver F4c.4); simulate com fixture é o caminho
-de inspeção disponível. O feedback do autor no teste manual de S3
-ainda é necessário para confirmar a ergonomia. Não há estudo DX com
+de inspeção disponível. O autor completou o teste manual S3 no recorte experimental; detalhes e evidências em F4c_S3_ACEITE.md. Não há estudo DX com
 usuários externos e não foi medido processamento em memória residente.
 
 ## Parecer e próximos gates
@@ -185,10 +184,10 @@ usuários externos e não foi medido processamento em memória residente.
   evidência nos gates F4b/E05 e F4c.4; RF10 de CSV tipado e filtros
   confirmado por F4c.1–5. Isso não equivale a segurança contra
   todo filesystem hostil, nem cobre futuros efeitos IA/API.
-- A CI anterior (0fc984c) está verde conforme captura do autor.
-  Aguardam commit/push e CI do checkpoint F4c.5. O
-  [aceite manual S3](F4c_S3_ACEITE.md) permanece explícito antes da
-  F4d. Nenhuma nova sintaxe ou formato foi autorizado.
+- A CI anterior (0fc984c) e a CI #5 do checkpoint 3ffbf24 estão
+  verdes nas capturas do autor. Commit/push e [aceite manual S3](F4c_S3_ACEITE.md)
+  confirmados. Direção da F4d aprovada separadamente pelo autor;
+  não constitui implementação de novo formato.
 - Próxima fase F4d: pesquisa E06, JSON estruturado limitado, leitura
   XLSX apenas se os limites efetivos forem demonstrados e após
   decisão do autor sobre a experiência de uso. Não pressupor que XLSX
