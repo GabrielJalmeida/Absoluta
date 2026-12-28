@@ -109,14 +109,27 @@ fn explicit_ai_replay_is_offline_and_deterministic() {
 
 #[test]
 fn deny_without_grant_even_if_responses_supplied() {
-    let d = TestDir::new();
-    d.fixture(&FIXTURE.replace("ai = [\"classify@1\"]\n", ""));
-    let (output, report) = d.simulate();
-    assert_eq!(output.status.code(), Some(4), "{output:?}");
-    assert_eq!(report["ai_replay"]["calls"], 0);
-    assert_eq!(report["simulated_output"], "");
-    assert!(report["file_records"].as_array().unwrap().is_empty());
-    d.no_real_effects();
+    // Strip the grant as a whole line regardless of checkout line endings.
+    let grant = "ai = [\"classify@1\"]";
+    assert_eq!(FIXTURE.lines().filter(|line| *line == grant).count(), 1);
+    let without_grant = FIXTURE
+        .lines()
+        .filter(|line| *line != grant)
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    // Exercise the denial on both Unix and Windows fixture line endings.
+    let crlf = without_grant.replace('\n', "\r\n");
+    for fixture in [&without_grant, &crlf] {
+        let d = TestDir::new();
+        d.fixture(fixture);
+        let (output, report) = d.simulate();
+        assert_eq!(output.status.code(), Some(4), "{output:?}");
+        assert_eq!(report["ai_replay"]["calls"], 0);
+        assert_eq!(report["simulated_output"], "");
+        assert!(report["file_records"].as_array().unwrap().is_empty());
+        d.no_real_effects();
+    }
 }
 
 #[test]
