@@ -31,17 +31,18 @@ pub(crate) fn execute(
     // Operator-selected policy is a ceiling on explicit CLI grants and
     // compatibility console grants. None is not an extra grant source.
     // No discovery by conventional filename or policy supplied by a script.
-    let (authority, ceiling) = match policy_path {
-        None => (base, None),
+    let (authority, ceiling, providers) = match policy_path {
+        None => (base, None, None),
         Some(policy_path) => match policy::load_for_files(policy_path) {
-            Ok((policy, files)) => (policy.restrict(base), Some(files)),
+            Ok((policy, files, allowed)) => (policy.restrict(base), Some(files), Some(allowed)),
             Err(error) => return failure(path, format, None, error),
         },
     };
 
-    // A selected policy without an approved AI section cannot authorize
-    // real AI, even when the operator passes a matching --ai grant.
-    if ai_profile.is_some() && policy_path.is_some() {
+    // An explicitly selected policy can only narrow the explicit grant.
+    if ai_profile.is_some_and(|selected| {
+        providers.as_ref().is_some_and(|allowed| !allowed.contains(&selected))
+    }) {
         return failure(
             path,
             format,

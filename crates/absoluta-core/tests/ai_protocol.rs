@@ -334,3 +334,40 @@ fn gemini_reply_must_match_the_selected_model_family() {
         Some(CodecError::UnexpectedModel)
     );
 }
+
+#[test]
+fn openai_json_mode_uses_fixed_origin_and_preserves_contract() {
+    let categories = ["Pago".into(), "Pendente".into()];
+    let p = prepare(
+        Profile::OpenAi,
+        Profile::OpenAi.default_model(),
+        request("synthetic", &categories, 64),
+    ).unwrap();
+    assert_eq!(p.origin(), "https://api.openai.com");
+    assert_eq!(p.path(), "/v1/chat/completions");
+    assert_eq!(p.credential_env(), Some("OPENAI_API_KEY"));
+    let body: Value = serde_json::from_slice(p.body()).unwrap();
+    assert_eq!(body["messages"][1]["content"], "synthetic");
+    assert!(body["messages"][0]["content"].as_str().unwrap().contains("Pago"));
+    assert_eq!(body["response_format"]["type"], "json_object");
+    assert!(body.get("tools").is_none());
+    let good = json!({
+        "object": "chat.completion",
+        "model": "gpt-5.4-mini-2026-03-17",
+        "choices": [{
+            "index": 0, "finish_reason": "stop",
+            "message": {"role": "assistant", "content": "{\"category\":\"Pago\"}", "refusal": null}
+        }],
+        "usage": {"prompt_tokens": 100, "completion_tokens": 7, "total_tokens": 107}
+    });
+    assert_eq!(p.decode_response(&bytes(&good)).unwrap().content(), br#"{"category":"Pago"}"#);
+    let mut invalid = good.clone();
+    invalid["choices"][0]["message"]["tool_calls"] = json!([{"id":"unexpected"}]);
+    assert_eq!(p.decode_response(&bytes(&invalid)).err(), Some(CodecError::UnexpectedChannel));
+    let mut invalid = good.clone();
+    invalid["choices"][0]["finish_reason"] = json!("length");
+    assert_eq!(p.decode_response(&bytes(&invalid)).err(), Some(CodecError::Incomplete));
+    let mut invalid = good;
+    invalid["model"] = json!("other-model");
+    assert_eq!(p.decode_response(&bytes(&invalid)).err(), Some(CodecError::UnexpectedModel));
+}

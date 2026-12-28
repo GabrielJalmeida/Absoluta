@@ -12,10 +12,11 @@ pub enum Scope {
 pub enum Profile {
     Local,
     Gemini,
+    OpenAi,
 }
 
 impl Profile {
-    pub const ALL: [Self; 2] = [Self::Local, Self::Gemini];
+    pub const ALL: [Self; 3] = [Self::Local, Self::Gemini, Self::OpenAi];
     pub const DEFAULT: Self = Self::Local;
 
     pub fn parse(name: &str) -> Option<Self> {
@@ -26,13 +27,14 @@ impl Profile {
         match self {
             Self::Local => "local",
             Self::Gemini => "gemini",
+            Self::OpenAi => "openai",
         }
     }
 
     pub fn scope(self) -> Scope {
         match self {
             Self::Local => Scope::Local,
-            Self::Gemini => Scope::Remote,
+            Self::Gemini | Self::OpenAi => Scope::Remote,
         }
     }
 
@@ -40,6 +42,7 @@ impl Profile {
         match self {
             Self::Local => "ollama",
             Self::Gemini => "gemini",
+            Self::OpenAi => "openai",
         }
     }
 
@@ -47,6 +50,7 @@ impl Profile {
         match self {
             Self::Local => "qwen3:4b-instruct",
             Self::Gemini => "gemini-3.1-flash-lite",
+            Self::OpenAi => "gpt-5.4-mini",
         }
     }
 
@@ -54,6 +58,7 @@ impl Profile {
         match self {
             Self::Local => "http://127.0.0.1:11434",
             Self::Gemini => "https://generativelanguage.googleapis.com",
+            Self::OpenAi => "https://api.openai.com",
         }
     }
 
@@ -61,6 +66,7 @@ impl Profile {
         match self {
             Self::Local => None,
             Self::Gemini => Some("GEMINI_API_KEY"),
+            Self::OpenAi => Some("OPENAI_API_KEY"),
         }
     }
 
@@ -69,7 +75,7 @@ impl Profile {
             return false;
         }
         match self {
-            Self::Gemini => identifier_part(model),
+            Self::Gemini | Self::OpenAi => identifier_part(model),
             Self::Local => {
                 let (name, tag) = match model.split_once(':') {
                     Some((name, tag)) => (name, Some(tag)),

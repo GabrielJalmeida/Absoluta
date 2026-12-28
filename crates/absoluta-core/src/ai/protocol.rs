@@ -84,6 +84,7 @@ impl PreparedRequest {
         match self.profile {
             Profile::Local => self.decode_local(&envelope),
             Profile::Gemini => self.decode_gemini(&envelope),
+            Profile::OpenAi => self.decode_openai(&envelope),
         }
     }
 
@@ -214,6 +215,65 @@ impl PreparedRequest {
         })
     }
 
+    fn decode_openai(&self, envelope: &Map<String, Value>) -> Result<ProviderReply, CodecError> {
+        if envelope.get("object").and_then(Value::as_str) != Some("chat.completion")
+            || envelope.get("error").is_some_and(nonempty)
+        {
+            return Err(CodecError::InvalidEnvelope);
+        }
+        let version = envelope
+            .get("model")
+            .and_then(Value::as_str)
+            .filter(|model| Profile::OpenAi.valid_model(model))
+            .ok_or(CodecError::UnexpectedModel)?;
+        if version != self.model
+            && !version.strip_prefix(self.model.as_str()).is_some_and(|suffix| {
+                let bytes = suffix.as_bytes();
+                bytes.len() == 11
+                    && bytes[0] == b'-'
+                    && bytes[5] == b'-'
+                    && bytes[8] == b'-'
+                    && bytes.iter().enumerate().all(|(i, byte)| {
+                        matches!(i, 0 | 5 | 8) || byte.is_ascii_digit()
+                    })
+            })
+        {
+            return Err(CodecError::UnexpectedModel);
+        }
+        let choices = envelope
+            .get("choices")
+            .and_then(Value::as_array)
+            .filter(|choices| choices.len() == 1)
+            .ok_or(CodecError::InvalidEnvelope)?;
+        let choice = object(choices.first())?;
+        if choice.get("index").and_then(Value::as_u64) != Some(0)
+            || choice.get("finish_reason").and_then(Value::as_str) != Some("stop")
+        {
+            return Err(CodecError::Incomplete);
+        }
+        let message = object(choice.get("message"))?;
+        if message.get("role").and_then(Value::as_str) != Some("assistant")
+            || message.keys().any(|key| {
+                !matches!(key.as_str(), "role" | "content")
+                    && message.get(key).is_some_and(nonempty)
+            })
+        {
+            return Err(CodecError::UnexpectedChannel);
+        }
+        let raw = message
+            .get("content")
+            .and_then(Value::as_str)
+            .ok_or(CodecError::InvalidEnvelope)?;
+        let usage = object(envelope.get("usage"))?;
+        for key in ["prompt_tokens", "completion_tokens", "total_tokens"] {
+            if !usage.contains_key(key) {
+                return Err(CodecError::InvalidUsage);
+            }
+            validate_metric(usage, key, 1_000_000)?;
+        }
+        self.reply(raw.as_bytes(), version)
+    }
+
     fn reply(&self, bytes: &[u8], model_version: &str) -> Result<ProviderReply, CodecError> {
         if bytes.len() > self.response_limit {
             return Err(CodecError::ResponseLimit);
@@ -298,6 +358,22 @@ pub fn prepare(
                 }),
             )
         }
+        Profile::OpenAi => (
+            "/v1/chat/completions".to_owned(),
+            json!({
+                "model": model,
+                "messages": [
+                    {"role": "system", "content": format!(
+                        "{SYSTEM} Allowed categories (JSON array): {}", json!(request.categories)
+                    )},
+                    {"role": "user", "content": request.text}
+                ],
+                "response_format": {"type": "json_object"},
+                "stream": false,
+                "n": 1,
+                "max_completion_tokens": 128
+            }),
+        ),
     };
     let body = serde_json::to_vec(&payload).map_err(|_| CodecError::InvalidRequest)?;
     if body.len() > MAX_REQUEST_BYTES {
