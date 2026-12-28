@@ -60,6 +60,7 @@ pub enum TableRuntimeError {
     OutputLimit,
     ForeignValue,
     InvalidDocumentView,
+    Ai(crate::ai::runtime::Failure),
     Data(DataError),
     Json(JsonError),
     Xlsx(XlsxError),
@@ -89,6 +90,7 @@ impl fmt::Display for TableRuntimeError {
             Self::Data(error) => fmt::Display::fmt(error, f),
             Self::Json(error) => fmt::Display::fmt(error, f),
             Self::Xlsx(error) => fmt::Display::fmt(error, f),
+            Self::Ai(error) => fmt::Display::fmt(error, f),
             other => write!(f, "{other:?}"),
         }
     }
@@ -556,6 +558,61 @@ impl TableRuntime {
         self.work(4 * size)?;
         self.materialize(size)?;
         let table = value.0.table.filter_eq(&name.name, literal)?;
+        Ok(self.wrap(table))
+    }
+
+    /// Explicit replay only. Reserve table-runtime work and storage in
+    /// addition to the AI engine's independent cumulative budgets.
+    pub(crate) fn classify_replay(
+        &mut self,
+        value: &TableValue,
+        plan: &crate::ai::CheckedClassify,
+        expected: &Schema,
+        session: &mut crate::ai::runtime::Session<crate::ai::runtime::ReplayProvider>,
+    ) -> Result<TableValue, TableRuntimeError> {
+        self.begin()?;
+        self.own(value)?;
+        if !crate::ai::matches_checked_schema(value.schema(), plan, expected) {
+            return Err(DataError {
+                kind: ErrorKind::CodecDisagreement,
+                origin: None,
+                worksheet_row: None,
+                column: None,
+            }
+            .into());
+        }
+        let extra = &expected.columns()[value.schema().columns().len()..];
+        let category_bytes = plan
+            .options
+            .categories
+            .iter()
+            .map(String::len)
+            .max()
+            .unwrap_or(0);
+        let size = value.0.size
+            + extra.iter().map(|c| 128 + c.name.len()).sum::<usize>()
+            + value.0.table.len() * (3 * 32 + category_bytes + 32);
+        // Include bounded response decoding/comparison and the complete copy.
+        // Logical work only; no claim about CPU or token consumption.
+        let calls = value
+            .0
+            .table
+            .len()
+            .min(crate::ai::runtime::Limits::default().calls);
+        self.work(4 * size + calls * 4096)?;
+        self.materialize(size)?;
+        let table = session
+            .classify(&value.0.table, &plan.options)
+            .map_err(TableRuntimeError::Ai)?;
+        if table.schema() != expected {
+            return Err(DataError {
+                kind: ErrorKind::CodecDisagreement,
+                origin: None,
+                worksheet_row: None,
+                column: None,
+            }
+            .into());
+        }
         Ok(self.wrap(table))
     }
 

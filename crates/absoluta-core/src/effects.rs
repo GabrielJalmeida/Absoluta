@@ -38,6 +38,7 @@ pub enum EffectTarget {
     Stdin,
     Stdout,
     FilePathUnresolved,
+    AiClassify,
 }
 
 impl EffectTarget {
@@ -46,6 +47,7 @@ impl EffectTarget {
             Self::Stdin => "stdin",
             Self::Stdout => "stdout",
             Self::FilePathUnresolved => "unresolved-file-path",
+            Self::AiClassify => crate::ai::CLASSIFY.id,
         }
     }
 
@@ -53,7 +55,7 @@ impl EffectTarget {
     /// conservatively as dynamic, even when the source contains a literal.
     pub fn target_kind(self) -> &'static str {
         match self {
-            Self::Stdin | Self::Stdout => "known",
+            Self::Stdin | Self::Stdout | Self::AiClassify => "known",
             Self::FilePathUnresolved => "dynamic",
         }
     }
@@ -79,7 +81,7 @@ struct Analysis<F> {
     frame: Option<FunctionId>,
     // One representative requirement per effect/target pair. Do not expand
     // the call graph into all execution paths: that can be exponential.
-    requirements: [Option<Requirement>; 4],
+    requirements: [Option<Requirement>; 5],
     reachability: Vec<Option<Condition>>,
     pending: VecDeque<(FunctionId, Condition)>,
 }
@@ -93,7 +95,7 @@ struct Analysis<F> {
 /// unreachable from top-level calls do not contribute requirements.
 ///
 /// The result contains at most one representative per effect, ordered
-/// console read/write then file read/write; not a list of concrete paths.
+/// console read/write then file read/write then AI; not a list of concrete paths.
 pub fn analyze_effects(program: &CheckedProgram) -> Result<Vec<Requirement>, Diagnostic> {
     analyze_effects_with_calls(program, |_, _, _, _, _| Ok(()))
 }
@@ -114,7 +116,7 @@ pub(crate) fn analyze_effects_with_calls(
     let mut analysis = Analysis {
         visit_call,
         frame: None,
-        requirements: [None; 4],
+        requirements: [None; 5],
         reachability: vec![None; program.functions().len()],
         pending: VecDeque::new(),
     };
@@ -163,6 +165,7 @@ where
             Effect::ConsoleWrite => (1, EffectTarget::Stdout),
             Effect::FileRead => (2, EffectTarget::FilePathUnresolved),
             Effect::FileWriteNew => (3, EffectTarget::FilePathUnresolved),
+            Effect::AiInvoke => (4, EffectTarget::AiClassify),
         };
         let entry = &mut self.requirements[index];
         if entry.as_ref().is_none_or(|previous| {
@@ -359,6 +362,9 @@ where
                 for &effect in Builtin::Read.spec().effects {
                     self.record(effect, condition, expression.span);
                 }
+            }
+            CheckedExprKind::Classify(_) => {
+                self.record(Effect::AiInvoke, condition, expression.span)
             }
             CheckedExprKind::Filter { predicate, .. } => {
                 self.expression(&predicate.constant, condition)?;
@@ -608,7 +614,7 @@ mod tests {
                          _: Span,
                          _: TableTarget| Ok(()),
             frame: None,
-            requirements: [None; 4],
+            requirements: [None; 5],
             reachability: vec![None; checked.functions().len()],
             pending: VecDeque::new(),
         };

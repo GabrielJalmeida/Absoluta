@@ -53,7 +53,7 @@ impl CapabilitySet {
             Effect::ConsoleRead => self.console_read = true,
             Effect::ConsoleWrite => self.console_write = true,
             // Filesystem authority cannot be represented or granted yet.
-            Effect::FileRead | Effect::FileWriteNew => {}
+            Effect::FileRead | Effect::FileWriteNew | Effect::AiInvoke => {}
         }
         self
     }
@@ -62,7 +62,7 @@ impl CapabilitySet {
         match effect {
             Effect::ConsoleRead => self.console_read,
             Effect::ConsoleWrite => self.console_write,
-            Effect::FileRead | Effect::FileWriteNew => false,
+            Effect::FileRead | Effect::FileWriteNew | Effect::AiInvoke => false,
         }
     }
 
@@ -174,6 +174,7 @@ pub(crate) struct AuthorizedHost<'a, H: RuntimeHost> {
     adapter: &'a mut H,
     capabilities: CapabilitySet,
     files: Option<(&'a mut dyn FileAccess, crate::file_sim::FileTargetPlan)>,
+    ai: Option<&'a mut crate::ai::runtime::Session<crate::ai::runtime::ReplayProvider>>,
 }
 
 impl<'a, H: RuntimeHost> AuthorizedHost<'a, H> {
@@ -182,6 +183,7 @@ impl<'a, H: RuntimeHost> AuthorizedHost<'a, H> {
             adapter,
             capabilities,
             files: None,
+            ai: None,
         }
     }
 
@@ -192,6 +194,31 @@ impl<'a, H: RuntimeHost> AuthorizedHost<'a, H> {
     ) -> Self {
         self.files = Some((files, plan));
         self
+    }
+
+    pub(crate) fn with_ai(
+        mut self,
+        ai: Option<&'a mut crate::ai::runtime::Session<crate::ai::runtime::ReplayProvider>>,
+    ) -> Self {
+        self.ai = ai;
+        self
+    }
+
+    pub(crate) fn ai_replay(
+        &mut self,
+        origin: Span,
+    ) -> Result<&mut crate::ai::runtime::Session<crate::ai::runtime::ReplayProvider>, Diagnostic>
+    {
+        self.ai
+            .as_deref_mut()
+            .filter(|session| session.is_authorized())
+            .ok_or_else(|| {
+                Diagnostic::error(
+                    DiagnosticCode::CapabilityDenied,
+                    "AI replay is not authorized",
+                    Some(origin),
+                )
+            })
     }
 
     pub(crate) fn require_files(&self, origin: Span) -> Result<(), Diagnostic> {

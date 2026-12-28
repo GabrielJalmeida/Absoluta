@@ -10,7 +10,8 @@ mod simulation;
 
 use absoluta_core::{
     FileDryRunReport, InputError, Requirement, RuntimeHost, analyze_effects, check_program,
-    check_program_for_simulation, dry_run_program, resolve_program, run_program_with_capabilities,
+    check_program_for_ai_simulation, dry_run_program, resolve_program,
+    run_program_with_capabilities,
 };
 
 use policy::Authority;
@@ -320,7 +321,7 @@ fn inspect_semantics(
     let lowered = lower_program(program);
 
     let check = if matches!(mode, SyntaxMode::DryRun) && simulation_path.is_some() {
-        check_program_for_simulation
+        check_program_for_ai_simulation
     } else {
         check_program
     };
@@ -475,7 +476,8 @@ fn diagnostic_exit_code(code: DiagnosticCode) -> u8 {
         | DiagnosticCode::InvalidInput
         | DiagnosticCode::EndOfInput
         | DiagnosticCode::InputUnavailable
-        | DiagnosticCode::FileOperationFailed => 3,
+        | DiagnosticCode::FileOperationFailed
+        | DiagnosticCode::AiOperationFailed => 3,
         DiagnosticCode::InvalidIndentation => 2,
         DiagnosticCode::CapabilityDenied | DiagnosticCode::InvalidPolicy => 4,
         DiagnosticCode::InternalError => 5,
@@ -577,6 +579,21 @@ fn report_dry_run(
                 }
                 if files.missing_file_fixture {
                     println!("Missing virtual file state; execution stopped.");
+                }
+                if let Some(ai) = report.ai_replay {
+                    println!(
+                        "AI replay: {} matched, {} remaining",
+                        ai.consumed, ai.remaining
+                    );
+                    println!("AI simulated calls: {}", ai.usage.calls);
+                    println!("AI logical input bytes: {}", ai.usage.input_bytes);
+                    println!("AI observed response bytes: {}", ai.usage.response_bytes);
+                    if ai.missing {
+                        println!("Missing AI replay response; execution stopped.");
+                    }
+                    if ai.mismatched {
+                        println!("AI replay request mismatch; execution stopped.");
+                    }
                 }
             } else {
                 println!("Potential requirements: unknown");

@@ -9,6 +9,7 @@ pub enum Effect {
     ConsoleWrite,
     FileRead,
     FileWriteNew,
+    AiInvoke,
 }
 
 impl Effect {
@@ -18,6 +19,7 @@ impl Effect {
             Self::ConsoleWrite => "console.write",
             Self::FileRead => "fs.read",
             Self::FileWriteNew => "fs.write.new",
+            Self::AiInvoke => "ai.invoke",
         }
     }
 }

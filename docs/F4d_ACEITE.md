@@ -1,7 +1,7 @@
 # F4d — Fechamento funcional e decisão de desempenho
 
 Data: 28/12/2026. Autor: Gabriel José de Almeida.
-Estado: **gate funcional cumulativo aprovado no Windows**, commit/CI F4d.4–6 pendentes.
+Estado: **gate funcional cumulativo aprovado no Windows**, commit F4d.4–6 e3a6021 publicado na main; CI cumulativa ainda não confirmada.
 
 ## Escopo
 
@@ -96,3 +96,9 @@ classificação em 28/12/2026. F5/S4: primeiro classify@1; ver
 [F5.0 — revisão inicial](F5_0_REVISAO_IA.md). Avançar por entregas
 funcionais (parser/tipos, contrato fake/replay, modelo real avaliado),
 sem gastar outro ciclo em micro-otimizações de XLSX.
+
+## Registro do versionamento
+
+Commit e3a6021 (feat: finalize experimental document support and F4d validation)
+publicado no origin/main; git status sem alterações antes de aplicar F5.1.
+A execução do CI para este commit ainda não foi confirmada no log recebido.

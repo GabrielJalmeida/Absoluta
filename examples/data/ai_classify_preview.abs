@@ -1,0 +1,9 @@
+read chamados from: "entrada/chamados.csv" columns:
+    text id
+    text texto
+
+classificados = ai.classify chamados column: "texto" into: ["Financeiro", "Suporte", "Outros"] as: "categoria" fallback: "Outros"
+
+suporte = filter classificados where categoria == "Suporte"
+show suporte
+save classificados to: "saida/classificados.csv"

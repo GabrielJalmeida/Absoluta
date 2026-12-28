@@ -128,3 +128,8 @@ ecossistema ou maturidade de concorrentes.
 
 Não alterar a próxima tarefa técnica, os gates de segurança
 existentes, a arquitetura Core/CLI ou a linguagem atual por esta decisão.
+
+
+## Decisão de sequência — 28/12/2026
+
+O autor aprovou um ciclo obrigatório [F5.7 — aperfeiçoamento e desempenho](F5_7_APERFEICOAMENTO.md) após a integração de IA e o aceite S4, antes de iniciar construção de APIs e backend. A trilha F6c–h permanece aprovada; este novo gate reforça o núcleo, os limites de efeitos e os adapters existentes sem ampliar o escopo funcional. DX incremental pode continuar, mas a implementação do servidor e das APIs aguarda o aceite do ciclo.

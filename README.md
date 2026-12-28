@@ -325,3 +325,18 @@ Matriz F4d.4f.3: 994 padrão e 1050 experimental em debug/release, zero falhas, 
 ### F4d.6a — Profiling e engenharia de desempenho
 
 [Baseline F4d.5](docs/F4d_5_PARECER.md) e [profiling F4d.6a](docs/F4d_6A_PROFILING.md): busca de liderança mensurável sem reduzir garantias, análise das fases internas do decoder XLSX e workload puro Core. Validação Windows aprovada (106 ativos + profiling manual). [F4d.6b redução de alocações XML](docs/F4d_6B_ALOCACOES_XML.md) aprovada no Windows (110 ativos, zero falhas; decode XLSX de 10.000 linhas 76,14 → 53,26 ms); [F4d.6c otimização do decoder](docs/F4d_6C_DECODER.md) aprovada localmente (113 ativos, decode 53,05 ms, inspeção com pequena regressão a reavaliar); [F4d.6d guard XML](docs/F4d_6D_GUARD.md) aprovada localmente (116 ativos, decode 48,15 ms, redução acumulada de 36,76%); [F4d.6e comparação pareada](docs/F4d_6E_COMPARATIVO.md) validada no Windows, meta competitiva ainda não atingida (10 mil linhas: 117,82 ms vs Calamine 99,50 ms); [F4d.6f perfil CLI](docs/F4d_6F_PERFIL_CLI.md) aprovado no Windows (42 amostras; gargalos no processamento XML e ports reais); [F4d.6g caminhos XML](docs/F4d_6G_CAMINHOS_XML.md) aprovada localmente (120 ativos PoC, comparação pura pareada: -6,15% a 10 mil linhas); [F4d.6h handles emprestados](docs/F4d_6H_HANDLES.md) funcionalmente aprovada, ganho misto (não consolidada); [F4d.6i atributos XML](docs/F4d_6I_ATRIBUTOS_XML.md) aprovada no recorte puro Windows (124 ativos PoC; -24,06% no workload de 10 mil linhas). Otimizações refinadas adiadas por decisão do autor para após a meta do produto. [Gate funcional final e decisões](docs/F4d_ACEITE.md) aprovado no Windows; CI pendente. [F5.0 — revisão inicial de IA explícita](docs/F5_0_REVISAO_IA.md) aprovada em direção pelo autor, sem provider real liberado.
+
+
+### F5 — IA nativa (experimental)
+
+A primeira operação nativa de IA faz classificação tipada de uma
+coluna de texto, com resultado de schema previsível. Ver
+[contrato e testes](docs/F5_1_CLASSIFY_TIPOS.md) e
+[exemplo](examples/data/ai_classify_preview.abs). A direção foi
+aprovada pelo autor; F5.1 passou nos testes direcionados Windows.
+[F5.2 — engine offline](docs/F5_2_ENGINE_FAKE.md) aprovada nos testes direcionados Windows, com
+fixture determinística, validação estrita de respostas, autorização
+explícita no host e limites cumulativos. [F5.3 — replay e simulação](docs/F5_3_REPLAY_E07.md) validada no Windows (1043 padrão, 1099 experimental em debug/release, zero falhas): integração pela CLI exclusivamente com respostas sintéticas, grant independente e corpus E07 versionado. Ainda não há modelo real, gasto ou JSON de integração exigido no script.
+
+
+[F5.4a — PoC local de IA](docs/F5_4A_POC_LOCAL.md) aprovada no E07 Windows: 24/24 DEV e 112/120 TEST corretos, 100% contrato válido, macro-F1 TEST 0,95692 e zero falhas técnicas. [F5.4b — PoC Gemini API](docs/F5_4B_GEMINI_API.md): 29 testes offline cumulativos aprovados no Windows após correção do ambiente de teste; smoke remoto 4/4 completo, segunda tentativa interrompida por timeout (1/4 observado). Sem gate de qualidade remoto completo. [F5.4 — parecer e decisão multiprovedor](docs/F5_4_ACEITE.md) e [F5.5 — arquitetura de integração](docs/F5_5_MULTIPROVEDOR.md): modelos selecionáveis, protocolo independente do script, sem envio remoto implícito. Ainda não há provider real integrado ao runtime Rust. Após F5/S4 e antes da construção de APIs/backend, fase obrigatória [F5.7 — aperfeiçoamento e desempenho](docs/F5_7_APERFEICOAMENTO.md), aprovada em direção pelo autor.

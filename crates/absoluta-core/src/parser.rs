@@ -1274,6 +1274,12 @@ impl Parser<'_> {
             );
         }
 
+        // Qualified AI commands are parsed only in command/RHS position,
+        // not as member access, arbitrary qualified functions or modules.
+        let qualified_ai = self.contextual_at(0, "ai")
+            && self
+                .peek_next()
+                .is_some_and(|token| token.kind == TokenKind::Dot);
         let starts_command_argument = self.peek_next().is_some_and(|token| {
             let separated = first.span.end_byte() < token.span.start_byte();
 
@@ -1286,9 +1292,13 @@ impl Parser<'_> {
                     || (statement_position && token.kind == TokenKind::Minus))
         });
 
-        if first.kind == TokenKind::Identifier && starts_command_argument {
+        if first.kind == TokenKind::Identifier && (starts_command_argument || qualified_ai) {
             let callee_token = self.advance()?;
-            let callee = self.token_text(callee_token)?;
+            let callee = if qualified_ai {
+                self.ai_command_name(callee_token)?
+            } else {
+                self.token_text(callee_token)?
+            };
 
             let argument = self.expression(0, nesting + 1, false)?;
 
@@ -1327,7 +1337,7 @@ impl Parser<'_> {
             }
 
             let span = self.join_spans(callee_token.span, last_span)?;
-            let kind = if options.is_empty() {
+            let kind = if options.is_empty() && !qualified_ai {
                 ExprKind::Call {
                     callee,
                     args: vec![argument.expr],
@@ -1345,6 +1355,22 @@ impl Parser<'_> {
         }
 
         self.expression(0, nesting, false)
+    }
+
+    #[inline(never)]
+    fn ai_command_name(&mut self, namespace: Token) -> Result<String, Diagnostic> {
+        let dot = self.expect_token(TokenKind::Dot, "expected '.' after ai")?;
+        let operation = self.expect_token(TokenKind::Identifier, "expected AI operation name")?;
+        if namespace.span.end_byte() != dot.span.start_byte()
+            || dot.span.end_byte() != operation.span.start_byte()
+            || operation.span.end_byte() >= self.peek()?.span.start_byte()
+        {
+            return Err(syntax_error(
+                "expected ai.operation followed by a space and argument",
+                operation.span,
+            ));
+        }
+        Ok(format!("ai.{}", self.token_text(operation)?))
     }
 
     fn atom(&self, token: Token) -> Result<ParsedExpr, Diagnostic> {

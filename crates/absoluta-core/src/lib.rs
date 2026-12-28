@@ -9,6 +9,7 @@ mod source;
 mod syntax;
 mod token;
 
+pub mod ai;
 pub mod checker;
 pub mod dry_run;
 pub mod effects;
@@ -35,12 +36,14 @@ pub use checker::check_program_for_file_execution;
 pub use checker::{
     CheckedAnalysis, CheckedExpr, CheckedExprKind, CheckedFunction, CheckedProgram, CheckedStmt,
     CheckedStmtKind, CheckedTableEquality, analyze_program, check_program,
-    check_program_for_simulation, check_table_columns, check_table_equality,
+    check_program_for_ai_simulation, check_program_for_simulation, check_table_columns,
+    check_table_equality,
 };
 pub use diag::{Diagnostic, DiagnosticCode, Severity};
 pub use dry_run::{
-    DryRunReport, DryRunStatus, FileDryRunConfig, FileDryRunReport, FileFixture, FileFixtureEntry,
-    dry_run_program, dry_run_program_with_files,
+    AiDryRunConfig, AiReplayReport, DryRunReport, DryRunStatus, FileDryRunConfig, FileDryRunReport,
+    FileFixture, FileFixtureEntry, dry_run_program, dry_run_program_with_ai,
+    dry_run_program_with_files,
 };
 pub use effects::{Condition, EffectTarget, Requirement, analyze_effects};
 pub use float::FiniteFloat;
@@ -57,7 +60,7 @@ pub use lower::{
 };
 pub use parser::{ParseReport, parse_expression, parse_program, parse_program_report};
 pub use resolve::{
-    AssignmentKind, FunctionId, ResolvedExpr, ResolvedExprKind, ResolvedFunction,
+    AssignmentKind, FunctionId, ResolvedClassify, ResolvedExpr, ResolvedExprKind, ResolvedFunction,
     ResolvedParameter, ResolvedProgram, ResolvedStmt, ResolvedStmtKind, ResolvedTableEquality,
     ResolvedTableFilter, SlotId, resolve_program,
 };

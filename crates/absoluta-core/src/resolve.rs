@@ -151,6 +151,7 @@ pub enum ResolvedExprKind {
     // Keep the table-specific span and predicate off the scalar expression
     // enum's stack payload. The box replaces the previous predicate box.
     Filter(Box<ResolvedTableFilter>),
+    Classify(Box<ResolvedClassify>),
     Integer(String),
     Float(String),
     Text(String),
@@ -199,6 +200,16 @@ pub struct ResolvedTableFilter {
     pub table: SlotId,
     pub table_span: Span,
     pub predicate: ResolvedTableEquality,
+}
+
+/// Source-bound AI plan, with no resolved provider or authority.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ResolvedClassify {
+    pub table: SlotId,
+    pub table_span: Span,
+    pub options: crate::ai::ClassifyOptions,
+    pub column_span: Span,
+    pub output_span: Span,
 }
 
 struct Resolver<'a> {
@@ -757,6 +768,44 @@ impl<'a> Resolver<'a> {
     }
 
     #[inline(never)]
+    fn resolve_classify(
+        &self,
+        first: LoweredExpr,
+        options: Vec<NamedArgument<LoweredExpr>>,
+        span: Span,
+    ) -> Result<ResolvedExprKind, Diagnostic> {
+        if self.in_function {
+            return Err(Diagnostic::error(
+                DiagnosticCode::UnsupportedFeature,
+                "ai.classify inside functions is not supported yet",
+                Some(span),
+            ));
+        }
+        let LoweredExprKind::Name(name) = first.kind else {
+            return Err(Diagnostic::error(
+                DiagnosticCode::TypeMismatch,
+                "ai.classify requires a table binding",
+                Some(first.span),
+            ));
+        };
+        let table = self.lookup(&name).ok_or_else(|| {
+            Diagnostic::error(
+                DiagnosticCode::UndefinedName,
+                "undefined AI input table binding",
+                Some(first.span),
+            )
+        })?;
+        let static_options = crate::ai::parse_options(options, span)?;
+        Ok(ResolvedExprKind::Classify(Box::new(ResolvedClassify {
+            table,
+            table_span: first.span,
+            options: static_options.options,
+            column_span: static_options.column_span,
+            output_span: static_options.output_span,
+        })))
+    }
+
+    #[inline(never)]
     fn resolve_named_call(
         &mut self,
         callee: String,
@@ -764,6 +813,9 @@ impl<'a> Resolver<'a> {
         options: Vec<NamedArgument<LoweredExpr>>,
         span: Span,
     ) -> Result<ResolvedExprKind, Diagnostic> {
+        if callee == crate::ai::CLASSIFY.name {
+            return self.resolve_classify(first, options, span);
+        }
         let builtin = Builtin::lookup(&callee).ok_or_else(|| {
             let (code, message) =
                 if self.functions.contains_key(&callee) || self.lookup(&callee).is_some() {

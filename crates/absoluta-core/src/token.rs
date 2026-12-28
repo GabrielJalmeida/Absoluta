@@ -42,6 +42,7 @@ pub enum TokenKind {
     Return,
     Ask,
     Arrow,
+    Dot,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

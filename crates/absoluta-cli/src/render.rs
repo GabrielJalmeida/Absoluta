@@ -133,7 +133,7 @@ pub fn dry_run_report(
         .map(|diagnostic| diagnostic_json(diagnostic, file, source))
         .collect();
 
-    json!({
+    let mut result = json!({
         "schema_version": SCHEMA_VERSION,
         "mode": "dry-run",
         "file": file,
@@ -150,7 +150,22 @@ pub fn dry_run_report(
         "file_records": file_records,
         "diagnostics": diagnostics,
         "truncated": truncated
-    })
+    });
+    if let Some(ai) = report.and_then(|r| r.ai_replay) {
+        result["ai_replay"] = json!({
+            "intent": absoluta_core::ai::CLASSIFY.id,
+            "replay_version": absoluta_core::ai::runtime::REPLAY_VERSION,
+            "consumed": ai.consumed,
+            "remaining": ai.remaining,
+            "missing": ai.missing,
+            "mismatched": ai.mismatched,
+            "calls": ai.usage.calls,
+            "input_bytes": ai.usage.input_bytes,
+            "response_bytes": ai.usage.response_bytes,
+            "materialized_bytes": ai.usage.materialized_bytes
+        });
+    }
+    result
 }
 
 pub(crate) fn file_operation_name(operation: FileOperation) -> &'static str {

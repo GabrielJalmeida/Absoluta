@@ -1,9 +1,14 @@
 //! Explicit, trusted simulation description. Only the selected TOML file
 //! is opened by the CLI. Its virtual paths never become OS paths.
+use absoluta_core::ai::CLASSIFY;
+use absoluta_core::ai::runtime::{
+    Authorization, FixtureStep, Limits as AiLimits, ProviderFailure, ReplayProvider, ReplayStep,
+};
 use absoluta_core::file_scope::{FileGrants, FileOperation, MAX_FILE_GRANTS, RelativePath};
 use absoluta_core::{
-    CapabilitySet, CheckedProgram, Diagnostic, DiagnosticCode, FileDryRunConfig, FileDryRunReport,
-    FileFixture, FileFixtureEntry, RuntimeLimits, dry_run_program_with_files,
+    AiDryRunConfig, CapabilitySet, CheckedProgram, Diagnostic, DiagnosticCode, FileDryRunConfig,
+    FileDryRunReport, FileFixture, FileFixtureEntry, RuntimeLimits, dry_run_program_with_ai,
+    dry_run_program_with_files,
 };
 use std::ffi::OsStr;
 use std::fs::{self, File};
@@ -25,6 +30,8 @@ pub(crate) struct Simulation {
     entries: Vec<(String, Entry)>,
     input: Vec<Vec<u8>>,
     grants: FileGrants,
+    ai: Option<(ReplayProvider, AiLimits)>,
+    ai_granted: bool,
 }
 
 fn invalid(message: &str) -> Diagnostic {
@@ -120,6 +127,135 @@ fn decode_hex(text: &str) -> Result<Vec<u8>, Diagnostic> {
     Ok(output)
 }
 
+fn ai_limits(config: &toml::Table) -> Result<AiLimits, Diagnostic> {
+    let mut limits = AiLimits::default();
+    let Some(config) = table(config, "limits")? else {
+        return Ok(limits);
+    };
+    only_keys(
+        config,
+        &[
+            "calls",
+            "input_bytes",
+            "response_bytes",
+            "max_text_bytes",
+            "max_response_bytes",
+            "materialized_bytes",
+        ],
+    )?;
+    for (name, limit) in [
+        ("calls", &mut limits.calls),
+        ("input_bytes", &mut limits.input_bytes),
+        ("response_bytes", &mut limits.response_bytes),
+        ("max_text_bytes", &mut limits.max_text_bytes),
+        ("max_response_bytes", &mut limits.max_response_bytes),
+        ("materialized_bytes", &mut limits.materialized_bytes),
+    ] {
+        if let Some(value) = config.get(name) {
+            let value = value
+                .as_integer()
+                .and_then(|n| usize::try_from(n).ok())
+                .ok_or_else(|| invalid("invalid AI replay limit"))?;
+            if value > *limit {
+                return Err(invalid("AI replay limit exceeds ceiling"));
+            }
+            *limit = value;
+        }
+    }
+    Ok(limits)
+}
+
+fn replay_outcome(step: &toml::Table) -> Result<FixtureStep, Diagnostic> {
+    let choices = ["category", "abstain", "response", "failure"];
+    let mut present = choices
+        .into_iter()
+        .filter_map(|key| step.get(key).map(|value| (key, value)));
+    let (key, value) = present
+        .next()
+        .ok_or_else(|| invalid("AI replay step needs one outcome"))?;
+    if present.next().is_some() {
+        return Err(invalid("AI replay step needs exactly one outcome"));
+    }
+    let result = match key {
+        "category" => serde_json::to_vec(&serde_json::json!({
+            "category": value.as_str().ok_or_else(|| invalid("invalid AI replay category"))?
+        }))
+        .map_err(|_| invalid("invalid AI replay category"))?,
+        "abstain" if value.as_bool() == Some(true) => br#"{"abstain":true}"#.to_vec(),
+        "response" => value
+            .as_str()
+            .ok_or_else(|| invalid("invalid AI replay response"))?
+            .as_bytes()
+            .to_vec(),
+        "failure" => {
+            let kind = match value.as_str() {
+                Some("timeout") => ProviderFailure::Timeout,
+                Some("unavailable") => ProviderFailure::Unavailable,
+                Some("cancelled") => ProviderFailure::Cancelled,
+                Some("denied") => ProviderFailure::Denied,
+                _ => return Err(invalid("invalid AI replay failure")),
+            };
+            return Ok(FixtureStep::Fail(kind));
+        }
+        _ => return Err(invalid("invalid AI replay outcome")),
+    };
+    Ok(FixtureStep::Reply(result))
+}
+
+fn parse_ai(config: &toml::Table) -> Result<Option<(ReplayProvider, AiLimits)>, Diagnostic> {
+    let Some(config) = table(config, "ai")? else {
+        return Ok(None);
+    };
+    only_keys(config, &["replay_version", "intent", "steps", "limits"])?;
+    let version = config
+        .get("replay_version")
+        .and_then(toml::Value::as_integer)
+        .ok_or_else(|| invalid("expected AI replay_version"))?;
+    let intent = config
+        .get("intent")
+        .and_then(toml::Value::as_str)
+        .ok_or_else(|| invalid("expected AI replay intent"))?;
+    let limits = ai_limits(config)?;
+    let mut steps = Vec::new();
+    if let Some(value) = config.get("steps") {
+        let array = value
+            .as_array()
+            .ok_or_else(|| invalid("expected AI replay steps"))?;
+        if array.len() > AiLimits::default().calls {
+            return Err(invalid("too many AI replay steps"));
+        }
+        for item in array {
+            let item = item
+                .as_table()
+                .ok_or_else(|| invalid("expected AI replay step table"))?;
+            only_keys(
+                item,
+                &[
+                    "text",
+                    "categories",
+                    "category",
+                    "abstain",
+                    "response",
+                    "failure",
+                ],
+            )?;
+            let text = item
+                .get("text")
+                .and_then(toml::Value::as_str)
+                .ok_or_else(|| invalid("expected AI replay request text"))?;
+            let categories = strings(item, "categories", CLASSIFY.max_categories)?;
+            steps.push(ReplayStep {
+                text: text.to_owned(),
+                categories: categories.into_iter().map(str::to_owned).collect(),
+                outcome: replay_outcome(item)?,
+            });
+        }
+    }
+    let replay = ReplayProvider::new(version, intent, steps)
+        .map_err(|_| invalid("AI replay contract or bounds invalid"))?;
+    Ok(Some((replay, limits)))
+}
+
 fn parse(bytes: &[u8]) -> Result<Simulation, Diagnostic> {
     if bytes.len() > MAX_DESCRIPTION_BYTES {
         return Err(invalid("simulation file exceeds byte limit"));
@@ -139,6 +275,7 @@ fn parse(bytes: &[u8]) -> Result<Simulation, Diagnostic> {
             "files",
             "files_hex",
             "grants",
+            "ai",
         ],
     )?;
     if config
@@ -203,8 +340,15 @@ fn parse(bytes: &[u8]) -> Result<Simulation, Diagnostic> {
     // the Core constructor before any script effect, including pure output.
 
     let mut grants = FileGrants::default();
+    let mut ai_granted = false;
     if let Some(config) = table(&config, "grants")? {
-        only_keys(config, &["read", "write"])?;
+        only_keys(config, &["read", "write", "ai"])?;
+        for grant in strings(config, "ai", 1)? {
+            if grant != CLASSIFY.id {
+                return Err(invalid("invalid virtual AI grant"));
+            }
+            ai_granted = true;
+        }
         for (key, operation) in [
             ("read", FileOperation::Read),
             ("write", FileOperation::WriteNew),
@@ -219,16 +363,19 @@ fn parse(bytes: &[u8]) -> Result<Simulation, Diagnostic> {
         }
     }
 
+    let ai = parse_ai(&config)?;
     Ok(Simulation {
         entries,
         input,
         grants,
+        ai,
+        ai_granted,
     })
 }
 
 impl Simulation {
     pub(crate) fn run(
-        &self,
+        self,
         program: &CheckedProgram,
         limits: RuntimeLimits,
         capabilities: CapabilitySet,
@@ -249,16 +396,33 @@ impl Simulation {
         // The current policy schema has no file permissions. Omission
         // denies them: selecting a policy cannot broaden virtual authority.
         let no_files = FileGrants::default();
-        dry_run_program_with_files(
-            program,
-            &self.input,
-            limits,
-            capabilities,
-            FileDryRunConfig {
-                fixtures: &fixtures,
-                grants: &self.grants,
-                ceiling: policy_selected.then_some(&no_files),
-            },
-        )
+        let config = FileDryRunConfig {
+            fixtures: &fixtures,
+            grants: &self.grants,
+            ceiling: policy_selected.then_some(&no_files),
+        };
+        // The existing policy format grants no AI capability. Selecting a
+        // policy intersects the virtual grant with that deny-all AI ceiling.
+        if let Some((replay, ai_limits)) = self.ai {
+            let authorization = if self.ai_granted && !policy_selected {
+                Authorization::FixtureOnly
+            } else {
+                Authorization::Denied
+            };
+            dry_run_program_with_ai(
+                program,
+                &self.input,
+                limits,
+                capabilities,
+                config,
+                AiDryRunConfig {
+                    replay,
+                    authorization,
+                    limits: ai_limits,
+                },
+            )
+        } else {
+            dry_run_program_with_files(program, &self.input, limits, capabilities, config)
+        }
     }
 }

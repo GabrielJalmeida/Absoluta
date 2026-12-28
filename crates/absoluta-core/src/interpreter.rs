@@ -105,10 +105,30 @@ pub(crate) fn run_program_with_simulated_files(
     capabilities: CapabilitySet,
     files: &mut crate::file_sim::FileSimulation,
 ) -> Result<(), Diagnostic> {
-    let plan = files.preflight(program, capabilities)?;
+    run_program_with_simulated_host(program, host, limits, capabilities, files, None)
+}
+
+/// Only the private dry-run route can install this replay session. Real
+/// execution has no way to install one even with an AI-aware checked program.
+pub(crate) fn run_program_with_simulated_host(
+    program: &CheckedProgram,
+    host: &mut impl RuntimeHost,
+    limits: RuntimeLimits,
+    capabilities: CapabilitySet,
+    files: &mut crate::file_sim::FileSimulation,
+    ai: Option<&mut crate::ai::runtime::Session<crate::ai::runtime::ReplayProvider>>,
+) -> Result<(), Diagnostic> {
+    let authorized = ai.as_ref().is_some_and(|session| session.is_authorized());
+    let plan = if authorized {
+        files.preflight_with_ai(program, capabilities)?
+    } else {
+        files.preflight(program, capabilities)?
+    };
     execute_program(
         program,
-        AuthorizedHost::new(host, capabilities).with_files(files, plan),
+        AuthorizedHost::new(host, capabilities)
+            .with_files(files, plan)
+            .with_ai(ai),
         limits,
     )
 }
@@ -497,6 +517,7 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
                 sheet,
                 path,
             } => self.table_read_xlsx(*schema, sheet, path, span, depth)?,
+            CheckedExprKind::Classify(plan) => self.table_classify(plan, span)?,
             CheckedExprKind::Filter { table, predicate } => {
                 self.table_filter(*table, predicate, span, depth)?
             }
@@ -993,6 +1014,31 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
     }
 
     #[inline(never)]
+    fn table_classify(
+        &mut self,
+        plan: &crate::ai::CheckedClassify,
+        span: Span,
+    ) -> Result<Value, Diagnostic> {
+        let session = self.host.ai_replay(span)?;
+        let Some(Value::Table(table)) = self.slots.get(plan.table.index()).and_then(Option::as_ref)
+        else {
+            return Err(internal_error("invalid checked AI source", span));
+        };
+        let expected = self
+            .program
+            .table_schema(plan.output_schema)
+            .ok_or_else(|| internal_error("invalid checked AI result schema", span))?;
+        let value = self
+            .tables
+            .classify_replay(&table.value, plan, expected, session)
+            .map_err(|error| table_error(error, span))?;
+        Ok(Value::Table(Box::new(RuntimeTable {
+            schema: plan.output_schema,
+            value,
+        })))
+    }
+
+    #[inline(never)]
     fn table_encode(
         &mut self,
         table: &RuntimeTable,
@@ -1405,6 +1451,30 @@ fn table_error(error: TableRuntimeError, span: Span) -> Diagnostic {
                 DiagnosticCode::FileOperationFailed
             };
             Diagnostic::error(code, format!("XLSX table data: {data}"), Some(span))
+        }
+        TableRuntimeError::Ai(failure) => {
+            use crate::ai::runtime::{FailureKind, ProviderFailure};
+            let code = match failure.kind {
+                FailureKind::Provider(
+                    ProviderFailure::FixtureExhausted | ProviderFailure::FixtureMismatch,
+                ) => DiagnosticCode::DryRunIncomplete,
+                FailureKind::Denied | FailureKind::Provider(ProviderFailure::Denied) => {
+                    DiagnosticCode::CapabilityDenied
+                }
+                FailureKind::TableLimit
+                | FailureKind::TextLimit
+                | FailureKind::CallBudget
+                | FailureKind::InputBudget
+                | FailureKind::ResponseBudget
+                | FailureKind::ResponseLimit
+                | FailureKind::MaterializationBudget => DiagnosticCode::RuntimeLimit,
+                FailureKind::InvalidLimits
+                | FailureKind::InvalidOptions
+                | FailureKind::InvalidSchema
+                | FailureKind::Internal => DiagnosticCode::InternalError,
+                _ => DiagnosticCode::AiOperationFailed,
+            };
+            Diagnostic::error(code, format!("AI replay: {failure}"), Some(span))
         }
         TableRuntimeError::InvalidDocumentView => Diagnostic::error(
             DiagnosticCode::FileOperationFailed,

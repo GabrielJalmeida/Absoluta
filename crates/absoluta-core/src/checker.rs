@@ -4,12 +4,12 @@ use crate::infer::{Signature, infer_signatures};
 use crate::intent::Builtin;
 use crate::lower::{LoweredExpr, LoweredExprKind};
 use crate::resolve::{
-    AssignmentKind, FunctionId, ResolvedExpr, ResolvedExprKind, ResolvedProgram, ResolvedStmt,
-    ResolvedStmtKind, ResolvedTableEquality, ResolvedTableFilter, SlotId,
+    AssignmentKind, FunctionId, ResolvedClassify, ResolvedExpr, ResolvedExprKind, ResolvedProgram,
+    ResolvedStmt, ResolvedStmtKind, ResolvedTableEquality, ResolvedTableFilter, SlotId,
 };
 use crate::source::Span;
 use crate::syntax::{BinaryOp, ColumnDecl, ScalarType, TextPart, UnaryOp};
-use crate::table::{ColumnSpec, MAX_COLUMNS, Schema, SchemaId, Separator, identifier};
+use crate::table::{ColumnSpec, MAX_COLUMNS, MAX_SCHEMAS, Schema, SchemaId, Separator, identifier};
 use crate::types::Type;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -20,6 +20,7 @@ pub struct CheckedProgram {
     table_schemas: Vec<Schema>,
     first_table_span: Option<Span>,
     first_inspection_span: Option<Span>,
+    first_ai_span: Option<Span>,
     // An explicit checker choice, not a grant. Only the trusted experimental
     // port may consume this mode, and must independently preflight.
     #[cfg(feature = "experimental-files")]
@@ -43,8 +44,24 @@ impl CheckedProgram {
         self.table_schemas.get(id.index())
     }
 
+    pub fn requires_ai(&self) -> bool {
+        self.first_ai_span.is_some()
+    }
+
+    pub(crate) fn ai_span(&self) -> Option<Span> {
+        self.first_ai_span
+    }
+
+    fn require_no_ai(&self) -> Result<(), Diagnostic> {
+        match self.first_ai_span {
+            Some(span) => Err(ai_unavailable(span)),
+            None => Ok(()),
+        }
+    }
+
     /// The ordinary console-only path never executes table or document programs.
     pub(crate) fn require_non_table_execution(&self) -> Result<(), Diagnostic> {
+        self.require_no_ai()?;
         if let Some(span) = self.first_inspection_span {
             return Err(Diagnostic::error(
                 DiagnosticCode::UnsupportedFeature,
@@ -67,6 +84,7 @@ impl CheckedProgram {
     /// Ordinary scalar programs retain the existing port API.
     #[cfg(feature = "experimental-files")]
     pub(crate) fn require_file_port_execution(&self) -> Result<(), Diagnostic> {
+        self.require_no_ai()?;
         if !self.file_data_execution
             && let Some(span) = self.first_inspection_span
         {
@@ -106,6 +124,7 @@ pub struct CheckedAnalysis {
     table_schemas: Vec<Schema>,
     first_table_span: Option<Span>,
     first_inspection_span: Option<Span>,
+    first_ai_span: Option<Span>,
 }
 
 impl CheckedAnalysis {
@@ -123,6 +142,12 @@ impl CheckedAnalysis {
 
     pub fn table_schemas(&self) -> &[Schema] {
         &self.table_schemas
+    }
+
+    /// Static AI intent exists somewhere in the source, even in an
+    /// unselected branch. This is a potential requirement, not a grant.
+    pub fn requires_ai(&self) -> bool {
+        self.first_ai_span.is_some()
     }
 
     pub fn schema(&self, id: SchemaId) -> Option<&Schema> {
@@ -248,6 +273,7 @@ pub enum CheckedExprKind {
         table: SlotId,
         predicate: Box<CheckedTableEquality>,
     },
+    Classify(Box<crate::ai::CheckedClassify>),
     Integer(i64),
     Float(FiniteFloat),
     Text(String),
@@ -282,10 +308,19 @@ pub enum CheckedExprKind {
 }
 
 struct TypeChecker<'a> {
-    table_schemas: &'a [Schema],
+    table_schemas: &'a mut Vec<Schema>,
+    first_ai_span: Option<Span>,
     slot_types: Vec<Type>,
     signatures: &'a [Signature],
     return_type: Option<Type>,
+}
+
+pub(crate) fn ai_unavailable(span: Span) -> Diagnostic {
+    Diagnostic::error(
+        DiagnosticCode::UnsupportedFeature,
+        "ai.classify is analysis-only outside explicit AI replay simulation",
+        Some(span),
+    )
 }
 
 pub fn check_program(program: ResolvedProgram) -> Result<CheckedProgram, Diagnostic> {
@@ -300,16 +335,33 @@ pub fn check_program_for_simulation(
     program: ResolvedProgram,
 ) -> Result<CheckedProgram, Diagnostic> {
     let analysis = analyze_program(program)?;
-    Ok(CheckedProgram {
+    if let Some(span) = analysis.first_ai_span {
+        return Err(ai_unavailable(span));
+    }
+    Ok(simulation_program(analysis))
+}
+
+/// Prepare an AI-aware checked program only for the explicit in-memory replay
+/// route. This conveys no authority; console and real file ports reject it even
+/// if passed directly by a trusted embedding.
+pub fn check_program_for_ai_simulation(
+    program: ResolvedProgram,
+) -> Result<CheckedProgram, Diagnostic> {
+    Ok(simulation_program(analyze_program(program)?))
+}
+
+fn simulation_program(analysis: CheckedAnalysis) -> CheckedProgram {
+    CheckedProgram {
         statements: analysis.statements,
         slot_types: analysis.slot_types,
         functions: analysis.functions,
         table_schemas: analysis.table_schemas,
         first_table_span: analysis.first_table_span,
         first_inspection_span: analysis.first_inspection_span,
+        first_ai_span: analysis.first_ai_span,
         #[cfg(feature = "experimental-files")]
         file_data_execution: false,
-    })
+    }
 }
 
 /// Explicit experimental file execution preparation. This accepts the same
@@ -335,8 +387,10 @@ pub fn analyze_program(program: ResolvedProgram) -> Result<CheckedAnalysis, Diag
         let signature = signatures.get(function.id.index()).ok_or_else(|| {
             internal_error("missing function signature", Some(function.name_span))
         })?;
+        let mut schemas = Vec::new();
         let mut checker = TypeChecker {
-            table_schemas: &[],
+            table_schemas: &mut schemas,
+            first_ai_span: None,
             slot_types: signature.parameters.clone(),
             signatures: &signatures,
             return_type: Some(signature.result),
@@ -359,8 +413,10 @@ pub fn analyze_program(program: ResolvedProgram) -> Result<CheckedAnalysis, Diag
         });
     }
 
+    let mut schemas = program.table_schemas;
     let mut checker = TypeChecker {
-        table_schemas: &program.table_schemas,
+        table_schemas: &mut schemas,
+        first_ai_span: None,
         slot_types: Vec::new(),
         signatures: &signatures,
         return_type: None,
@@ -372,11 +428,14 @@ pub fn analyze_program(program: ResolvedProgram) -> Result<CheckedAnalysis, Diag
         return Err(internal_error("inconsistent slot count", None));
     }
 
+    let first_ai_span = checker.first_ai_span;
+    let slot_types = checker.slot_types;
     Ok(CheckedAnalysis {
         statements,
-        slot_types: checker.slot_types,
+        slot_types,
         functions,
-        table_schemas: program.table_schemas,
+        table_schemas: schemas,
+        first_ai_span,
         first_table_span: program.first_table_span,
         first_inspection_span: program.first_inspection_span,
     })
@@ -471,7 +530,7 @@ impl TypeChecker<'_> {
                     AssignmentKind::Update => Some(self.slot_type(slot, name_span)?),
                 };
                 let context = existing_type.and_then(Type::list_element).or(annotation);
-                let value = self.expression_with_list_context(value, context)?;
+                let value = self.check_binding_value(value, context)?;
 
                 if let Some(expected) = annotation
                     && value.ty.as_scalar() != Some(expected)
@@ -671,6 +730,63 @@ impl TypeChecker<'_> {
 
     fn expression(&self, expression: ResolvedExpr) -> Result<CheckedExpr, Diagnostic> {
         self.expression_with_list_context(expression, None)
+    }
+
+    #[inline(never)]
+    fn check_binding_value(
+        &mut self,
+        value: ResolvedExpr,
+        context: Option<ScalarType>,
+    ) -> Result<CheckedExpr, Diagnostic> {
+        let ResolvedExpr { kind, span } = value;
+        match kind {
+            ResolvedExprKind::Classify(plan) => self.check_classify(*plan, span),
+            kind => self.expression_with_list_context(ResolvedExpr { kind, span }, context),
+        }
+    }
+
+    #[inline(never)]
+    fn check_classify(
+        &mut self,
+        plan: ResolvedClassify,
+        span: Span,
+    ) -> Result<CheckedExpr, Diagnostic> {
+        let input_id = self
+            .slot_type(plan.table, plan.table_span)?
+            .table_schema()
+            .ok_or_else(|| type_error("ai.classify requires a table", plan.table_span))?;
+        let input = self
+            .table_schemas
+            .get(input_id.index())
+            .ok_or_else(|| internal_error("invalid AI input schema", Some(plan.table_span)))?;
+        let (column, schema) =
+            crate::ai::classified_schema(input, &plan.options, plan.column_span, plan.output_span)?;
+        let index = if let Some(index) = self.table_schemas.iter().position(|item| item == &schema)
+        {
+            index
+        } else {
+            if self.table_schemas.len() >= MAX_SCHEMAS {
+                return Err(type_error("distinct table schema limit exceeded", span));
+            }
+            let index = self.table_schemas.len();
+            self.table_schemas.push(schema);
+            index
+        };
+        let output_schema = SchemaId::from_index(index)
+            .ok_or_else(|| internal_error("invalid AI result schema index", Some(span)))?;
+        if self.first_ai_span.is_none() {
+            self.first_ai_span = Some(span);
+        }
+        Ok(CheckedExpr {
+            kind: CheckedExprKind::Classify(Box::new(crate::ai::CheckedClassify {
+                table: plan.table,
+                column,
+                output_schema,
+                options: plan.options,
+            })),
+            ty: Type::Table(output_schema),
+            span,
+        })
     }
 
     // Isolate the extra locals of table analysis from the recursive scalar
@@ -985,6 +1101,13 @@ impl TypeChecker<'_> {
                 path,
             } => self.check_table_read(schema, None, Some(sheet), *path, span)?,
             ResolvedExprKind::Filter(filter) => self.check_table_filter(*filter)?,
+            ResolvedExprKind::Classify(_) => {
+                return Err(Diagnostic::error(
+                    DiagnosticCode::UnsupportedFeature,
+                    "ai.classify must be the right-hand side of a binding",
+                    Some(span),
+                ));
+            }
             ResolvedExprKind::Integer(digits) => {
                 let value = digits
                     .parse::<i64>()
@@ -1203,8 +1326,10 @@ pub fn check_table_equality(
     predicate: LoweredExpr,
 ) -> Result<CheckedTableEquality, Diagnostic> {
     let predicate = resolve_table_equality(predicate)?;
+    let mut schemas = Vec::new();
     let checker = TypeChecker {
-        table_schemas: &[],
+        table_schemas: &mut schemas,
+        first_ai_span: None,
         slot_types: Vec::new(),
         signatures: &[],
         return_type: None,

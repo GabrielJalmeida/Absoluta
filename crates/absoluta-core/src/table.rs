@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::io::{self, Write};
 
+mod ai_output;
 mod inspection;
 mod json;
 pub use inspection::{

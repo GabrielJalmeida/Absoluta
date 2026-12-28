@@ -1,0 +1,36 @@
+simulation_version = 1
+directories = ["entrada", "saida"]
+absent = ["saida/classificados.csv"]
+
+[files]
+"entrada/chamados.csv" = """
+id,texto
+0001,Preciso da segunda via do boleto
+0002,O sistema não consegue autenticar
+0003,Preciso de orientação
+0004,
+"""
+
+[grants]
+read = ["entrada"]
+write = ["saida"]
+ai = ["classify@1"]
+
+[ai]
+replay_version = 1
+intent = "classify@1"
+
+[[ai.steps]]
+text = "Preciso da segunda via do boleto"
+categories = ["Financeiro", "Suporte", "Outros"]
+category = "Financeiro"
+
+[[ai.steps]]
+text = "O sistema não consegue autenticar"
+categories = ["Financeiro", "Suporte", "Outros"]
+category = "Suporte"
+
+[[ai.steps]]
+text = "Preciso de orientação"
+categories = ["Financeiro", "Suporte", "Outros"]
+abstain = true

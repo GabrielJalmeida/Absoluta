@@ -381,6 +381,16 @@ impl Graph {
                 self.require(target, TABLE, filter.table_span, "filter requires a table")?;
                 self.variable(TABLE)
             }
+            ResolvedExprKind::Classify(plan) => {
+                let target = frame.slot(plan.table, plan.table_span)?;
+                self.require(
+                    target,
+                    TABLE,
+                    plan.table_span,
+                    "ai.classify requires a table",
+                )?;
+                self.variable(TABLE)
+            }
             ResolvedExprKind::Integer(_) => self.variable(INT),
             ResolvedExprKind::Float(_) => self.variable(FLOAT),
             ResolvedExprKind::Text(_) => self.variable(TEXT),

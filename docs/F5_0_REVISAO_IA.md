@@ -96,16 +96,17 @@ brutas ou gravação real em replay; logs de metadados minimizados.
 
 ## Fatias executáveis previstas
 
-1. F5.1: sintaxe-alvo, catálogo classify@1, tipos, esquema de saída,
+1. [F5.1 validação direcionada Windows aprovada](F5_1_CLASSIFY_TIPOS.md): sintaxe-alvo, catálogo classify@1, tipos, esquema de saída,
    efeito planejado; manter execução indisponível até porta validada.
    Regressão do parser e checker, inclusive profundidade.
-2. F5.2: porta e engine isolados com provedor fake/spies, limites,
-   decoder estrito, falhas/fallback. Simulação offline sem escalada.
-3. F5.3: replay versionado e deterministicamente associado à requisição
-   sintética, sem rede e sem gravar dados reais; dataset E07.
-4. F5.4: PoC local real separada, escolha de modelo/adapter por medição;
+2. [F5.2 aprovada nos testes direcionados Windows](F5_2_ENGINE_FAKE.md): porta e engine isolados com provedor fake/spies, limites,
+   decoder estrito, falhas/fallback. Execução offline por API de host;
+   integração do simulate e grants de script no próximo gate.
+3. [F5.3 validada no Windows](F5_3_REPLAY_E07.md): replay versionado, associado exatamente ao texto e às categorias ordenadas da requisição sintética, sem rede nem gravação automática de dados reais; corpus E07 e avaliador offline.
+4. [F5.4a candidata](F5_4A_POC_LOCAL.md): PoC local real separada, escolha de modelo/adapter por medição;
    confirmar versão, licença, hardware, endpoint restrito e ausência
-   de egress não autorizado. Não instalar pacote/modelo nesta entrega.
+   de egress não autorizado. Testes offline Windows 16/16 e E07 local real aceito, conforme [parecer F5.4](F5_4_ACEITE.md).
+   [F5.4b candidata — Gemini API](F5_4B_GEMINI_API.md): suporte multiprovedor solicitado pelo autor; opt-in remoto e segredo por configuração de host, não na gramática. Sem integração Rust nesta fatia; smoke Gemini 4/4 completo e repetição interrompida por timeout; sem gate de qualidade remoto. [F5.5](F5_5_MULTIPROVEDOR.md) define escolha de modelos e adapters por protocolo.
 5. F5.5: read→classify→save de chamados fictícios, autorização explícita
    e política, saída/falha parcial, segurança e avaliação.
 6. F5.6: matriz cumulativa, auditoria de novas deps, CI, aceite S4.
@@ -120,7 +121,7 @@ fallback correto ao sucesso do modelo sem distingui-lo. Comparar
 mesmo corpus e parâmetros registrados, sem ajustar no teste.
 As metas são provisórias, não resultado ou garantia universal.
 
-Após S4, trilha principal F6c–h backend/HTTP APIs e ERP; browser
+Após S4, [F5.7 aperfeiçoamento e desempenho](F5_7_APERFEICOAMENTO.md) obrigatório por decisão do autor e então trilha principal F6c–h backend/HTTP APIs e ERP; browser
 experimental conforme prioridades anteriores. Sem treinamento de
 modelo próprio, agentes com ferramentas ou serviços pagos no caminho
 crítico. A direção e sintaxe-alvo foram aprovadas pelo autor em 28/12/2026.

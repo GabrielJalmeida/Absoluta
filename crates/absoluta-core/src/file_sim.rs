@@ -322,6 +322,26 @@ pub(crate) fn preflight_file_targets(
     ceiling: Option<&FileGrants>,
     allow_xlsx: bool,
 ) -> Result<FileTargetPlan, Diagnostic> {
+    preflight_file_targets_inner(program, capabilities, grants, ceiling, allow_xlsx, false)
+}
+
+fn preflight_file_targets_inner(
+    program: &CheckedProgram,
+    capabilities: CapabilitySet,
+    grants: &FileGrants,
+    ceiling: Option<&FileGrants>,
+    allow_xlsx: bool,
+    allow_ai_replay: bool,
+) -> Result<FileTargetPlan, Diagnostic> {
+    // AI authority is never a file or console grant. Deny even an unselected
+    // branch before a virtual read/write or console output.
+    if !allow_ai_replay && let Some(span) = program.ai_span() {
+        return Err(error(
+            DiagnosticCode::CapabilityDenied,
+            "AI replay requires explicit authorization",
+            span,
+        ));
+    }
     let top = frame_origins(program.statements(), program.slot_types().len(), 0);
     let functions: Vec<_> = program
         .functions()
@@ -592,6 +612,21 @@ impl FileSimulation {
             capabilities,
             &self.grants,
             self.ceiling.as_ref(),
+            true,
+        )
+    }
+
+    pub(crate) fn preflight_with_ai(
+        &self,
+        program: &CheckedProgram,
+        capabilities: CapabilitySet,
+    ) -> Result<FileTargetPlan, Diagnostic> {
+        preflight_file_targets_inner(
+            program,
+            capabilities,
+            &self.grants,
+            self.ceiling.as_ref(),
+            true,
             true,
         )
     }

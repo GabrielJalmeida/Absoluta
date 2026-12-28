@@ -2,6 +2,7 @@
 //! to a live RuntimeHost. Its only input is explicitly supplied fixture
 //! bytes; outputs and file effects exist only in memory.
 
+use crate::ai::runtime::{Authorization, Limits as AiLimits, ReplayProvider, Session, Usage};
 use crate::checker::CheckedProgram;
 use crate::diag::{Diagnostic, DiagnosticCode};
 use crate::effects::{Requirement, analyze_effects};
@@ -11,6 +12,7 @@ use crate::host::{CapabilitySet, RuntimeHost};
 use crate::input::InputError;
 use crate::interpreter::{
     RuntimeLimits, run_program_with_capabilities, run_program_with_simulated_files,
+    run_program_with_simulated_host,
 };
 
 pub use crate::file_sim::{FileDryRunConfig, FileFixture, FileFixtureEntry};
@@ -48,6 +50,24 @@ pub struct DryRunReport {
     pub fixture_responses: usize,
     /// True only if execution actually reached a read with no fixture.
     pub missing_input: bool,
+    /// Metadata only; no request or raw response payloads.
+    pub ai_replay: Option<AiReplayReport>,
+}
+
+/// One fresh session per simulation. No network or live adapter can enter it.
+pub struct AiDryRunConfig {
+    pub replay: ReplayProvider,
+    pub authorization: Authorization,
+    pub limits: AiLimits,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AiReplayReport {
+    pub usage: Usage,
+    pub consumed: usize,
+    pub remaining: usize,
+    pub missing: bool,
+    pub mismatched: bool,
 }
 
 /// File effects describe only the virtual execution. Records contain
@@ -111,7 +131,7 @@ pub fn dry_run_program(
     limits: RuntimeLimits,
     capabilities: CapabilitySet,
 ) -> DryRunReport {
-    simulate(program, fixtures, limits, capabilities, Ok(None))
+    simulate(program, fixtures, limits, capabilities, Ok(None), None)
 }
 
 /// Execute using a fresh, bounded virtual filesystem and simulated console.
@@ -124,6 +144,66 @@ pub fn dry_run_program_with_files(
     limits: RuntimeLimits,
     capabilities: CapabilitySet,
     config: FileDryRunConfig<'_>,
+) -> FileDryRunReport {
+    simulate_with_files(
+        program,
+        console_fixtures,
+        limits,
+        capabilities,
+        config,
+        None,
+    )
+}
+
+/// Run AI-aware programs only against an explicit synthetic replay session
+/// and the fresh virtual filesystem. Authorization is independent of file
+/// grants, console permissions and the checker. No live AI provider is accepted.
+pub fn dry_run_program_with_ai(
+    program: &CheckedProgram,
+    console_fixtures: &[Vec<u8>],
+    limits: RuntimeLimits,
+    capabilities: CapabilitySet,
+    config: FileDryRunConfig<'_>,
+    ai: AiDryRunConfig,
+) -> FileDryRunReport {
+    let mut session = match Session::new(ai.replay, ai.authorization, ai.limits) {
+        Ok(session) => session,
+        Err(_) => {
+            return FileDryRunReport {
+                dry_run: simulate(
+                    program,
+                    console_fixtures,
+                    limits,
+                    capabilities,
+                    Err(Diagnostic::error(
+                        DiagnosticCode::InvalidArgument,
+                        "invalid AI replay limits",
+                        None,
+                    )),
+                    None,
+                ),
+                file_records: Vec::new(),
+                missing_file_fixture: false,
+            };
+        }
+    };
+    simulate_with_files(
+        program,
+        console_fixtures,
+        limits,
+        capabilities,
+        config,
+        Some(&mut session),
+    )
+}
+
+fn simulate_with_files(
+    program: &CheckedProgram,
+    console_fixtures: &[Vec<u8>],
+    limits: RuntimeLimits,
+    capabilities: CapabilitySet,
+    config: FileDryRunConfig<'_>,
+    ai: Option<&mut Session<ReplayProvider>>,
 ) -> FileDryRunReport {
     // Bounds apply even to a trusted caller that requests larger limits.
     let defaults = RuntimeLimits::default();
@@ -154,6 +234,7 @@ pub fn dry_run_program_with_files(
                     limits,
                     capabilities,
                     Err(diagnostic),
+                    ai,
                 ),
                 file_records: Vec::new(),
                 missing_file_fixture: false,
@@ -166,6 +247,7 @@ pub fn dry_run_program_with_files(
         limits,
         capabilities,
         Ok(Some(&mut files)),
+        ai,
     );
     FileDryRunReport {
         dry_run,
@@ -188,6 +270,7 @@ fn failed_report(
         simulated_writes: 0,
         fixture_responses: 0,
         missing_input: false,
+        ai_replay: None,
     }
 }
 
@@ -197,6 +280,7 @@ fn simulate(
     mut limits: RuntimeLimits,
     capabilities: CapabilitySet,
     files: Result<Option<&mut FileSimulation>, Diagnostic>,
+    mut ai: Option<&mut Session<ReplayProvider>>,
 ) -> DryRunReport {
     let requirements = match analyze_effects(program) {
         Ok(requirements) => requirements,
@@ -220,21 +304,55 @@ fn simulate(
         simulated_writes: 0,
         missing_input: false,
     };
-    let (diagnostic, missing_file_fixture) = match files {
+    let (mut diagnostic, missing_file_fixture) = match files {
         Some(files) => {
-            let diagnostic =
-                run_program_with_simulated_files(program, &mut host, limits, capabilities, files)
-                    .err();
-            (diagnostic, files.missing_fixture())
+            let result = match ai.as_deref_mut() {
+                Some(session) => run_program_with_simulated_host(
+                    program,
+                    &mut host,
+                    limits,
+                    capabilities,
+                    files,
+                    Some(session),
+                ),
+                None => run_program_with_simulated_files(
+                    program,
+                    &mut host,
+                    limits,
+                    capabilities,
+                    files,
+                ),
+            };
+            (result.err(), files.missing_fixture())
         }
         None => (
             run_program_with_capabilities(program, &mut host, limits, capabilities).err(),
             false,
         ),
     };
+    let ai_replay = ai.map(|session| AiReplayReport {
+        usage: session.usage(),
+        consumed: session.provider().consumed(),
+        remaining: session.provider().remaining(),
+        missing: session.provider().missing(),
+        mismatched: session.provider().mismatched(),
+    });
+    // A transcript must describe this exact execution path. Do not mark
+    // a stale replay as complete just because its prefix matched.
+    if diagnostic.is_none() && ai_replay.is_some_and(|replay| replay.remaining != 0) {
+        diagnostic = Some(Diagnostic::error(
+            DiagnosticCode::DryRunIncomplete,
+            "AI replay has unused steps; simulated execution is not an exact match",
+            program.ai_span(),
+        ));
+    }
     let status = match diagnostic.as_ref().map(|d| d.code) {
         None => DryRunStatus::Complete,
-        Some(DiagnosticCode::DryRunIncomplete) if host.missing_input || missing_file_fixture => {
+        Some(DiagnosticCode::DryRunIncomplete)
+            if host.missing_input
+                || missing_file_fixture
+                || ai_replay.is_some_and(|r| r.missing || r.mismatched || r.remaining != 0) =>
+        {
             DryRunStatus::Incomplete
         }
         Some(_) => DryRunStatus::Failed,
@@ -249,6 +367,7 @@ fn simulate(
         simulated_writes: host.simulated_writes,
         fixture_responses: host.next_fixture,
         missing_input: host.missing_input,
+        ai_replay,
     }
 }
 
