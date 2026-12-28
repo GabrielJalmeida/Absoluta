@@ -1,8 +1,8 @@
+mod ai_profiles;
 #[cfg(all(feature = "experimental-files", any(windows, unix)))]
 mod files_admin;
 #[cfg(all(feature = "experimental-files", any(windows, unix)))]
 mod files_run;
-mod ai_profiles;
 mod input;
 mod load;
 mod policy;
