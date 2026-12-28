@@ -2,6 +2,7 @@
 mod files_admin;
 #[cfg(all(feature = "experimental-files", any(windows, unix)))]
 mod files_run;
+mod ai_profiles;
 mod input;
 mod load;
 mod policy;
@@ -46,6 +47,10 @@ fn main() -> ExitCode {
         print_help();
         return ExitCode::SUCCESS;
     };
+
+    if argument == "ai" {
+        return ai_profiles::command(args);
+    }
 
     if argument == "files" {
         #[cfg(all(feature = "experimental-files", any(windows, unix)))]
@@ -769,6 +774,8 @@ fn print_help() {
     println!("Options:");
     println!("  --help      Show help");
     println!("  --version   Show version");
+    println!("  ai models   List built-in AI profiles (offline catalog)");
+    println!("  ai profile NAME [--model MODEL]   Preview AI profile (no execution)");
     println!("  source FILE Read source (development only)");
     println!("  tokens FILE Dump tokens (development only)");
     println!("  ast FILE     Inspect AST (development only)");
