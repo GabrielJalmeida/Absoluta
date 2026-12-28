@@ -31,14 +31,14 @@ pub mod table_runtime;
 pub mod types;
 pub mod value;
 
-#[cfg(feature = "experimental-files")]
-pub use checker::check_program_for_file_execution;
 pub use checker::{
     CheckedAnalysis, CheckedExpr, CheckedExprKind, CheckedFunction, CheckedProgram, CheckedStmt,
     CheckedStmtKind, CheckedTableEquality, analyze_program, check_program,
     check_program_for_ai_simulation, check_program_for_simulation, check_table_columns,
     check_table_equality,
 };
+#[cfg(feature = "experimental-files")]
+pub use checker::{check_program_for_ai_execution, check_program_for_file_execution};
 pub use diag::{Diagnostic, DiagnosticCode, Severity};
 pub use dry_run::{
     AiDryRunConfig, AiReplayReport, DryRunReport, DryRunStatus, FileDryRunConfig, FileDryRunReport,

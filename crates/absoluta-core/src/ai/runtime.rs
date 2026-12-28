@@ -6,6 +6,11 @@ use super::{CLASSIFY, ClassifyOptions, derive_schema, options_valid};
 use crate::table::{Cell, MAX_CELLS, MAX_ROWS, Schema, Table};
 use std::collections::VecDeque;
 
+#[cfg(feature = "experimental-files")]
+mod live;
+#[cfg(feature = "experimental-files")]
+pub use live::{LiveSession, LiveTransport};
+
 mod replay;
 pub use replay::{REPLAY_VERSION, ReplayConfigError, ReplayProvider, ReplayStep};
 
@@ -144,6 +149,11 @@ mod private {
 
 /// Sealed until a separately reviewed adapter and authority gate exist.
 pub trait AiProvider: private::Sealed {
+    /// Pure additional provider-specific checks before a table issues any call.
+    fn preflight(&self, _request: Request<'_>) -> Result<(), ProviderFailure> {
+        Ok(())
+    }
+
     fn invoke(&mut self, request: Request<'_>) -> Result<Vec<u8>, ProviderFailure>;
 }
 
@@ -192,9 +202,17 @@ impl AiProvider for FixtureProvider {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SessionAuthority {
+    Denied,
+    Fixture,
+    #[cfg(feature = "experimental-files")]
+    Live,
+}
+
 pub struct Session<P> {
     provider: P,
-    authorization: Authorization,
+    authorization: SessionAuthority,
     limits: Limits,
     usage: Usage,
 }
@@ -258,14 +276,17 @@ impl<P: AiProvider> Session<P> {
         }
         Ok(Self {
             provider,
-            authorization,
+            authorization: match authorization {
+                Authorization::Denied => SessionAuthority::Denied,
+                Authorization::FixtureOnly => SessionAuthority::Fixture,
+            },
             limits,
             usage: Usage::default(),
         })
     }
 
     pub(crate) fn is_authorized(&self) -> bool {
-        self.authorization == Authorization::FixtureOnly
+        self.authorization == SessionAuthority::Fixture
     }
 
     pub fn usage(&self) -> Usage {
@@ -277,7 +298,7 @@ impl<P: AiProvider> Session<P> {
     }
 
     pub fn classify(&mut self, input: &Table, options: &ClassifyOptions) -> Result<Table, Failure> {
-        if self.authorization != Authorization::FixtureOnly {
+        if self.authorization == SessionAuthority::Denied {
             return Err(Failure::global(FailureKind::Denied));
         }
         if !options_valid(options) {
@@ -314,6 +335,21 @@ impl<P: AiProvider> Session<P> {
             }
             if !fits(self.usage.input_bytes, bytes, self.limits.input_bytes) {
                 return Err(Failure::at(FailureKind::InputBudget, row));
+            }
+            let remaining = self
+                .limits
+                .response_bytes
+                .saturating_sub(self.usage.response_bytes);
+            let response_limit = remaining.min(self.limits.max_response_bytes);
+            if response_limit != 0 {
+                self.provider
+                    .preflight(Request {
+                        intent: CLASSIFY.id,
+                        text,
+                        categories: &options.categories,
+                        response_limit,
+                    })
+                    .map_err(|kind| Failure::at(FailureKind::Provider(kind), row))?;
             }
         }
         if calls != 0

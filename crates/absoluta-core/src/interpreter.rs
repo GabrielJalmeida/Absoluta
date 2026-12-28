@@ -144,19 +144,51 @@ pub fn run_program_with_file_port(
     capabilities: CapabilitySet,
     config: crate::file_port::FilePortConfig<'_>,
 ) -> crate::file_port::FilePortReport {
+    run_experimental_file_host(program, host, limits, capabilities, config, None)
+}
+
+/// Only this explicitly authorized, experimental route may install live AI.
+/// Simulation and ordinary file execution remain distinct.
+#[cfg(feature = "experimental-files")]
+pub fn run_program_with_live_ai(
+    program: &CheckedProgram,
+    host: &mut impl RuntimeHost,
+    limits: RuntimeLimits,
+    capabilities: CapabilitySet,
+    config: crate::file_port::FilePortConfig<'_>,
+    ai: &mut crate::ai::runtime::LiveSession,
+) -> crate::file_port::FilePortReport {
+    run_experimental_file_host(program, host, limits, capabilities, config, Some(ai))
+}
+
+#[cfg(feature = "experimental-files")]
+fn run_experimental_file_host(
+    program: &CheckedProgram,
+    host: &mut impl RuntimeHost,
+    limits: RuntimeLimits,
+    capabilities: CapabilitySet,
+    config: crate::file_port::FilePortConfig<'_>,
+    ai: Option<&mut crate::ai::runtime::LiveSession>,
+) -> crate::file_port::FilePortReport {
     use crate::file_port::{FilePortReport, FilePortSession};
-    if let Err(error) = program.require_file_port_execution() {
+    let checked = if ai.is_some() {
+        program.require_live_file_execution()
+    } else {
+        program.require_file_port_execution()
+    };
+    if let Err(error) = checked {
         return FilePortReport {
             result: Err(error),
             records: Vec::new(),
         };
     }
-    let plan = match crate::file_sim::preflight_file_targets(
+    let plan = match crate::file_sim::preflight_file_targets_inner(
         program,
         capabilities,
         config.grants,
         config.ceiling,
         config.port.supports_xlsx(),
+        ai.is_some(),
     ) {
         Ok(plan) => plan,
         Err(error) => {
@@ -169,7 +201,9 @@ pub fn run_program_with_file_port(
     let mut session = FilePortSession::new(config);
     let result = execute_program(
         program,
-        AuthorizedHost::new(host, capabilities).with_files(&mut session, plan),
+        AuthorizedHost::new(host, capabilities)
+            .with_files(&mut session, plan)
+            .with_ai_live(ai),
         limits,
     );
     FilePortReport {
