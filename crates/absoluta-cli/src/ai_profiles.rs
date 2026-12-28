@@ -195,7 +195,9 @@ fn load_preference(dir: &Path) -> Result<Option<Preference>, &'static str> {
         return Ok(None);
     }
     let file = File::open(path).map_err(|_| "AI preference file unavailable")?;
-    let metadata = file.metadata().map_err(|_| "AI preference file unavailable")?;
+    let metadata = file
+        .metadata()
+        .map_err(|_| "AI preference file unavailable")?;
     if !metadata.is_file() {
         return Err("AI preference must be a regular file");
     }

@@ -11,10 +11,8 @@ struct TestDir(PathBuf);
 impl TestDir {
     fn new() -> Self {
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "absoluta-ai-profiles-{}-{id}",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("absoluta-ai-profiles-{}-{id}", std::process::id()));
         fs::create_dir(&path).unwrap();
         Self(path)
     }
@@ -129,13 +127,7 @@ fn invalid_requests_preserve_existing_preference_and_do_not_echo_values() {
         &["ai", "set", "INVALID_SENTINEL"],
         &["ai", "set", "local", "--model"],
         &["ai", "set", "local", "--model", "model:cloud"],
-        &[
-            "ai",
-            "set",
-            "gemini",
-            "--model",
-            "https://INVALID_SENTINEL",
-        ],
+        &["ai", "set", "gemini", "--model", "https://INVALID_SENTINEL"],
         &["ai", "set", "gemini", "--key", SECRET],
         &["run", "missing.abs", "--ai", "gemini"],
     ] {
