@@ -803,6 +803,7 @@ fn print_help() {
     println!("  --version   Show version");
     println!("  list ai     List built-in AI profiles");
     println!("  set ai NAME [--model MODEL]   Save AI preference (no execution)");
+    println!("  set ai custom --model MODEL --url URL --key-env NAME");
     println!("  show ai     Show current AI preference");
     println!("  source FILE Read source (development only)");
     println!("  tokens FILE Dump tokens (development only)");
@@ -826,7 +827,7 @@ fn print_help() {
         println!("  files archive FILE.abs  Archive a full sealed batch; preserve originals");
         println!("  FILE.abs -r DIR -w DIR  Experimental controlled local files");
         println!("  --read DIR, --write DIR  Aliases; requires a prepared journal");
-        println!("  FILE.abs --ai local|gemini|openai  Explicit experimental AI provider grant");
+        println!("  FILE.abs --ai local|gemini|openai|custom  Explicit experimental AI provider grant");
     }
 }
 

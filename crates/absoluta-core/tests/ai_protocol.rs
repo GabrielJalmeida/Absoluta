@@ -389,3 +389,20 @@ fn openai_json_mode_uses_fixed_origin_and_preserves_contract() {
         Some(CodecError::UnexpectedModel)
     );
 }
+
+#[test]
+fn custom_protocol_is_bound_to_the_explicit_endpoint_and_model() {
+    use absoluta_core::ai::profile::CustomEndpoint;
+    use absoluta_core::ai::protocol::prepare_custom;
+    let endpoint = CustomEndpoint::parse("https://api.example.invalid/api/v1", "OTHER_API_KEY").unwrap();
+    let categories = ["A".into()];
+    let p = prepare_custom(&endpoint, "author/model", request("synthetic", &categories, 64)).unwrap();
+    assert_eq!(p.profile(), Profile::Custom);
+    assert_eq!(p.origin(), "https://api.example.invalid");
+    assert_eq!(p.path(), "/api/v1/chat/completions");
+    assert_eq!(p.credential_env(), Some("OTHER_API_KEY"));
+    let body: Value = serde_json::from_slice(p.body()).unwrap();
+    assert_eq!(body["max_tokens"], 128);
+    assert!(!String::from_utf8_lossy(p.body()).contains("OTHER_API_KEY"));
+    assert!(prepare(Profile::Custom, "author/model", request("synthetic", &categories, 64)).is_err());
+}

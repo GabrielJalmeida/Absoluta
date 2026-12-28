@@ -267,7 +267,7 @@ fn parse_ai(
     let array = value
         .as_array()
         .ok_or_else(|| invalid("AI providers must be a text array"))?;
-    if array.len() > Profile::ALL.len() {
+    if array.len() > Profile::ALL.len() + 1 {
         return Err(invalid("too many AI policy providers"));
     }
     let mut providers = Vec::new();

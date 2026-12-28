@@ -1,7 +1,7 @@
 //! Pure provider codecs: no sockets, credentials, environment access or I/O.
 //! Selection is not authorization. These codecs are not yet reachable from scripts.
 
-use super::profile::Profile;
+use super::profile::{CustomEndpoint, Profile};
 use super::runtime::{Limits, Request};
 use super::{CLASSIFY, category_valid};
 use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
@@ -35,6 +35,7 @@ pub enum CodecError {
 /// No Debug implementation: body data must not be logged.
 pub struct PreparedRequest {
     profile: Profile,
+    custom: Option<CustomEndpoint>,
     model: String,
     path: String,
     body: Vec<u8>,
@@ -59,8 +60,12 @@ impl ProviderReply {
 }
 
 impl PreparedRequest {
-    pub fn origin(&self) -> &'static str {
-        self.profile.origin()
+    pub fn origin(&self) -> &str {
+        self.custom.as_ref().map_or(self.profile.origin(), CustomEndpoint::origin)
+    }
+
+    pub fn profile(&self) -> Profile {
+        self.profile
     }
 
     pub fn model(&self) -> &str {
@@ -75,8 +80,8 @@ impl PreparedRequest {
         &self.body
     }
 
-    pub fn credential_env(&self) -> Option<&'static str> {
-        self.profile.credential_env()
+    pub fn credential_env(&self) -> Option<&str> {
+        self.custom.as_ref().map(CustomEndpoint::key_env).or_else(|| self.profile.credential_env())
     }
 
     pub fn decode_response(&self, bytes: &[u8]) -> Result<ProviderReply, CodecError> {
@@ -84,7 +89,7 @@ impl PreparedRequest {
         match self.profile {
             Profile::Local => self.decode_local(&envelope),
             Profile::Gemini => self.decode_gemini(&envelope),
-            Profile::OpenAi => self.decode_openai(&envelope),
+            Profile::OpenAi | Profile::Custom => self.decode_openai(&envelope),
         }
     }
 
@@ -224,8 +229,11 @@ impl PreparedRequest {
         let version = envelope
             .get("model")
             .and_then(Value::as_str)
-            .filter(|model| Profile::OpenAi.valid_model(model))
+            .filter(|model| self.profile.valid_model(model))
             .ok_or(CodecError::UnexpectedModel)?;
+        if self.profile == Profile::Custom && version != self.model {
+            return Err(CodecError::UnexpectedModel);
+        }
         if version != self.model
             && !version
                 .strip_prefix(self.model.as_str())
@@ -295,6 +303,26 @@ pub fn prepare(
     model: &str,
     request: Request<'_>,
 ) -> Result<PreparedRequest, CodecError> {
+    prepare_for(profile, None, model, request)
+}
+
+pub fn prepare_custom(
+    endpoint: &CustomEndpoint,
+    model: &str,
+    request: Request<'_>,
+) -> Result<PreparedRequest, CodecError> {
+    prepare_for(Profile::Custom, Some(endpoint), model, request)
+}
+
+fn prepare_for(
+    profile: Profile,
+    custom: Option<&CustomEndpoint>,
+    model: &str,
+    request: Request<'_>,
+) -> Result<PreparedRequest, CodecError> {
+    if (profile == Profile::Custom) != custom.is_some() {
+        return Err(CodecError::InvalidRequest);
+    }
     let limits = Limits::default();
     if !profile.valid_model(model)
         || request.intent != CLASSIFY.id
@@ -361,9 +389,8 @@ pub fn prepare(
                 }),
             )
         }
-        Profile::OpenAi => (
-            "/v1/chat/completions".to_owned(),
-            json!({
+        Profile::OpenAi | Profile::Custom => {
+            let mut payload = json!({
                 "model": model,
                 "messages": [
                     {"role": "system", "content": format!(
@@ -373,10 +400,17 @@ pub fn prepare(
                 ],
                 "response_format": {"type": "json_object"},
                 "stream": false,
-                "n": 1,
-                "max_completion_tokens": 128
-            }),
-        ),
+                "n": 1
+            });
+            let path = if let Some(endpoint) = custom {
+                payload["max_tokens"] = json!(128);
+                endpoint.path()
+            } else {
+                payload["max_completion_tokens"] = json!(128);
+                "/v1/chat/completions".to_owned()
+            };
+            (path, payload)
+        }
     };
     let body = serde_json::to_vec(&payload).map_err(|_| CodecError::InvalidRequest)?;
     if body.len() > MAX_REQUEST_BYTES {
@@ -384,6 +418,7 @@ pub fn prepare(
     }
     Ok(PreparedRequest {
         profile,
+        custom: custom.cloned(),
         model: model.to_owned(),
         path,
         body,
