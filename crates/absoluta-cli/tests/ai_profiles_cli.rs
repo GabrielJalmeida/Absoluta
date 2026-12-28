@@ -233,3 +233,61 @@ fn openai_catalog_selection_uses_credential_name_without_reading_it() {
     assert!(out.contains("Credential variable: OPENAI_API_KEY (not read)"));
     assert!(success(dir.run(&["show", "ai"])).contains("Origin: https://api.openai.com"));
 }
+
+#[test]
+fn custom_requires_all_options_and_keeps_only_the_credential_name() {
+    let dir = TestDir::new();
+    let stdout = success(dir.run(&[
+        "set",
+        "ai",
+        "custom",
+        "--model",
+        "author/model",
+        "--url",
+        "https://api.example.invalid/v1",
+        "--key-env",
+        "OTHER_API_KEY",
+    ]));
+    assert!(stdout.contains("URL: https://api.example.invalid/v1"));
+    assert!(stdout.contains("Credential variable: OTHER_API_KEY (not read)"));
+    let original = fs::read(dir.config()).unwrap();
+    assert!(String::from_utf8_lossy(&original).contains("key_env = \"OTHER_API_KEY\""));
+    assert!(success(dir.run(&["show", "ai"])).contains("Profile: custom"));
+    for args in [
+        &["set", "ai", "custom", "--model", "author/model"][..],
+        &[
+            "set",
+            "ai",
+            "gemini",
+            "--url",
+            "https://api.example.invalid/v1",
+        ],
+        &[
+            "set",
+            "ai",
+            "custom",
+            "--model",
+            "author/model",
+            "--url",
+            "https://user@api.example.invalid/v1",
+            "--key-env",
+            "OTHER_API_KEY",
+        ],
+        &[
+            "set",
+            "ai",
+            "custom",
+            "--model",
+            "author/model",
+            "--url",
+            "https://api.example.invalid/v1",
+            "--key-env",
+            "actual-secret",
+        ],
+    ] {
+        usage_error(dir.run(args));
+        assert_eq!(fs::read(dir.config()).unwrap(), original);
+    }
+    success(dir.run(&["set", "ai", "local"]));
+    assert!(!String::from_utf8_lossy(&fs::read(dir.config()).unwrap()).contains("OTHER_API_KEY"));
+}

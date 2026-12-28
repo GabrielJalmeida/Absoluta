@@ -1,7 +1,7 @@
 //! Host-side model catalog and explicit per-user preference.
 //! No provider credentials, model installation, or network requests.
 
-use absoluta_core::ai::profile::Profile;
+use absoluta_core::ai::profile::{CustomEndpoint, Profile};
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
@@ -12,9 +12,10 @@ const PREFERENCE_FILE: &str = "ai-profile.toml";
 const MAX_PREFERENCE_BYTES: usize = 1024;
 
 #[derive(Debug, PartialEq, Eq)]
-struct Preference {
-    profile: Profile,
-    model: String,
+pub(crate) struct Preference {
+    pub(crate) profile: Profile,
+    pub(crate) model: String,
+    pub(crate) custom: Option<CustomEndpoint>,
 }
 
 impl Default for Preference {
@@ -22,6 +23,7 @@ impl Default for Preference {
         Self {
             profile: Profile::DEFAULT,
             model: Profile::DEFAULT.default_model().to_owned(),
+            custom: None,
         }
     }
 }
@@ -36,9 +38,6 @@ impl Preference {
             .parse::<toml::Table>()
             .map_err(|_| "invalid AI preference TOML")?;
         let version = table.get("version");
-        if table.len() != 3 || version.and_then(toml::Value::as_integer) != Some(1) {
-            return Err("invalid AI preference version or fields");
-        }
         let profile = table
             .get("profile")
             .and_then(toml::Value::as_str)
@@ -49,13 +48,45 @@ impl Preference {
             .and_then(toml::Value::as_str)
             .filter(|model| profile.valid_model(model))
             .ok_or("invalid saved AI model")?;
+        let custom = if profile == Profile::Custom {
+            if table.len() != 5 || version.and_then(toml::Value::as_integer) != Some(2) {
+                return Err("invalid custom AI preference version or fields");
+            }
+            Some(
+                CustomEndpoint::parse(
+                    table
+                        .get("url")
+                        .and_then(toml::Value::as_str)
+                        .ok_or("invalid saved AI URL")?,
+                    table
+                        .get("key_env")
+                        .and_then(toml::Value::as_str)
+                        .ok_or("invalid saved key variable")?,
+                )
+                .ok_or("invalid custom AI configuration")?,
+            )
+        } else {
+            if table.len() != 3 || version.and_then(toml::Value::as_integer) != Some(1) {
+                return Err("invalid AI preference version or fields");
+            }
+            None
+        };
         Ok(Self {
             profile,
             model: model.to_owned(),
+            custom,
         })
     }
 
     fn encode(&self) -> String {
+        if let Some(endpoint) = &self.custom {
+            return format!(
+                "version = 2\nprofile = \"custom\"\nmodel = \"{}\"\nurl = \"{}\"\nkey_env = \"{}\"\n",
+                self.model,
+                endpoint.url(),
+                endpoint.key_env()
+            );
+        }
         // Model identifiers are validated before constructing a preference.
         // Their alphabet excludes quotes, backslashes and control characters.
         format!(
@@ -132,12 +163,12 @@ fn load_preference(dir: &Path) -> Result<Option<Preference>, &'static str> {
 }
 
 #[cfg(all(feature = "experimental-files", any(windows, unix)))]
-pub(super) fn authorized_model(profile: Profile) -> Result<String, &'static str> {
+pub(super) fn authorized_preference(profile: Profile) -> Result<Preference, &'static str> {
     let preference = load_preference(&preference_dir()?)?.unwrap_or_default();
     if preference.profile != profile {
         return Err("AI grant must match the selected preference");
     }
-    Ok(preference.model)
+    Ok(preference)
 }
 
 fn save_preference(dir: &Path, preference: &Preference) -> Result<(), &'static str> {
@@ -186,8 +217,17 @@ fn show_preference(preference: &Preference) {
     println!("Profile: {}", profile.name());
     println!("Protocol: {}", profile.protocol());
     println!("Model: {}", preference.model);
-    println!("Origin: {}", profile.origin());
-    if let Some(variable) = profile.credential_env() {
+    if let Some(endpoint) = &preference.custom {
+        println!("URL: {}", endpoint.url());
+    } else {
+        println!("Origin: {}", profile.origin());
+    }
+    if let Some(variable) = preference
+        .custom
+        .as_ref()
+        .map(CustomEndpoint::key_env)
+        .or_else(|| profile.credential_env())
+    {
         println!("Credential variable: {variable} (not read)");
         println!("Remote consent required for each real execution.");
     } else {
@@ -202,24 +242,42 @@ fn set_preference(mut args: impl Iterator<Item = OsString>) -> Result<Preference
         .to_str()
         .and_then(Profile::parse)
         .ok_or("unknown AI profile")?;
-    let custom = match args.next() {
-        None => None,
-        Some(flag) if flag == "--model" => Some(args.next().ok_or("missing AI model name")?),
-        Some(_) => return Err("unexpected AI profile option"),
-    };
-    if args.next().is_some() {
-        return Err("unexpected argument");
+    let mut model = None;
+    let mut url = None;
+    let mut key_env = None;
+    while let Some(flag) = args.next() {
+        let slot = match flag.to_str() {
+            Some("--model") if model.is_none() => &mut model,
+            Some("--url") if profile == Profile::Custom && url.is_none() => &mut url,
+            Some("--key-env") if profile == Profile::Custom && key_env.is_none() => &mut key_env,
+            _ => return Err("unexpected or duplicate AI profile option"),
+        };
+        *slot = Some(
+            args.next()
+                .ok_or("missing AI profile option value")?
+                .into_string()
+                .map_err(|_| "expected UTF-8 AI profile option")?,
+        );
     }
-    let model = match custom.as_ref() {
-        Some(value) => value.to_str().ok_or("expected a UTF-8 model identifier")?,
-        None => profile.default_model(),
+    let custom = if profile == Profile::Custom {
+        Some(
+            CustomEndpoint::parse(
+                url.as_deref().ok_or("missing custom AI URL")?,
+                key_env.as_deref().ok_or("missing custom AI key variable")?,
+            )
+            .ok_or("invalid custom AI configuration")?,
+        )
+    } else {
+        None
     };
+    let model = model.as_deref().unwrap_or(profile.default_model());
     if !profile.valid_model(model) {
         return Err("invalid AI model identifier for profile");
     }
     let preference = Preference {
         profile,
         model: model.to_owned(),
+        custom,
     };
     save_preference(&preference_dir()?, &preference)?;
     Ok(preference)
@@ -245,6 +303,7 @@ pub(super) fn command(verb: &str, mut args: impl Iterator<Item = OsString>) -> E
                     profile.protocol()
                 );
             }
+            println!("custom: operator-configured OpenAI-compatible API");
             println!("Inference is not enabled by this command. No model download performed.");
             ExitCode::SUCCESS
         }
@@ -284,6 +343,7 @@ mod tests {
         let preference = Preference {
             profile: Profile::Gemini,
             model: "gemini-3.5-flash-lite".to_owned(),
+            custom: None,
         };
         assert_eq!(
             Preference::parse(preference.encode().as_bytes()),

@@ -1,11 +1,14 @@
 //! Bounded HTTP client for fixed AI origins. No general script HTTP API.
 //! Installed only through an explicitly authorized experimental execution.
 
-use absoluta_core::ai::profile::{Profile, Scope};
+use absoluta_core::ai::profile::{CustomEndpoint, Profile, Scope};
 use absoluta_core::ai::protocol::{CodecError, PreparedRequest, ProviderReply, local_model_digest};
 use absoluta_core::ai::runtime::{LiveTransport, ProviderFailure};
+use std::net::IpAddr;
 use std::time::{Duration, Instant};
 use ureq::http::HeaderValue;
+use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
+use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 
 const MAX_ENVELOPE: u64 = 256 * 1024;
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
@@ -26,14 +29,15 @@ pub enum TransportError {
 // Intentionally no Debug: headers and provider responses may contain secrets.
 pub struct HttpTransport {
     profile: Profile,
+    custom: Option<CustomEndpoint>,
     agent: ureq::Agent,
     credential: Option<(&'static str, HeaderValue)>,
     deadline: Instant,
     local_digest: Option<String>,
 }
 
-fn build_agent(https: bool) -> ureq::Agent {
-    let config = ureq::Agent::config_builder()
+fn agent_config(https: bool) -> ureq::config::Config {
+    ureq::Agent::config_builder()
         .proxy(None)
         .https_only(https)
         .max_redirects(0)
@@ -42,8 +46,54 @@ fn build_agent(https: bool) -> ureq::Agent {
         .max_idle_connections(0)
         .timeout_global(Some(CALL_TIMEOUT))
         .timeout_resolve(Some(Duration::from_secs(5)))
-        .build();
-    ureq::Agent::new_with_config(config)
+        .build()
+}
+
+fn build_agent(https: bool) -> ureq::Agent {
+    ureq::Agent::new_with_config(agent_config(https))
+}
+
+// Remote custom APIs resolve through a guard applied to the actual addresses
+// passed to the connector, not a separate and racy DNS pre-check.
+#[derive(Debug)]
+struct PublicResolver;
+
+impl Resolver for PublicResolver {
+    fn resolve(
+        &self,
+        uri: &ureq::http::Uri,
+        config: &ureq::config::Config,
+        timeout: NextTimeout,
+    ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        let addresses = DefaultResolver::default().resolve(uri, config, timeout)?;
+        if addresses.is_empty() || addresses.iter().any(|address| !public_ip(address.ip())) {
+            return Err(ureq::Error::HostNotFound);
+        }
+        Ok(addresses)
+    }
+}
+
+fn public_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => {
+            let [a, b, c, _] = ip.octets();
+            !matches!(a, 0 | 10 | 127 | 224..=255)
+                && !(a == 100 && (64..=127).contains(&b))
+                && !(a == 169 && b == 254)
+                && !(a == 172 && (16..=31).contains(&b))
+                && !(a == 192
+                    && (b == 168 || (b == 0 && (c == 0 || c == 2)) || (b == 88 && c == 99)))
+                && !(a == 198 && (matches!(b, 18 | 19) || (b == 51 && c == 100)))
+                && !(a == 203 && b == 0 && c == 113)
+        }
+        IpAddr::V6(ip) => {
+            let [a, b, _, _, _, _, _, _] = ip.segments();
+            (0x2000..=0x3fff).contains(&a)
+                && !(a == 0x2001 && (b <= 0x01ff || b == 0x0db8))
+                && a != 0x2002
+                && a != 0x3fff
+        }
+    }
 }
 
 fn materialize_credential(
@@ -52,7 +102,7 @@ fn materialize_credential(
 ) -> Result<Option<(&'static str, HeaderValue)>, TransportError> {
     match (profile, key) {
         (Profile::Local, None) => Ok(None),
-        (Profile::Gemini | Profile::OpenAi, Some(key))
+        (Profile::Gemini | Profile::OpenAi | Profile::Custom, Some(key))
             if !key.is_empty()
                 && key.len() <= 1024
                 && key.bytes().all(|byte| (0x21..=0x7e).contains(&byte)) =>
@@ -87,13 +137,42 @@ impl HttpTransport {
         explicitly_authorized: Profile,
         key: Option<&str>,
     ) -> Result<Self, TransportError> {
-        if selected != explicitly_authorized {
+        if selected != explicitly_authorized || selected == Profile::Custom {
             return Err(TransportError::Denied);
         }
         let credential = materialize_credential(selected, key)?;
         Ok(Self {
             profile: selected,
+            custom: None,
             agent: build_agent(selected.scope() == Scope::Remote),
+            credential,
+            deadline: Instant::now() + SESSION_TIMEOUT,
+            local_digest: None,
+        })
+    }
+
+    pub fn new_custom(
+        explicitly_authorized: Profile,
+        endpoint: CustomEndpoint,
+        key: Option<&str>,
+    ) -> Result<Self, TransportError> {
+        if explicitly_authorized != Profile::Custom {
+            return Err(TransportError::Denied);
+        }
+        let credential = materialize_credential(Profile::Custom, key)?;
+        let agent = if endpoint.https() {
+            ureq::Agent::with_parts(
+                agent_config(true),
+                DefaultConnector::default(),
+                PublicResolver,
+            )
+        } else {
+            build_agent(false)
+        };
+        Ok(Self {
+            profile: Profile::Custom,
+            custom: Some(endpoint),
+            agent,
             credential,
             deadline: Instant::now() + SESSION_TIMEOUT,
             local_digest: None,
@@ -103,9 +182,15 @@ impl HttpTransport {
     /// Only a request from the pure codec for this exact fixed origin.
     /// Do not retry any failure or expose raw status bodies/headers.
     pub fn exchange(&mut self, request: &PreparedRequest) -> Result<ProviderReply, TransportError> {
-        if request.origin() != self.profile.origin()
-            || request.credential_env() != self.profile.credential_env()
-        {
+        let authorized = if let Some(endpoint) = &self.custom {
+            request.origin() == endpoint.origin()
+                && request.path() == endpoint.path()
+                && request.credential_env() == Some(endpoint.key_env())
+        } else {
+            request.origin() == self.profile.origin()
+                && request.credential_env() == self.profile.credential_env()
+        };
+        if request.profile() != self.profile || !authorized {
             return Err(TransportError::Denied);
         }
         if self.profile == Profile::Local {
@@ -223,6 +308,29 @@ mod wire_tests {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
     use std::thread::{self, JoinHandle};
+
+    #[test]
+    fn remote_resolution_rejects_private_and_special_ranges() {
+        for value in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "169.254.169.254",
+            "100.64.1.1",
+            "192.168.1.2",
+            "198.18.0.1",
+            "192.0.2.1",
+            "::1",
+            "::ffff:127.0.0.1",
+            "fc00::1",
+            "fe80::1",
+            "2001:db8::1",
+        ] {
+            assert!(!public_ip(value.parse().unwrap()), "{value}");
+        }
+        for value in ["8.8.8.8", "2606:4700::1111"] {
+            assert!(public_ip(value.parse().unwrap()), "{value}");
+        }
+    }
 
     // Ephemeral literal loopback only. No provider contact in this suite.
     fn server(response: Vec<u8>, delay: Duration) -> (String, JoinHandle<Vec<u8>>) {
