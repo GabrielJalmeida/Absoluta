@@ -4,10 +4,10 @@
 // to exercise the exact private wire helper against ephemeral loopback.
 #[path = "../src/ai_transport.rs"]
 mod ai_transport;
-use ai_transport::{HttpTransport, TransportError};
 use absoluta_core::ai::profile::Profile;
 use absoluta_core::ai::protocol::prepare;
 use absoluta_core::ai::runtime::Request;
+use ai_transport::{HttpTransport, TransportError};
 
 #[test]
 fn authority_and_credentials_are_checked_before_contact() {
