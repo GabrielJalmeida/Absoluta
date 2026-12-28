@@ -1,4 +1,6 @@
-# F5.5 — Integração de IA multiprovedor (F5.5a.1 — seleção local de perfil, candidata)
+# F5.5 — Integração de IA multiprovedor
+
+**Atualização:** F5.5a–c integradas; gate F5.6 Windows/Linux aprovado. Os exemplos de TOML propostos abaixo são históricos, não são a interface final. A interface aprovada é `list ai`, `set ai NOME`, `show ai` e `--ai NOME`; custom usa `--model`, `--url` e `--key-env`. Política restritiva `[ai] providers` conforme [aceite F5](F5_ACEITE.md).
 
 ## Objetivo
 

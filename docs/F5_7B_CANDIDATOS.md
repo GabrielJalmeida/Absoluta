@@ -24,3 +24,20 @@ Não consolidar um ganho apenas por uma medição isolada. Não afirmar ganho de
 | Codec local | -14,28% | 0,00% |
 
 Os dois jobs pareados concluíram com todos os oráculos. A matriz funcional desta revisão ficou bloqueada por uma linha em branco de formatação, e não é aceite. Outras operações tiveram variação ampla entre blocos, inclusive aquelas cujo código não mudou. O ganho da reutilização de frames não é suficientemente relevante em ambos os sistemas; **descartado**: o interpretador retorna ao código do baseline. A forma final do codec foi reduzida a uma closure preguiçosa, mantendo a mesma construção do schema para os protocolos que precisam dela. Reavaliar sozinha, em nova comparação pareada e matriz completa. Não afirmar melhora do runtime, do decoder XLSX ou da latência dos modelos.
+
+## Segunda comparação — codec isolado
+
+CI #51, commit `6fb2fc5`, contra baseline `2ef9f92`, dois jobs pareados concluídos, 21 workloads com quatro blocos AB/BA em cada sistema; oráculos aprovados.
+
+| Operação | Linux, mediana da redução | Windows, mediana da redução |
+|---|---:|---:|
+| Codec OpenAI | 46,86% | 39,53% |
+| Codec OpenAI, P95 | 52,77% | 34,09% |
+| Codec Gemini | 7,54% | 5,02% |
+| Codec local | -3,95% | -0,05% |
+| Execução verificada, 1.000 | 1,37% | 2,81% |
+| Compilação + execução, 1.000 | -0,63% | 0,07% |
+
+No OpenAI, todas as quatro reduções foram positivas: Linux 45,42%–67,49%; Windows 33,33%–46,51%. É o único ganho prioritário consolidável neste recorte, condicionado ao aceite funcional da revisão. O código do interpretador permanece idêntico ao baseline. Medições individuais do lexer oscilaram muito apesar de não haver mudança no lexer (por exemplo, Windows size 1000: -59,23% na mediana, faixa -460,26% a 50,88%); não declarar não regressão universal, nem atribuir variações espúrias à otimização. O workload total de 1.000 ficou essencialmente estável. Sem inferência ou HTTP nos profilers; não medir latência, precisão ou custo de modelos.
+
+O caminho custom usa a mesma decisão preguiçosa, mas não teve medição própria; não extrapolar a porcentagem OpenAI. A comparação de quatro blocos foi em runners compartilhados, não na máquina pessoal do autor. O perfil de documentos mantém o caminho F4d, os resultados XLSX anteriores não são comparações novas com Calamine.

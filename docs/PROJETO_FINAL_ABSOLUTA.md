@@ -1,6 +1,8 @@
 # ABSOLUTA — PROJETO FINAL
 ## Especificação mestre de produto, linguagem e engenharia de software
 
+**Atualização de checkpoint (28/12/2026):** F5.5 multiprovedor e F5.6 gate CI integrados. O [parecer de F5](F5_ACEITE.md) registra a revisão funcional, perfil de desempenho e respectivos limites. O autor decidiu preparar documentação e publicação após F5, antes de iniciar F6 backend/API. Este marco não publica o repositório, não homologa novas sintaxes e não prova servidor de produção. Os registros anteriores abaixo são históricos.
+
 **Versão documental:** baseline 4.0 — checkpoint F4c.2b aprovado (74c5345), F4c.3a validada localmente, F4c.3b validada e CI verde em bcb9e69; F4c.4 aprovada, 0fc984c e CI #4 verde; F4c.5 benchmark aprovado, aceite S3/CI #5 aprovados (3ffbf24); F4d.1 aprovada (19/19 debug e release offline, Clippy Windows); F4d.2 e F4d.3 aprovadas no Windows (888/925 e 907/950 ativos padrão/experimental, respectivamente); CI #6 verde no commit c140d6d; arquitetura e ampliação estratégica backend preservadas.\
 **Data:** 19/12/2026 (baseline); atualização: 27/12/2026.\
 **Autor e autoridade de decisão:** Gabriel José de Almeida.\

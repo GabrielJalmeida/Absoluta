@@ -7,8 +7,9 @@ caminho principal, não uma extensão opcional esquecida no backlog.
 
 **Estado:** direção e trilha F6c–F6h aprovadas; implementação planejada.
 Contratos, sintaxe, tecnologias, recorte de versões e métricas numéricas
-ainda dependem de pesquisa, protótipos, ADR e aprovação. O checkpoint
-técnico permanece F4b.4c. Não há servidor HTTP, banco de dados ou
+ainda dependem de pesquisa, protótipos, ADR e aprovação. O checkpoint técnico é o gate F5 de IA, dados e aperfeiçoamento, com
+[parecer de fechamento](F5_ACEITE.md). A preparação do repositório para
+publicação e do guia HTML precede F6, conforme decisão do autor. Não há servidor HTTP, banco de dados ou
 backend pronto para produção comprovado.
 
 ## 1. Identidade
