@@ -74,6 +74,19 @@ Sem sintaxe adicional. Os três comandos aprovados de F5.5a.1 mantêm comportame
 
 Não implementa HTTP, download, acesso a credenciais, nova permissão ou novo parser. As próximas fatias deverão ligar os transportes a uma autoridade explícita por destino, com protocolos e limites próprios. O autor deve aprovar qualquer comando, flag ou sintaxe pública nova antes da implementação. CI obrigatória em Windows/Linux; não declarar execução real homologada nesta fatia.
 
+## F5.5b.1 — codecs puros de transporte (candidata)
+
+Implementação em Rust dos envelopes de classificação para Ollama e Gemini, baseada nos formatos exercitados pelas PoCs F5.4a/b. Ainda não conecta a servidores nem lê variáveis de ambiente, e não há mudança nos comandos ou gramática.
+
+- A origem é fixada pelo catálogo; caminhos permitidos de classificação são construídos do perfil e de identificadores validados. O corpo contém a célula selecionada, o contrato de classificação e as categorias declaradas, sem IDs de linha, outras colunas, arquivos, chaves ou ferramentas do modelo.
+- O prompt se torna genérico para categorias arbitrárias; não é o prompt congelado E07 para atendimento. Não herda a qualidade medida da PoC. Requer avaliação independente de modelos e do contrato novo antes de alegar qualidade.
+- Esquema estruturado com categoria enumerada ou abstenção; a validação semântica final continua separada no decoder do engine. A forma booleana do Gemini não garante true: o decoder comum deve rejeitar false. Opções de thinking específicas da PoC são aplicadas somente aos dois identificadores Flash-Lite avaliados/previstos nela; outros modelos são aceitos lexicalmente, sem promessa de compatibilidade.
+- Limites independentes de corpo (64 KiB), envelope (256 KiB), profundidade JSON (16), conteúdo de resposta (limite fornecido pelo engine, até 1024 bytes), contagem de partes e tipos de métricas; rejeição de chaves duplicadas em todo o envelope, erros, truncamento, bloqueio, canais de ferramentas ou pensamentos não vazios e dados externos observados. O conteúdo bruto retornado não vira classificação até passar pelo engine.
+- O codec local exige identidade declarada exata e conclusão normal; o adapter futuro deve resolver e verificar a identidade/digest local, inclusive aliases e exclusão de cloud. O codec remoto devolve versão observada; a sessão futura deve verificar estabilidade/consistência da identidade e capacidade do modelo. Nenhum codec valida tráfego, certificado ou autorização por si só.
+- Próximas etapas: transporte com deadline físico, teto de resposta antes da leitura, verificação TLS e origem, sem proxy/redirecionamento/retry; autoridade explícita vinculada ao destino e modelo; preflight do programa e dos arquivos. Necessário garantir orçamento de contexto sem truncamento implícito antes de liberar modelos reais. Os testes daqui usam apenas bytes sintéticos; não demonstram egress nem capacidade real.
+
+A sintaxe de eventual autorização real deve ser aprovada pelo autor antes da implementação.
+
 ## Segurança, recursos e erro
 
 - Perfil confiável do operador, não origem indicada pelo documento/script. Local somente loopback literal por padrão; remoto HTTPS com CA e hostname verificados; destino autorizado por perfil, segredo vinculado à origem, sem redirect, proxy implícito ou URLs embutidas no modelo. Endpoints personalizados remotos só serão liberados após validação de origem e threat model (incluindo SSRF, DNS e redirecionamento).

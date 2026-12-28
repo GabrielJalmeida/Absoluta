@@ -8,6 +8,7 @@ use crate::syntax::{NamedArgument, ScalarType};
 use crate::table::{ColumnSpec, Schema, SchemaId, identifier};
 
 pub mod profile;
+pub mod protocol;
 mod reply;
 pub mod runtime;
 
