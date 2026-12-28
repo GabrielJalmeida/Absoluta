@@ -85,7 +85,7 @@ Implementação em Rust dos envelopes de classificação para Ollama e Gemini, b
 - O codec local exige identidade declarada exata e conclusão normal; o adapter futuro deve resolver e verificar a identidade/digest local, inclusive aliases e exclusão de cloud. O codec remoto devolve versão observada; a sessão futura deve verificar estabilidade/consistência da identidade e capacidade do modelo. Nenhum codec valida tráfego, certificado ou autorização por si só.
 - Próximas etapas: transporte com deadline físico, teto de resposta antes da leitura, verificação TLS e origem, sem proxy/redirecionamento/retry; autoridade explícita vinculada ao destino e modelo; preflight do programa e dos arquivos. Necessário garantir orçamento de contexto sem truncamento implícito antes de liberar modelos reais. Os testes daqui usam apenas bytes sintéticos; não demonstram egress nem capacidade real.
 
-A sintaxe de eventual autorização real deve ser aprovada pelo autor antes da implementação.
+O autor aprovou em 28/12/2026 os argumentos `--ai local` e `--ai gemini` para a futura execução de programas. A autorização será exclusiva por execução e deverá coincidir com o perfil salvo; não haverá troca automática de provedor. O transporte e a opção ainda não estão implementados nesta fatia.
 
 ## Segurança, recursos e erro
 

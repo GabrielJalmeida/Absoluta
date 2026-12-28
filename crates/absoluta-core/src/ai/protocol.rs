@@ -157,8 +157,12 @@ impl PreparedRequest {
             if part
                 .keys()
                 .any(|key| !matches!(key.as_str(), "text" | "thought" | "thoughtSignature"))
-                || part.get("thought").is_some_and(|value| value.as_bool() != Some(false))
-                || part.get("thoughtSignature").is_some_and(|value| !value.is_string())
+                || part
+                    .get("thought")
+                    .is_some_and(|value| value.as_bool() != Some(false))
+                || part
+                    .get("thoughtSignature")
+                    .is_some_and(|value| !value.is_string())
             {
                 return Err(CodecError::UnexpectedChannel);
             }
@@ -313,11 +317,7 @@ fn nonempty(value: &Value) -> bool {
     }
 }
 
-fn validate_metric(
-    fields: &Map<String, Value>,
-    key: &str,
-    ceiling: u64,
-) -> Result<(), CodecError> {
+fn validate_metric(fields: &Map<String, Value>, key: &str, ceiling: u64) -> Result<(), CodecError> {
     if fields
         .get(key)
         .is_some_and(|value| value.as_u64().is_none_or(|number| number > ceiling))
