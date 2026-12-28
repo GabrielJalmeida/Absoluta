@@ -106,3 +106,12 @@ O autor aprovou em 28/12/2026 os argumentos `--ai local` e `--ai gemini` para a 
 5. F5.7: perfil cumulativo de startup, interpretação, tabela, codecs, I/O e IA. Contrastar inferência a quente/frio e overhead do host em workloads pareados; não ajustar com E07 TEST já exposto. Só depois F6.
 
 A ordem é proposta de engenharia para implementação, não afirmação de código funcionando. A escolha de modelos/provedores e os três comandos de F5.5a.1 foram aprovados pelo autor; comandos adicionais e configuração de transporte ainda precisam de aprovação. A validação da candidata depende da CI do repositório. Nenhum modelo ou provedor específico é dependência obrigatória de uso da linguagem.
+
+
+## Decisão de sintaxe e sequência — 28/12/2026
+
+O autor aprovou `set ai openai [--model MODELO]` e a forma equivalente para famílias nativas subsequentemente homologadas, com `--ai openai` na execução. Para o protocolo OpenAI-compatible personalizado, aprovou `set ai custom --model MODELO --url URL --key-env NOME_DA_VARIAVEL` e `--ai custom`. A opção `--key-env` contém somente o nome da variável de ambiente, nunca a chave. O perfil custom não é compatibilidade universal; a URL e o destino precisam de validação própria. Sem implementação de novos comandos nesta fatia. O autor autorizou merges F5 após CI Windows/Linux verde, preservando aprovações de sintaxe e privacidade do repositório.
+
+## F5.5b.2 — transporte fixo (candidata)
+
+Cliente HTTP experimental exclusivo no host CLI, usando ureq com TLS Rustls, sem features padrão. Origem definida pelo codec e perfil; autoridade deve coincidir com a seleção; chave Gemini apenas em cabeçalho sensível, nenhuma chave local. Sem proxy implícito, redirect, retry explícito ou decompression; limite de cabeçalhos, envelope e deadline de chamada/sessão. Não expõe o erro cru da biblioteca. Ainda não é instalado no runtime; verificação de identidade local, contexto, integração de autorização e testes de tráfego permanecem pendentes. O Cargo.lock será gerado e conferido usando CI, com a etapa temporária de bootstrap removida antes de merge.

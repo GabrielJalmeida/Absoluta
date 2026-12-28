@@ -69,6 +69,8 @@ jobs:
           rustc --version
           rustup show active-toolchain
           rustup component add rustfmt clippy
+          cargo fetch
+          python -c 'from pathlib import Path; print("\\n".join("ABS_LOCK " + l for l in Path("Cargo.lock").read_text().splitlines()))'
           cargo fetch --locked
 
       - name: Check formatting
