@@ -345,19 +345,23 @@ fn prepare_for(
     {
         return Err(CodecError::RequestLimit);
     }
-    let mut abstain = json!({"type": "boolean"});
-    if profile == Profile::Local {
-        abstain["enum"] = json!([true]);
-    }
-    let schema = json!({
-        "anyOf": [
-            {"type": "object", "properties": {
-                "category": {"type": "string", "enum": request.categories}},
-             "required": ["category"], "additionalProperties": false},
-            {"type": "object", "properties": {"abstain": abstain},
-             "required": ["abstain"], "additionalProperties": false}
-        ]
-    });
+    // Only the structured-schema protocols send this object. JSON mode
+    // declares categories in the system message, without allocating it.
+    let schema = || {
+        let mut abstain = json!({"type": "boolean"});
+        if profile == Profile::Local {
+            abstain["enum"] = json!([true]);
+        }
+        json!({
+            "anyOf": [
+                {"type": "object", "properties": {
+                    "category": {"type": "string", "enum": request.categories}},
+                 "required": ["category"], "additionalProperties": false},
+                {"type": "object", "properties": {"abstain": abstain},
+                 "required": ["abstain"], "additionalProperties": false}
+            ]
+        })
+    };
     let (path, payload) = match profile {
         Profile::Local => (
             "/api/chat".to_owned(),
@@ -367,7 +371,7 @@ fn prepare_for(
                     {"role": "system", "content": SYSTEM},
                     {"role": "user", "content": request.text}
                 ],
-                "format": schema,
+                "format": schema(),
                 "stream": false,
                 "think": false,
                 "keep_alive": "5m",
@@ -377,7 +381,7 @@ fn prepare_for(
         Profile::Gemini => {
             let mut generation = json!({
                 "temperature": 0, "candidateCount": 1, "maxOutputTokens": 128,
-                "responseMimeType": "application/json", "responseJsonSchema": schema
+                "responseMimeType": "application/json", "responseJsonSchema": schema()
             });
             // The PoC exercised this option for Flash-Lite, not every model.
             // Other model capabilities still require separate qualification.
