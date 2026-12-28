@@ -128,7 +128,7 @@ pub(crate) fn run_program_with_simulated_host(
         program,
         AuthorizedHost::new(host, capabilities)
             .with_files(files, plan)
-            .with_ai(ai),
+            .with_ai_replay(ai),
         limits,
     )
 }
@@ -1019,7 +1019,7 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
         plan: &crate::ai::CheckedClassify,
         span: Span,
     ) -> Result<Value, Diagnostic> {
-        let session = self.host.ai_replay(span)?;
+        let session = self.host.ai_session(span)?;
         let Some(Value::Table(table)) = self.slots.get(plan.table.index()).and_then(Option::as_ref)
         else {
             return Err(internal_error("invalid checked AI source", span));
@@ -1030,7 +1030,7 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
             .ok_or_else(|| internal_error("invalid checked AI result schema", span))?;
         let value = self
             .tables
-            .classify_replay(&table.value, plan, expected, session)
+            .classify(&table.value, plan, expected, session)
             .map_err(|error| table_error(error, span))?;
         Ok(Value::Table(Box::new(RuntimeTable {
             schema: plan.output_schema,

@@ -1,6 +1,7 @@
 //! Trusted host boundary for the currently implemented console effects.
 //! Requirements describe possible effects; only the trusted caller grants them.
 
+use crate::ai::runtime::{ClassificationSession, ReplayProvider, Session};
 use crate::checker::CheckedProgram;
 use crate::diag::{Diagnostic, DiagnosticCode};
 use crate::effects::{EffectTarget, analyze_effects};
@@ -174,7 +175,7 @@ pub(crate) struct AuthorizedHost<'a, H: RuntimeHost> {
     adapter: &'a mut H,
     capabilities: CapabilitySet,
     files: Option<(&'a mut dyn FileAccess, crate::file_sim::FileTargetPlan)>,
-    ai: Option<&'a mut crate::ai::runtime::Session<crate::ai::runtime::ReplayProvider>>,
+    ai: Option<&'a mut dyn ClassificationSession>,
 }
 
 impl<'a, H: RuntimeHost> AuthorizedHost<'a, H> {
@@ -196,29 +197,28 @@ impl<'a, H: RuntimeHost> AuthorizedHost<'a, H> {
         self
     }
 
-    pub(crate) fn with_ai(
-        mut self,
-        ai: Option<&'a mut crate::ai::runtime::Session<crate::ai::runtime::ReplayProvider>>,
-    ) -> Self {
-        self.ai = ai;
+    /// Replay is the only installed authority. Keep this entry point typed
+    /// so that a live provider cannot be installed through simulation.
+    pub(crate) fn with_ai_replay(mut self, ai: Option<&'a mut Session<ReplayProvider>>) -> Self {
+        self.ai = match ai {
+            Some(session) if session.is_authorized() => Some(session),
+            _ => None,
+        };
         self
     }
 
-    pub(crate) fn ai_replay(
+    pub(crate) fn ai_session(
         &mut self,
         origin: Span,
-    ) -> Result<&mut crate::ai::runtime::Session<crate::ai::runtime::ReplayProvider>, Diagnostic>
-    {
-        self.ai
-            .as_deref_mut()
-            .filter(|session| session.is_authorized())
-            .ok_or_else(|| {
-                Diagnostic::error(
-                    DiagnosticCode::CapabilityDenied,
-                    "AI replay is not authorized",
-                    Some(origin),
-                )
-            })
+    ) -> Result<&mut (dyn ClassificationSession + 'a), Diagnostic> {
+        match self.ai.as_mut() {
+            Some(session) => Ok(&mut **session),
+            None => Err(Diagnostic::error(
+                DiagnosticCode::CapabilityDenied,
+                "AI replay is not authorized",
+                Some(origin),
+            )),
+        }
     }
 
     pub(crate) fn require_files(&self, origin: Span) -> Result<(), Diagnostic> {
@@ -406,6 +406,36 @@ mod tests {
         assert!(!write.allows(Effect::ConsoleRead));
         assert!(write.allows(Effect::ConsoleWrite));
         assert_eq!(read.with(Effect::ConsoleWrite), CapabilitySet::console());
+    }
+
+    #[test]
+    fn ai_host_requires_explicit_authorized_replay_even_with_console_grants() {
+        use crate::ai::CLASSIFY;
+        use crate::ai::runtime::{Authorization, Limits, REPLAY_VERSION};
+
+        // Ordinary capabilities cannot grant AI, even if explicitly requested.
+        let grants = CapabilitySet::console().with(Effect::AiInvoke);
+        assert!(!grants.allows(Effect::AiInvoke));
+        let mut adapter = Spy::default();
+        let mut host = AuthorizedHost::new(&mut adapter, grants);
+        assert!(matches!(
+            host.ai_session(span()),
+            Err(error) if error.code == DiagnosticCode::CapabilityDenied
+        ));
+
+        for authorization in [Authorization::Denied, Authorization::FixtureOnly] {
+            let replay = ReplayProvider::new(REPLAY_VERSION, CLASSIFY.id, Vec::new()).unwrap();
+            let mut session = Session::new(replay, authorization, Limits::default()).unwrap();
+            let mut host =
+                AuthorizedHost::new(&mut adapter, grants).with_ai_replay(Some(&mut session));
+            assert_eq!(
+                host.ai_session(span()).is_ok(),
+                authorization == Authorization::FixtureOnly
+            );
+            assert_eq!(session.usage().calls, 0);
+        }
+        assert_eq!(adapter.writes, 0);
+        assert_eq!(adapter.reads, 0);
     }
 
     #[test]

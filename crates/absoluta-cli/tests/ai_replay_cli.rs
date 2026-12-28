@@ -31,6 +31,10 @@ impl TestDir {
     fn run(&self, args: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_absoluta"))
             .current_dir(&self.0)
+            .env("APPDATA", &self.0)
+            .env("XDG_CONFIG_HOME", &self.0)
+            .env("HOME", &self.0)
+            .env("GEMINI_API_KEY", "SYNTHETIC_KEY_MUST_NOT_APPEAR")
             .args(args)
             .output()
             .unwrap()
@@ -104,6 +108,34 @@ fn explicit_ai_replay_is_offline_and_deterministic() {
     );
     let (b, _) = d.simulate();
     assert_eq!(a.stdout, b.stdout);
+    d.no_real_effects();
+}
+
+#[test]
+fn saved_provider_does_not_grant_live_execution_or_change_replay() {
+    let d = TestDir::new();
+    let (baseline, _) = d.simulate();
+    assert!(baseline.status.success(), "{baseline:?}");
+
+    for profile in ["local", "gemini"] {
+        let configured = d.run(&["set", "ai", profile]);
+        assert!(configured.status.success(), "{configured:?}");
+        assert!(!String::from_utf8_lossy(&configured.stdout).contains("SYNTHETIC_KEY"));
+        let (replayed, _) = d.simulate();
+        assert!(replayed.status.success(), "{replayed:?}");
+        assert_eq!(baseline.stdout, replayed.stdout);
+        let live = d.run(&["run", "prog.abs"]);
+        assert_eq!(live.status.code(), Some(2), "{live:?}");
+        assert!(live.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&live.stderr).contains("ABS-SEM-001"));
+        d.no_real_effects();
+    }
+
+    // A replay must not even depend on a valid live-provider preference.
+    fs::write(d.0.join("absoluta/ai-profile.toml"), b"invalid TOML").unwrap();
+    let (replayed, _) = d.simulate();
+    assert!(replayed.status.success(), "{replayed:?}");
+    assert_eq!(baseline.stdout, replayed.stdout);
     d.no_real_effects();
 }
 
