@@ -48,7 +48,7 @@ impl Profile {
         match self {
             Self::Local => "ollama",
             Self::Gemini => "gemini",
-            Self::OpenAi => "openai",
+            Self::OpenAi | Self::Custom => "openai",
         }
     }
 
