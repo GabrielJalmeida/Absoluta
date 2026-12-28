@@ -296,12 +296,12 @@ fn set_preference(mut args: impl Iterator<Item = OsString>) -> Result<Preference
     Ok(preference)
 }
 
-pub(super) fn command(mut args: impl Iterator<Item = OsString>) -> ExitCode {
-    let Some(subcommand) = args.next() else {
-        return super::usage_error("expected ai list, ai set NAME, or ai status");
-    };
-    match subcommand.to_str() {
-        Some("list") if args.next().is_none() => {
+pub(super) fn command(verb: &str, mut args: impl Iterator<Item = OsString>) -> ExitCode {
+    if !args.next().is_some_and(|resource| resource == "ai") {
+        return super::usage_error("expected list ai, set ai NAME, or show ai");
+    }
+    match verb {
+        "list" if args.next().is_none() => {
             println!("Built-in AI profiles (catalog only)");
             for profile in Profile::ALL {
                 let preferred = if profile == Profile::DEFAULT {
@@ -319,7 +319,7 @@ pub(super) fn command(mut args: impl Iterator<Item = OsString>) -> ExitCode {
             println!("Inference is not enabled. No model download performed.");
             ExitCode::SUCCESS
         }
-        Some("set") => match set_preference(args) {
+        "set" => match set_preference(args) {
             Ok(preference) => {
                 println!("AI preference saved.");
                 show_preference(&preference);
@@ -327,7 +327,7 @@ pub(super) fn command(mut args: impl Iterator<Item = OsString>) -> ExitCode {
             }
             Err(message) => super::usage_error(message),
         },
-        Some("status") if args.next().is_none() => {
+        "show" if args.next().is_none() => {
             match preference_dir().and_then(|dir| load_preference(&dir)) {
                 Ok(Some(preference)) => {
                     println!("AI preference: saved");
@@ -342,7 +342,7 @@ pub(super) fn command(mut args: impl Iterator<Item = OsString>) -> ExitCode {
                 Err(message) => super::usage_error(message),
             }
         }
-        _ => super::usage_error("expected ai list, ai set NAME, or ai status"),
+        _ => super::usage_error("expected list ai, set ai NAME, or show ai"),
     }
 }
 

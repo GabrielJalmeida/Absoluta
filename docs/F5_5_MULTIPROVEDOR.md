@@ -40,20 +40,20 @@ A seleção de modelo é parâmetro de configuração validado pelo adapter. Nã
 
 ## F5.5a.1 — catálogo e seleção nativa offline
 
-Após CI #9 (commit 3f55d12), inicia-se a configuração pessoal de IA no host CLI. O autor aprovou os comandos abaixo em 28/12/2026, substituindo a prévia não integrada de `ai models` e `ai profile`.
+Após CI #9 (commit 3f55d12), inicia-se a configuração pessoal de IA no host CLI. O autor aprovou a ordem verbo → recurso → valor em 28/12/2026. Os comandos abaixo substituem as prévias não integradas de `ai models`, `ai profile`, `ai list`, `ai set` e `ai status`. As formas anteriores não são aliases; os comandos existentes de outras áreas não são alterados.
 
 ```powershell
-absoluta ai list
-absoluta ai set local
-absoluta ai set gemini
-absoluta ai set local --model llama3.2:3b
-absoluta ai set gemini --model gemini-3.1-flash-lite
-absoluta ai status
+absoluta list ai
+absoluta set ai local
+absoluta set ai gemini
+absoluta set ai local --model llama3.2:3b
+absoluta set ai gemini --model gemini-3.1-flash-lite
+absoluta show ai
 ```
 
-- `list`: lista os perfis de fábrica, sem ler a configuração, instalar modelos ou acessar a rede.
-- `set`: grava a escolha pessoal de perfil e modelo. Se o modelo for omitido, restaura o modelo de fábrica daquele perfil.
-- `status`: mostra a preferência atual, ou o padrão local se ainda não houver arquivo. Uma configuração inválida é erro, não seleção implícita de outro provedor.
+- `list ai`: lista os perfis de fábrica, sem ler a configuração, instalar modelos ou acessar a rede.
+- `set ai`: grava a escolha pessoal de perfil e modelo. Se o modelo for omitido, restaura o modelo de fábrica daquele perfil.
+- `show ai`: mostra a preferência atual, ou o padrão local se ainda não houver arquivo. Uma configuração inválida é erro, não seleção implícita de outro provedor.
 
 O catálogo tem dois perfis: local (Qwen3 4B Instruct via Ollama, padrão quando não houver preferência salva) e Gemini (Gemini Flash-Lite). O operador pode selecionar um identificador de modelo personalizado da família de protocolo correspondente. Não há garantia de que o identificador seja instalado, disponível, compatível ou autorizado. A seleção não autoriza inferência.
 
@@ -61,7 +61,7 @@ A preferência pessoal consiste exclusivamente em três campos TOML (`version`, 
 
 Não há leitura ou armazenamento de chaves de API, download, inferência, conexão com servidor, alteração da gramática, grants ou sessão do interpretador. Não há opções novas de execução de programas. A variável GEMINI_API_KEY é apenas metadado do perfil; não passe credenciais em nomes de modelos. A integração real futura continua condicionada à autorização explícita de destino, aos limites e à validação do modelo.
 
-Testes candidatos: catálogo offline, padrão sem arquivo, persistência entre processos, restauração do modelo de fábrica, seleção personalizada, rejeição de argumentos sem eco, preservação do arquivo em erros, recuperação por set explícito, rejeição de arquivo especial e symlink (Unix), validação de versão/limites e origem fixa. A CI Windows/Linux deve confirmar a fatia antes da integração na main. OpenAI-compatible e demais famílias seguem planejadas.
+Testes candidatos: help com os três comandos aprovados (sem sintaxe antiga), rejeição de recursos desconhecidos, catálogo offline, padrão sem arquivo, persistência entre processos, restauração do modelo de fábrica, seleção personalizada, rejeição de argumentos sem eco, preservação do arquivo em erros, recuperação por `set ai` explícito, rejeição de arquivo especial e symlink (Unix), validação de versão/limites e origem fixa. A CI Windows/Linux deve confirmar a fatia antes da integração na main. OpenAI-compatible e demais famílias seguem planejadas.
 
 ## Segurança, recursos e erro
 

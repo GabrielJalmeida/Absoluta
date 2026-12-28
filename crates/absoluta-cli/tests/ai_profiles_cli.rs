@@ -58,16 +58,29 @@ fn usage_error(out: Output) {
 }
 
 #[test]
-fn catalog_and_default_status_do_not_create_configuration() {
+fn help_advertises_only_approved_ai_command_order() {
     let dir = TestDir::new();
-    let stdout = success(dir.run(&["ai", "list"]));
+    let stdout = success(dir.run(&["--help"]));
+    for command in ["list ai", "set ai NAME [--model MODEL]", "show ai"] {
+        assert!(stdout.contains(command), "{stdout}");
+    }
+    for obsolete in ["ai list", "ai set", "ai status", "ai profile", "ai models"] {
+        assert!(!stdout.contains(obsolete), "{stdout}");
+    }
+    assert!(!dir.config().exists());
+}
+
+#[test]
+fn catalog_and_default_show_do_not_create_configuration() {
+    let dir = TestDir::new();
+    let stdout = success(dir.run(&["list", "ai"]));
     assert!(
         stdout.contains("local: qwen3:4b-instruct [ollama] (default when no preference is saved)")
     );
     assert!(stdout.contains("gemini: gemini-3.1-flash-lite [gemini]"));
     assert!(stdout.contains("Inference is not enabled"));
 
-    let stdout = success(dir.run(&["ai", "status"]));
+    let stdout = success(dir.run(&["show", "ai"]));
     assert!(stdout.contains("AI preference: default (not saved)"));
     assert!(stdout.contains("Profile: local"));
     assert!(stdout.contains("Model: qwen3:4b-instruct"));
@@ -77,12 +90,12 @@ fn catalog_and_default_status_do_not_create_configuration() {
 #[test]
 fn set_persists_selection_across_processes_and_can_reset_default() {
     let dir = TestDir::new();
-    let stdout = success(dir.run(&["ai", "set", "gemini"]));
+    let stdout = success(dir.run(&["set", "ai", "gemini"]));
     assert!(stdout.contains("AI preference saved."));
     assert!(stdout.contains("Model: gemini-3.1-flash-lite"));
     assert!(stdout.contains("Credential variable: GEMINI_API_KEY (not read)"));
     assert!(stdout.contains("No provider requests made."));
-    let stdout = success(dir.run(&["ai", "status"]));
+    let stdout = success(dir.run(&["show", "ai"]));
     assert!(stdout.contains("AI preference: saved"));
     assert!(stdout.contains("Profile: gemini"));
     assert!(stdout.contains("Model: gemini-3.1-flash-lite"));
@@ -95,10 +108,10 @@ fn set_persists_selection_across_processes_and_can_reset_default() {
             "https://generativelanguage.googleapis.com",
         ),
     ] {
-        let stdout = success(dir.run(&["ai", "set", profile, "--model", model]));
+        let stdout = success(dir.run(&["set", "ai", profile, "--model", model]));
         assert!(stdout.contains(&format!("Model: {model}")));
         assert!(stdout.contains(&format!("Origin: {origin}")));
-        let stdout = success(dir.run(&["ai", "status"]));
+        let stdout = success(dir.run(&["show", "ai"]));
         assert!(stdout.contains(&format!("Profile: {profile}")));
         assert!(stdout.contains(&format!("Model: {model}")));
         assert_eq!(
@@ -107,28 +120,38 @@ fn set_persists_selection_across_processes_and_can_reset_default() {
         );
     }
 
-    success(dir.run(&["ai", "set", "gemini"]));
-    let stdout = success(dir.run(&["ai", "status"]));
+    success(dir.run(&["set", "ai", "gemini"]));
+    let stdout = success(dir.run(&["show", "ai"]));
     assert!(stdout.contains("Model: gemini-3.1-flash-lite"));
 }
 
 #[test]
 fn invalid_requests_preserve_existing_preference_and_do_not_echo_values() {
     let dir = TestDir::new();
-    success(dir.run(&["ai", "set", "local"]));
+    success(dir.run(&["set", "ai", "local"]));
     let original = fs::read(dir.config()).unwrap();
     for args in [
         &["ai"][..],
-        &["ai", "list", "extra"],
-        &["ai", "status", "extra"],
+        &["ai", "list"],
+        &["ai", "set", "local"],
+        &["ai", "status"],
+        &["list"],
+        &["set"],
+        &["show"],
+        &["list", "INVALID_SENTINEL"],
+        &["show", "INVALID_SENTINEL"],
+        &["set", "INVALID_SENTINEL", "gemini"],
+        &["set", "ai", "local", "--model", "llama3.2", "extra"],
+        &["list", "ai", "extra"],
+        &["show", "ai", "extra"],
         &["ai", "models"],
         &["ai", "profile", "local"],
-        &["ai", "set"],
-        &["ai", "set", "INVALID_SENTINEL"],
-        &["ai", "set", "local", "--model"],
-        &["ai", "set", "local", "--model", "model:cloud"],
-        &["ai", "set", "gemini", "--model", "https://INVALID_SENTINEL"],
-        &["ai", "set", "gemini", "--key", SECRET],
+        &["set", "ai"],
+        &["set", "ai", "INVALID_SENTINEL"],
+        &["set", "ai", "local", "--model"],
+        &["set", "ai", "local", "--model", "model:cloud"],
+        &["set", "ai", "gemini", "--model", "https://INVALID_SENTINEL"],
+        &["set", "ai", "gemini", "--key", SECRET],
         &["run", "missing.abs", "--ai", "gemini"],
     ] {
         usage_error(dir.run(args));
@@ -139,13 +162,13 @@ fn invalid_requests_preserve_existing_preference_and_do_not_echo_values() {
 #[test]
 fn corrupted_preference_is_not_silently_accepted_but_explicit_set_repairs_it() {
     let dir = TestDir::new();
-    success(dir.run(&["ai", "set", "local"]));
+    success(dir.run(&["set", "ai", "local"]));
     fs::write(dir.config(), b"version = 999\n").unwrap();
-    usage_error(dir.run(&["ai", "status"]));
-    success(dir.run(&["ai", "list"]));
+    usage_error(dir.run(&["show", "ai"]));
+    success(dir.run(&["list", "ai"]));
     assert_eq!(fs::read(dir.config()).unwrap(), b"version = 999\n");
-    success(dir.run(&["ai", "set", "gemini"]));
-    let stdout = success(dir.run(&["ai", "status"]));
+    success(dir.run(&["set", "ai", "gemini"]));
+    let stdout = success(dir.run(&["show", "ai"]));
     assert!(stdout.contains("Profile: gemini"));
 }
 
@@ -153,8 +176,8 @@ fn corrupted_preference_is_not_silently_accepted_but_explicit_set_repairs_it() {
 fn non_regular_preference_is_rejected_without_replacement() {
     let dir = TestDir::new();
     fs::create_dir_all(dir.config()).unwrap();
-    usage_error(dir.run(&["ai", "status"]));
-    usage_error(dir.run(&["ai", "set", "gemini"]));
+    usage_error(dir.run(&["show", "ai"]));
+    usage_error(dir.run(&["set", "ai", "gemini"]));
     assert!(dir.config().is_dir());
 }
 
@@ -167,8 +190,8 @@ fn symlink_preference_is_not_read_or_replaced() {
     fs::create_dir_all(dir.config().parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(&target, dir.config()).unwrap();
 
-    usage_error(dir.run(&["ai", "status"]));
-    usage_error(dir.run(&["ai", "set", "gemini"]));
+    usage_error(dir.run(&["show", "ai"]));
+    usage_error(dir.run(&["set", "ai", "gemini"]));
     assert_eq!(fs::read(&target).unwrap(), b"preserve me");
     assert!(fs::symlink_metadata(dir.config()).unwrap().is_symlink());
 }
