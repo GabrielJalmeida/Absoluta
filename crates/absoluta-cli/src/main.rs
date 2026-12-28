@@ -174,7 +174,10 @@ fn analysis_command(
                     let Some(value) = args.next() else {
                         return usage_error("missing AI provider");
                     };
-                    let Some(profile) = value.to_str().and_then(absoluta_core::ai::profile::Profile::parse) else {
+                    let Some(profile) = value
+                        .to_str()
+                        .and_then(absoluta_core::ai::profile::Profile::parse)
+                    else {
                         return usage_error("unknown AI provider");
                     };
                     ai_profile = Some(profile);

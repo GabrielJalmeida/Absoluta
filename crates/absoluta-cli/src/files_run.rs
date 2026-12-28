@@ -4,9 +4,9 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use absoluta_cli::ai_transport::HttpTransport;
+use absoluta_cli::file_adapter::{ControlledProject, ExecutionConfig};
 use absoluta_core::ai::profile::Profile;
 use absoluta_core::ai::runtime::{Limits, LiveSession};
-use absoluta_cli::file_adapter::{ControlledProject, ExecutionConfig};
 use absoluta_core::file_scope::FileGrants;
 use absoluta_core::{Diagnostic, DiagnosticCode, SourceFile};
 
@@ -42,7 +42,12 @@ pub(crate) fn execute(
     // A selected policy without an approved AI section cannot authorize
     // real AI, even when the operator passes a matching --ai grant.
     if ai_profile.is_some() && policy_path.is_some() {
-        return failure(path, format, None, ai_denied("selected policy does not authorize AI"));
+        return failure(
+            path,
+            format,
+            None,
+            ai_denied("selected policy does not authorize AI"),
+        );
     }
     let mut ai = match ai_profile.map(prepare_ai).transpose() {
         Ok(ai) => ai,
@@ -114,6 +119,12 @@ fn prepare_ai(profile: Profile) -> Result<LiveSession, Diagnostic> {
         .transpose()?;
     let transport = HttpTransport::new(profile, profile, key.as_deref())
         .map_err(|_| ai_denied("AI transport configuration denied"))?;
-    LiveSession::new(profile, profile, &model, Box::new(transport), Limits::default())
-        .map_err(|_| ai_denied("AI session unavailable"))
+    LiveSession::new(
+        profile,
+        profile,
+        &model,
+        Box::new(transport),
+        Limits::default(),
+    )
+    .map_err(|_| ai_denied("AI session unavailable"))
 }

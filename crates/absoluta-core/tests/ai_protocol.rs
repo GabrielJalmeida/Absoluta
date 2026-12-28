@@ -317,7 +317,10 @@ fn local_listing_requires_one_exact_local_model_with_a_digest() {
     remote["models"][0]["remote_host"] = json!("example.invalid");
     assert!(local_model_digest(&bytes(&remote), name).is_err());
     let mut duplicate = valid.clone();
-    duplicate["models"].as_array_mut().unwrap().push(valid["models"][0].clone());
+    duplicate["models"]
+        .as_array_mut()
+        .unwrap()
+        .push(valid["models"][0].clone());
     assert!(local_model_digest(&bytes(&duplicate), name).is_err());
 }
 
@@ -326,5 +329,8 @@ fn gemini_reply_must_match_the_selected_model_family() {
     let p = prepared(Profile::Gemini, 64);
     let mut reply = gemini("{}");
     reply["modelVersion"] = json!("gemini-other");
-    assert_eq!(p.decode_response(&bytes(&reply)).err(), Some(CodecError::UnexpectedModel));
+    assert_eq!(
+        p.decode_response(&bytes(&reply)).err(),
+        Some(CodecError::UnexpectedModel)
+    );
 }

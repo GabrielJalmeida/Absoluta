@@ -184,7 +184,11 @@ impl PreparedRequest {
             .and_then(Value::as_str)
             .filter(|model| Profile::Gemini.valid_model(model))
             .ok_or(CodecError::UnexpectedModel)?;
-        if version != self.model && !version.strip_prefix(self.model.as_str()).is_some_and(|suffix| suffix.starts_with('-') && suffix.len() > 1) {
+        if version != self.model
+            && !version
+                .strip_prefix(self.model.as_str())
+                .is_some_and(|suffix| suffix.starts_with('-') && suffix.len() > 1)
+        {
             return Err(CodecError::UnexpectedModel);
         }
         let usage = object(envelope.get("usageMetadata"))?;
@@ -320,23 +324,36 @@ pub fn local_model_digest(bytes: &[u8], expected: &str) -> Result<String, CodecE
         .get("models")
         .and_then(Value::as_array)
         .ok_or(CodecError::InvalidEnvelope)?;
-    let mut matches = models.iter().filter_map(Value::as_object).filter(|model| {
-        model.get("name").and_then(Value::as_str) == Some(expected)
-    });
+    let mut matches = models
+        .iter()
+        .filter_map(Value::as_object)
+        .filter(|model| model.get("name").and_then(Value::as_str) == Some(expected));
     let model = matches.next().ok_or(CodecError::UnexpectedModel)?;
     if matches.next().is_some()
         || model.get("model").and_then(Value::as_str) != Some(expected)
-        || ["remote_model", "remote_host", "cloud", "remote"].iter().any(|key| {
-            model.get(*key).is_some_and(|value| !matches!(value, Value::Bool(false)) && nonempty(value))
-        })
-        || model.get("size").and_then(Value::as_u64).is_none_or(|size| size == 0)
+        || ["remote_model", "remote_host", "cloud", "remote"]
+            .iter()
+            .any(|key| {
+                model
+                    .get(*key)
+                    .is_some_and(|value| !matches!(value, Value::Bool(false)) && nonempty(value))
+            })
+        || model
+            .get("size")
+            .and_then(Value::as_u64)
+            .is_none_or(|size| size == 0)
     {
         return Err(CodecError::UnexpectedModel);
     }
     model
         .get("digest")
         .and_then(Value::as_str)
-        .filter(|digest| digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+        .filter(|digest| {
+            digest.len() == 64
+                && digest
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        })
         .map(str::to_owned)
         .ok_or(CodecError::UnexpectedModel)
 }

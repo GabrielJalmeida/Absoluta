@@ -531,12 +531,13 @@ fn cleanup_stage(
 
 use absoluta_core::file_port::{
     ExperimentalFilePort, FilePortConfig, FilePortError, FilePortReport,
-    preflight_file_access_with_live_ai, preflight_file_access_with_xlsx, run_program_with_file_port,
-    run_program_with_live_ai,
+    preflight_file_access_with_live_ai, preflight_file_access_with_xlsx,
+    run_program_with_file_port, run_program_with_live_ai,
 };
 use absoluta_core::{
     CapabilitySet, DiagnosticCode, FileId, RuntimeHost, RuntimeLimits, SourceFile,
-    check_program_for_ai_execution, check_program_for_file_execution, lower_program, parse_program, resolve_program,
+    check_program_for_ai_execution, check_program_for_file_execution, lower_program, parse_program,
+    resolve_program,
 };
 
 struct FilePort {
@@ -1046,7 +1047,10 @@ impl SourceRoot {
             .map_err(Into::into)
     }
 
-    fn checked(&self, live_ai: bool) -> Result<absoluta_core::CheckedProgram, absoluta_core::Diagnostic> {
+    fn checked(
+        &self,
+        live_ai: bool,
+    ) -> Result<absoluta_core::CheckedProgram, absoluta_core::Diagnostic> {
         let source = self.diagnostic_source()?;
         let parsed = parse_program(&source)?;
         let resolved = resolve_program(lower_program(parsed))?;
@@ -1490,7 +1494,9 @@ fn execute_bound_source(
     // Refuse disallowed potential effects before pinning grant roots or
     // reserving a journal. Core repeats preflight immediately at execution.
     let preflight = match ai.as_ref() {
-        Some(session) => preflight_file_access_with_live_ai(&checked, capabilities, grants, ceiling, session),
+        Some(session) => {
+            preflight_file_access_with_live_ai(&checked, capabilities, grants, ceiling, session)
+        }
         None => preflight_file_access_with_xlsx(&checked, capabilities, grants, ceiling),
     };
     if let Err(error) = preflight {
@@ -1506,7 +1512,9 @@ fn execute_bound_source(
         ceiling,
     };
     let mut report = match ai {
-        Some(session) => run_program_with_live_ai(&checked, host, limits, capabilities, port_config, session),
+        Some(session) => {
+            run_program_with_live_ai(&checked, host, limits, capabilities, port_config, session)
+        }
         None => run_program_with_file_port(&checked, host, limits, capabilities, port_config),
     };
     let end = match &report.result {

@@ -105,7 +105,8 @@ impl HttpTransport {
         }
         if self.profile == Profile::Local {
             let timeout = self.remaining()?;
-            let response = self.agent
+            let response = self
+                .agent
                 .get("http://127.0.0.1:11434/api/tags")
                 .config()
                 .timeout_global(Some(timeout))
@@ -115,8 +116,13 @@ impl HttpTransport {
                 .call()
                 .map_err(map_error)?;
             let bytes = bounded_response(response)?;
-            let digest = local_model_digest(&bytes, request.model()).map_err(TransportError::Codec)?;
-            if self.local_digest.as_ref().is_some_and(|previous| previous != &digest) {
+            let digest =
+                local_model_digest(&bytes, request.model()).map_err(TransportError::Codec)?;
+            if self
+                .local_digest
+                .as_ref()
+                .is_some_and(|previous| previous != &digest)
+            {
                 return Err(TransportError::Denied);
             }
             self.local_digest = Some(digest);
@@ -176,7 +182,9 @@ fn post(
     bounded_response(response)
 }
 
-fn bounded_response(mut response: ureq::http::Response<ureq::Body>) -> Result<Vec<u8>, TransportError> {
+fn bounded_response(
+    mut response: ureq::http::Response<ureq::Body>,
+) -> Result<Vec<u8>, TransportError> {
     let status = response.status().as_u16();
     if status != 200 {
         return Err(TransportError::HttpStatus(status));
