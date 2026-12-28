@@ -52,7 +52,7 @@ fn language(size: usize) {
         .collect::<Vec<_>>()
         .join(", ");
     let text = format!(
-        "fn double(int number) -> int:\n    return number * 2\nnumbers = [{numbers}]\ntotal = 0\nfor number in numbers:\n    total = total + double(number)\nshow total\n"
+        "fn double(int number) -> int:\n    number * 2\nnumbers = [{numbers}]\ntotal = 0\nfor number in numbers:\n    total = total + double(number)\nshow total\n"
     );
     let source =
         SourceFile::from_bytes(FileId::new(1), "profile.abs".into(), text.into_bytes()).unwrap();
