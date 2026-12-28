@@ -1,4 +1,4 @@
-# F5.5 — Integração de IA multiprovedor (decisão de direção, implementação pendente)
+# F5.5 — Integração de IA multiprovedor (F5.5a.1 candidata)
 
 ## Objetivo
 
@@ -36,6 +36,25 @@ Famílias de protocolo, sem promessa de compatibilidade irrestrita de todas as e
 | Novos protocolos | Adicionar adapter com manifest/capabilities, testes e revisão de origem/credenciais/limites. |
 
 A seleção de modelo é parâmetro de configuração validado pelo adapter. Não limitar a lista de modelos ao Qwen 4B ou Flash-Lite quando o adapter oferecer suporte verificável. Sem descoberta remota ou chamadas de teste automáticas ao iniciar. Um modelo pode não suportar JSON estruturado ou a operação solicitada; nesses casos erro tipado antes de tentar executar operação incompatível, quando a capacidade for conhecida. Caso suporte não esteja comprovado, exigir avaliação explícita; jamais fabricar resultado estruturalmente válido ou rotular fallback como sucesso.
+
+
+## F5.5a.1 — catálogo nativo offline
+
+Após CI #9 (commit 3f55d12), inicia-se o catálogo de perfis no host CLI. Esta fatia não muda a gramática, os grants, a sessão de replay ou a execução do interpretador.
+
+```powershell
+absoluta ai models
+absoluta ai profile local
+absoluta ai profile gemini
+absoluta ai profile local --model llama3.2:3b
+absoluta ai profile gemini --model gemini-3.5-flash-lite
+```
+
+O perfil local é a recomendação padrão do catálogo (Qwen3 4B Instruct via Ollama); Gemini Flash-Lite é o perfil remoto inicial. A seleção personalizada nesta fatia é apenas pré-visualização, não é persistida e não autoriza execução. O catálogo não instala modelos, não abre serviços, não procura chaves, não lê variáveis de credenciais e não envia informações pela rede. O nome da variável GEMINI_API_KEY é apenas metadado.
+
+O operador pode indicar outros identificadores válidos da família selecionada; a validação sintática limita o tamanho e impede URLs ou separadores de caminho indevidos. Nomes locais evidentemente associados a cloud são rejeitados; o futuro adapter precisa verificar a identidade real do modelo local e sua capacidade. A validação do identificador não prova suporte a structured output, instalação, disponibilidade ou permissões.
+
+Testes: catálogo, seleção sem listar credenciais, modelo personalizado, rejeição de argumentos, limites e associação fixa de origem. A CI independente deve confirmar a fatia antes da integração no main. A execução com --ai ainda deve falhar. As próximas fatias generalizam a sessão, autorização e transporte real; OpenAI-compatible e demais famílias permanecem planejadas.
 
 ## Segurança, recursos e erro
 
