@@ -1,4 +1,9 @@
 /target/
+**/target/
 .env
 .env.*
 *.log
+__pycache__/
+*.py[cod]
+/dist/
+/release-preview/
