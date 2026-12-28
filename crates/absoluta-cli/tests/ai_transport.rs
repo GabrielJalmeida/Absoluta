@@ -1,6 +1,10 @@
 #![cfg(all(feature = "experimental-files", any(windows, unix)))]
 
-use absoluta_cli::ai_transport::{HttpTransport, TransportError};
+// The library target disables unit tests; include this implementation once
+// to exercise the exact private wire helper against ephemeral loopback.
+#[path = "../src/ai_transport.rs"]
+mod ai_transport;
+use ai_transport::{HttpTransport, TransportError};
 use absoluta_core::ai::profile::Profile;
 use absoluta_core::ai::protocol::prepare;
 use absoluta_core::ai::runtime::Request;
@@ -21,9 +25,8 @@ fn authority_and_credentials_are_checked_before_contact() {
         HttpTransport::new(Profile::Local, Profile::Local, Some("test-only")),
         Err(TransportError::InvalidCredential)
     ));
-    let local = HttpTransport::new(Profile::Local, Profile::Local, None).unwrap_or_else(|_| {
-        panic!("local transport construction failed")
-    });
+    let local = HttpTransport::new(Profile::Local, Profile::Local, None)
+        .unwrap_or_else(|_| panic!("local transport construction failed"));
     let categories = ["A".into()];
     let remote_request = prepare(
         Profile::Gemini,
