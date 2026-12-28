@@ -4,3 +4,6 @@
 
 #[cfg(all(feature = "experimental-files", any(windows, unix)))]
 pub mod file_adapter;
+
+#[cfg(all(feature = "experimental-files", any(windows, unix)))]
+pub mod ai_transport;

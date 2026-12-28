@@ -10,6 +10,7 @@ experimental-files = [
     "dep:cap-std",
     "dep:cap-fs-ext",
     "dep:winapi-util",
+    "dep:ureq",
 ]
 
 [lib]
@@ -20,6 +21,8 @@ doctest = false
 absoluta-core = { path = "../absoluta-core" }
 serde_json = "1.0.157"
 toml = "1.2.3"
+# Experimental HTTPS/HTTP transport; no compression, cookies or proxy features.
+ureq = { version = "=3.6.1", default-features = false, features = ["rustls"], optional = true }
 
 # Disabled in ordinary builds. Experimental host API and controlled local CLI.
 [target.'cfg(any(windows, unix))'.dependencies]
