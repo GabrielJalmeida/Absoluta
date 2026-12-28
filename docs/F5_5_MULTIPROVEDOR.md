@@ -63,6 +63,17 @@ Não há leitura ou armazenamento de chaves de API, download, inferência, conex
 
 Testes candidatos: help com os três comandos aprovados (sem sintaxe antiga), rejeição de recursos desconhecidos, catálogo offline, padrão sem arquivo, persistência entre processos, restauração do modelo de fábrica, seleção personalizada, rejeição de argumentos sem eco, preservação do arquivo em erros, recuperação por `set ai` explícito, rejeição de arquivo especial e symlink (Unix), validação de versão/limites e origem fixa. A CI Windows/Linux deve confirmar a fatia antes da integração na main. OpenAI-compatible e demais famílias seguem planejadas.
 
+## F5.5a.2 — fronteira interna de classificação e catálogo compartilhado (candidata)
+
+Sem sintaxe adicional. Os três comandos aprovados de F5.5a.1 mantêm comportamento, formato de configuração, modelos e destinos.
+
+- O catálogo e a validação lexical de identificadores passam a ser compartilhados entre CLI e núcleo. O escopo de transporte é tipado como local ou remoto; não representa uma permissão. A identidade, a origem fixa e a referência de credencial não são derivadas do conteúdo de um documento nem da resposta de um modelo.
+- O avaliador de tabelas opera por uma interface interna de sessão de classificação, sem conhecer o provedor de replay. A implementação usa o mesmo Session e conserva pré-validação, contabilização, semântica de fallback e validação do resultado. A abstração ocorre por classificação de tabela, não por célula.
+- O host instala somente um Session<ReplayProvider> explicitamente autorizado na rota de simulação. O contrato AiProvider permanece selado; nem a seleção do perfil nem grants de console ativam IA real. O checker e as entradas reais continuam negando execução com IA.
+- Testes de regressão: seleção local/remota não muda o relatório de replay, não autoriza execução real e não expõe a credencial fictícia; replay independe até de uma preferência inválida. O teste do host verifica ausência e negação de sessão e isolamento da autoridade de console. Os testes do catálogo passam para o núcleo.
+
+Não implementa HTTP, download, acesso a credenciais, nova permissão ou novo parser. As próximas fatias deverão ligar os transportes a uma autoridade explícita por destino, com protocolos e limites próprios. O autor deve aprovar qualquer comando, flag ou sintaxe pública nova antes da implementação. CI obrigatória em Windows/Linux; não declarar execução real homologada nesta fatia.
+
 ## Segurança, recursos e erro
 
 - Perfil confiável do operador, não origem indicada pelo documento/script. Local somente loopback literal por padrão; remoto HTTPS com CA e hostname verificados; destino autorizado por perfil, segredo vinculado à origem, sem redirect, proxy implícito ou URLs embutidas no modelo. Endpoints personalizados remotos só serão liberados após validação de origem e threat model (incluindo SSRF, DNS e redirecionamento).

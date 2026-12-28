@@ -199,6 +199,19 @@ pub struct Session<P> {
     usage: Usage,
 }
 
+/// Internal evaluator boundary. Providers remain sealed; the host, not the
+/// table runtime or a script, chooses and authorizes the concrete session.
+/// One virtual call per classification table, never per provider request.
+pub(crate) trait ClassificationSession {
+    fn classify(&mut self, input: &Table, options: &ClassifyOptions) -> Result<Table, Failure>;
+}
+
+impl<P: AiProvider> ClassificationSession for Session<P> {
+    fn classify(&mut self, input: &Table, options: &ClassifyOptions) -> Result<Table, Failure> {
+        Session::classify(self, input, options)
+    }
+}
+
 fn fits(used: usize, amount: usize, ceiling: usize) -> bool {
     used.checked_add(amount)
         .is_some_and(|total| total <= ceiling)

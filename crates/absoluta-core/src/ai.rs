@@ -7,6 +7,7 @@ use crate::source::Span;
 use crate::syntax::{NamedArgument, ScalarType};
 use crate::table::{ColumnSpec, Schema, SchemaId, identifier};
 
+pub mod profile;
 mod reply;
 pub mod runtime;
 

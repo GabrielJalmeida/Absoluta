@@ -561,14 +561,14 @@ impl TableRuntime {
         Ok(self.wrap(table))
     }
 
-    /// Explicit replay only. Reserve table-runtime work and storage in
-    /// addition to the AI engine's independent cumulative budgets.
-    pub(crate) fn classify_replay(
+    /// The host supplies an authorized classification session. Reserve
+    /// table-runtime work and storage in addition to its independent budgets.
+    pub(crate) fn classify(
         &mut self,
         value: &TableValue,
         plan: &crate::ai::CheckedClassify,
         expected: &Schema,
-        session: &mut crate::ai::runtime::Session<crate::ai::runtime::ReplayProvider>,
+        session: &mut dyn crate::ai::runtime::ClassificationSession,
     ) -> Result<TableValue, TableRuntimeError> {
         self.begin()?;
         self.own(value)?;
