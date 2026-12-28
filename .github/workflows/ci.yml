@@ -132,6 +132,11 @@ jobs:
           python3 -B -m unittest discover -s tooling/ai-eval -p "test_*.py" -v
           python3 -B scripts/ci/smoke_ai.py
 
+      - name: In-process performance baseline (release, no network)
+        run: |
+          cargo run -p absoluta-core --example performance_profile --release --locked --offline --quiet
+          cargo run -p absoluta-core --example data_profile --release --locked --offline --quiet
+
   dependency-audit:
     name: Dependency audit / ubuntu-24.04
     runs-on: ubuntu-24.04
