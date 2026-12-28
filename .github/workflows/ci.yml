@@ -132,6 +132,42 @@ jobs:
           python3 -B -m unittest discover -s tooling/ai-eval -p "test_*.py" -v
           python3 -B scripts/ci/smoke_ai.py
 
+  performance-baseline:
+    name: Performance baseline / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Identify Linux runner
+        if: runner.os == 'Linux'
+        run: |
+          uname -sm
+          lscpu
+          free -m
+      - name: Identify Windows runner
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_Processor | Select-Object Name, NumberOfCores, NumberOfLogicalProcessors
+          Get-CimInstance Win32_ComputerSystem | Select-Object TotalPhysicalMemory
+      - name: In-process performance baseline (release, no network)
+        run: |
+          rustc --version
+          cargo fetch --locked
+          cargo run -p absoluta-core --example performance_profile --release --locked --offline --quiet
+          cargo run -p absoluta-core --example data_profile --release --locked --offline --quiet
+
   dependency-audit:
     name: Dependency audit / ubuntu-24.04
     runs-on: ubuntu-24.04
