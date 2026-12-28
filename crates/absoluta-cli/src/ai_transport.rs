@@ -27,7 +27,7 @@ pub enum TransportError {
 pub struct HttpTransport {
     profile: Profile,
     agent: ureq::Agent,
-    credential: Option<HeaderValue>,
+    credential: Option<(&'static str, HeaderValue)>,
     deadline: Instant,
     local_digest: Option<String>,
 }
@@ -49,18 +49,23 @@ fn build_agent(https: bool) -> ureq::Agent {
 fn materialize_credential(
     profile: Profile,
     key: Option<&str>,
-) -> Result<Option<HeaderValue>, TransportError> {
+) -> Result<Option<(&'static str, HeaderValue)>, TransportError> {
     match (profile, key) {
         (Profile::Local, None) => Ok(None),
-        (Profile::Gemini, Some(key))
+        (Profile::Gemini | Profile::OpenAi, Some(key))
             if !key.is_empty()
                 && key.len() <= 1024
                 && key.bytes().all(|byte| (0x21..=0x7e).contains(&byte)) =>
         {
+            let (header, raw) = if profile == Profile::Gemini {
+                ("x-goog-api-key", key.to_owned())
+            } else {
+                ("authorization", format!("Bearer {key}"))
+            };
             let mut value =
-                HeaderValue::from_str(key).map_err(|_| TransportError::InvalidCredential)?;
+                HeaderValue::from_str(&raw).map_err(|_| TransportError::InvalidCredential)?;
             value.set_sensitive(true);
-            Ok(Some(value))
+            Ok(Some((header, value)))
         }
         _ => Err(TransportError::InvalidCredential),
     }
@@ -164,7 +169,7 @@ fn post(
     agent: &ureq::Agent,
     url: &str,
     body: &[u8],
-    credential: Option<&HeaderValue>,
+    credential: Option<&(&'static str, HeaderValue)>,
     timeout: Duration,
 ) -> Result<Vec<u8>, TransportError> {
     let mut request = agent
@@ -175,8 +180,8 @@ fn post(
         .header("content-type", "application/json")
         .header("accept", "application/json")
         .header("accept-encoding", "identity");
-    if let Some(key) = credential {
-        request = request.header("x-goog-api-key", key.clone());
+    if let Some((name, key)) = credential {
+        request = request.header(*name, key.clone());
     }
     let response = request.send(body).map_err(map_error)?;
     bounded_response(response)

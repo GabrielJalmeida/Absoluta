@@ -5,9 +5,9 @@ explicitamente pelo operador, com o mesmo provedor selecionado:
 
 ```powershell
 absoluta set ai local
-absoluta projeto/programa.abs -r entrada -w saida --ai local
+absoluta programa.abs -r entrada -w saida --ai local
 absoluta set ai gemini --model gemini-3.1-flash-lite
-absoluta projeto/programa.abs -r entrada -w saida --ai gemini
+absoluta programa.abs -r entrada -w saida --ai gemini
 ```
 
 A feature experimental-files e a preparação do projeto/journal continuam

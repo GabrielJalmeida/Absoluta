@@ -195,11 +195,19 @@ fn parse_base(table: &toml::Table) -> Result<Policy, Diagnostic> {
 #[cfg(all(feature = "experimental-files", any(windows, unix)))]
 pub(crate) fn load_for_files(
     path: &Path,
-) -> Result<(Policy, absoluta_core::file_scope::FileGrants), Diagnostic> {
+) -> Result<
+    (
+        Policy,
+        absoluta_core::file_scope::FileGrants,
+        Vec<absoluta_core::ai::profile::Profile>,
+    ),
+    Diagnostic,
+> {
     use absoluta_core::file_scope::{FileGrants, FileOperation, MAX_FILE_GRANTS, RelativePath};
 
     let mut table = parse_table(&load_bytes(path)?)?;
     let files = table.remove("fs");
+    let providers = parse_ai(table.remove("ai"))?;
     let base = parse_base(&table)?;
     let mut ceiling = FileGrants::default();
     if let Some(files) = files {
@@ -238,7 +246,42 @@ pub(crate) fn load_for_files(
             }
         }
     }
-    Ok((base, ceiling))
+    Ok((base, ceiling, providers))
+}
+
+#[cfg(all(feature = "experimental-files", any(windows, unix)))]
+fn parse_ai(
+    value: Option<toml::Value>,
+) -> Result<Vec<absoluta_core::ai::profile::Profile>, Diagnostic> {
+    use absoluta_core::ai::profile::Profile;
+    let Some(value) = value else {
+        return Ok(Vec::new());
+    };
+    let table = value
+        .as_table()
+        .ok_or_else(|| invalid("policy section 'ai' must be a table"))?;
+    require_keys(table, &["providers"], "unknown AI policy key")?;
+    let Some(value) = table.get("providers") else {
+        return Ok(Vec::new());
+    };
+    let array = value
+        .as_array()
+        .ok_or_else(|| invalid("AI providers must be a text array"))?;
+    if array.len() > Profile::ALL.len() {
+        return Err(invalid("too many AI policy providers"));
+    }
+    let mut providers = Vec::new();
+    for item in array {
+        let profile = item
+            .as_str()
+            .and_then(Profile::parse)
+            .ok_or_else(|| invalid("invalid AI policy provider"))?;
+        if providers.contains(&profile) {
+            return Err(invalid("duplicate AI policy provider"));
+        }
+        providers.push(profile);
+    }
+    Ok(providers)
 }
 
 fn require_keys(table: &toml::Table, allowed: &[&str], message: &str) -> Result<(), Diagnostic> {
@@ -420,5 +463,34 @@ mod tests {
         assert!(!error.message.contains("SENSITIVE_SENTINEL"));
         let error = parse(b"policy_version = 1\nSENSITIVE_SENTINEL = [").unwrap_err();
         assert!(!error.message.contains("SENSITIVE_SENTINEL"));
+    }
+}
+
+#[cfg(all(test, feature = "experimental-files", any(windows, unix)))]
+mod ai_policy_tests {
+    use super::*;
+    use absoluta_core::ai::profile::Profile;
+
+    #[test]
+    fn ai_ceiling_is_explicit_and_rejects_invalid_entries() {
+        assert!(parse_ai(None).unwrap().is_empty());
+        let table = "[ai]\nproviders = [\"local\", \"openai\"]"
+            .parse::<toml::Table>()
+            .unwrap();
+        assert_eq!(
+            parse_ai(table.get("ai").cloned()).unwrap(),
+            vec![Profile::Local, Profile::OpenAi]
+        );
+        for text in [
+            "[ai]\nproviders = [\"local\", \"local\"]",
+            "[ai]\nproviders = [\"unknown\"]",
+            "[ai]\nproviders = true",
+            "[ai]\nkey = \"SECRET\"",
+        ] {
+            let table = text.parse::<toml::Table>().unwrap();
+            let error = parse_ai(table.get("ai").cloned()).unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::InvalidPolicy);
+            assert!(!error.message.contains("SECRET"));
+        }
     }
 }

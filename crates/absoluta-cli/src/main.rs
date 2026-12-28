@@ -826,7 +826,7 @@ fn print_help() {
         println!("  files archive FILE.abs  Archive a full sealed batch; preserve originals");
         println!("  FILE.abs -r DIR -w DIR  Experimental controlled local files");
         println!("  --read DIR, --write DIR  Aliases; requires a prepared journal");
-        println!("  FILE.abs --ai local|gemini  Explicit experimental AI provider grant");
+        println!("  FILE.abs --ai local|gemini|openai  Explicit experimental AI provider grant");
     }
 }
 

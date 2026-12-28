@@ -78,6 +78,7 @@ fn catalog_and_default_show_do_not_create_configuration() {
         stdout.contains("local: qwen3:4b-instruct [ollama] (default when no preference is saved)")
     );
     assert!(stdout.contains("gemini: gemini-3.1-flash-lite [gemini]"));
+    assert!(stdout.contains("openai: gpt-5.4-mini [openai]"));
     assert!(stdout.contains("Inference is not enabled"));
 
     let stdout = success(dir.run(&["show", "ai"]));
@@ -222,4 +223,13 @@ fn live_authorization_denial_never_invokes_provider() {
     assert!(missing.stdout.is_empty());
     usage_error(dir.run(&["check", "project/example.abs", "--ai", "gemini"]));
     usage_error(dir.run(&["project/example.abs", "--ai", "gemini", "--ai", "gemini"]));
+}
+
+#[test]
+fn openai_catalog_selection_uses_credential_name_without_reading_it() {
+    let dir = TestDir::new();
+    let out = success(dir.run(&["set", "ai", "openai"]));
+    assert!(out.contains("Model: gpt-5.4-mini"));
+    assert!(out.contains("Credential variable: OPENAI_API_KEY (not read)"));
+    assert!(success(dir.run(&["show", "ai"])).contains("Origin: https://api.openai.com"));
 }
