@@ -1,29 +1,94 @@
+use std::fs;
+use std::path::PathBuf;
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const SECRET: &str = "TEST_SECRET_MUST_NOT_APPEAR";
+static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
-fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_absoluta"))
-        .args(args)
-        .env("GEMINI_API_KEY", SECRET)
-        .output()
-        .unwrap()
+struct TestDir(PathBuf);
+
+impl TestDir {
+    fn new() -> Self {
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "absoluta-ai-profiles-{}-{id}",
+            std::process::id()
+        ));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_absoluta"))
+            .current_dir(&self.0)
+            .env("APPDATA", &self.0)
+            .env("XDG_CONFIG_HOME", &self.0)
+            .env("HOME", &self.0)
+            .env("GEMINI_API_KEY", SECRET)
+            .args(args)
+            .output()
+            .unwrap()
+    }
+
+    fn config(&self) -> PathBuf {
+        self.0.join("absoluta").join("ai-profile.toml")
+    }
 }
 
-#[test]
-fn catalog_lists_default_profiles_without_accessing_provider() {
-    let out = run(&["ai", "models"]);
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn success(out: Output) -> String {
     assert!(out.status.success(), "{out:?}");
     assert!(out.stderr.is_empty());
     let stdout = String::from_utf8(out.stdout).unwrap();
-    assert!(stdout.contains("local: qwen3:4b-instruct [ollama] (recommended default)"));
-    assert!(stdout.contains("gemini: gemini-3.1-flash-lite [gemini]"));
-    assert!(stdout.contains("Inference is not enabled"));
     assert!(!stdout.contains(SECRET));
+    stdout
+}
+
+fn usage_error(out: Output) {
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(out.stdout.is_empty());
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(stderr.contains("ABS-CLI-001"), "{stderr}");
+    assert!(!stderr.contains("INVALID_SENTINEL"));
+    assert!(!stderr.contains(SECRET));
 }
 
 #[test]
-fn preview_accepts_custom_model_but_does_not_resolve_credentials() {
+fn catalog_and_default_status_do_not_create_configuration() {
+    let dir = TestDir::new();
+    let stdout = success(dir.run(&["ai", "list"]));
+    assert!(
+        stdout.contains("local: qwen3:4b-instruct [ollama] (default when no preference is saved)")
+    );
+    assert!(stdout.contains("gemini: gemini-3.1-flash-lite [gemini]"));
+    assert!(stdout.contains("Inference is not enabled"));
+
+    let stdout = success(dir.run(&["ai", "status"]));
+    assert!(stdout.contains("AI preference: default (not saved)"));
+    assert!(stdout.contains("Profile: local"));
+    assert!(stdout.contains("Model: qwen3:4b-instruct"));
+    assert!(!dir.config().exists());
+}
+
+#[test]
+fn set_persists_selection_across_processes_and_can_reset_default() {
+    let dir = TestDir::new();
+    let stdout = success(dir.run(&["ai", "set", "gemini"]));
+    assert!(stdout.contains("AI preference saved."));
+    assert!(stdout.contains("Model: gemini-3.1-flash-lite"));
+    assert!(stdout.contains("Credential variable: GEMINI_API_KEY (not read)"));
+    assert!(stdout.contains("No provider requests made."));
+    let stdout = success(dir.run(&["ai", "status"]));
+    assert!(stdout.contains("AI preference: saved"));
+    assert!(stdout.contains("Profile: gemini"));
+    assert!(stdout.contains("Model: gemini-3.1-flash-lite"));
+
     for (profile, model, origin) in [
         ("local", "llama3.2:3b", "http://127.0.0.1:11434"),
         (
@@ -32,43 +97,86 @@ fn preview_accepts_custom_model_but_does_not_resolve_credentials() {
             "https://generativelanguage.googleapis.com",
         ),
     ] {
-        let out = run(&["ai", "profile", profile, "--model", model]);
-        assert!(out.status.success(), "{out:?}");
-        assert!(out.stderr.is_empty());
-        let stdout = String::from_utf8(out.stdout).unwrap();
+        let stdout = success(dir.run(&["ai", "set", profile, "--model", model]));
         assert!(stdout.contains(&format!("Model: {model}")));
         assert!(stdout.contains(&format!("Origin: {origin}")));
-        assert!(stdout.contains("AI profile preview (not saved)"));
-        assert!(stdout.contains("No network requests made"));
-        assert!(!stdout.contains(SECRET));
+        let stdout = success(dir.run(&["ai", "status"]));
+        assert!(stdout.contains(&format!("Profile: {profile}")));
+        assert!(stdout.contains(&format!("Model: {model}")));
+        assert_eq!(
+            fs::read_to_string(dir.config()).unwrap(),
+            format!("version = 1\nprofile = \"{profile}\"\nmodel = \"{model}\"\n")
+        );
     }
+
+    success(dir.run(&["ai", "set", "gemini"]));
+    let stdout = success(dir.run(&["ai", "status"]));
+    assert!(stdout.contains("Model: gemini-3.1-flash-lite"));
 }
 
 #[test]
-fn invalid_profile_requests_remain_usage_errors_without_echo() {
+fn invalid_requests_preserve_existing_preference_and_do_not_echo_values() {
+    let dir = TestDir::new();
+    success(dir.run(&["ai", "set", "local"]));
+    let original = fs::read(dir.config()).unwrap();
     for args in [
         &["ai"][..],
-        &["ai", "models", "extra"],
-        &["ai", "profile"],
-        &["ai", "profile", "INVALID_SENTINEL"],
-        &["ai", "profile", "local", "--model"],
-        &["ai", "profile", "local", "--model", "model:cloud"],
+        &["ai", "list", "extra"],
+        &["ai", "status", "extra"],
+        &["ai", "models"],
+        &["ai", "profile", "local"],
+        &["ai", "set"],
+        &["ai", "set", "INVALID_SENTINEL"],
+        &["ai", "set", "local", "--model"],
+        &["ai", "set", "local", "--model", "model:cloud"],
         &[
             "ai",
-            "profile",
+            "set",
             "gemini",
             "--model",
             "https://INVALID_SENTINEL",
         ],
-        &["ai", "profile", "gemini", "--key", SECRET],
+        &["ai", "set", "gemini", "--key", SECRET],
         &["run", "missing.abs", "--ai", "gemini"],
     ] {
-        let out = run(args);
-        assert_eq!(out.status.code(), Some(1), "{out:?}");
-        assert!(out.stdout.is_empty());
-        let stderr = String::from_utf8(out.stderr).unwrap();
-        assert!(stderr.contains("ABS-CLI-001"), "{stderr}");
-        assert!(!stderr.contains("INVALID_SENTINEL"));
-        assert!(!stderr.contains(SECRET));
+        usage_error(dir.run(args));
+        assert_eq!(fs::read(dir.config()).unwrap(), original);
     }
+}
+
+#[test]
+fn corrupted_preference_is_not_silently_accepted_but_explicit_set_repairs_it() {
+    let dir = TestDir::new();
+    success(dir.run(&["ai", "set", "local"]));
+    fs::write(dir.config(), b"version = 999\n").unwrap();
+    usage_error(dir.run(&["ai", "status"]));
+    success(dir.run(&["ai", "list"]));
+    assert_eq!(fs::read(dir.config()).unwrap(), b"version = 999\n");
+    success(dir.run(&["ai", "set", "gemini"]));
+    let stdout = success(dir.run(&["ai", "status"]));
+    assert!(stdout.contains("Profile: gemini"));
+}
+
+#[test]
+fn non_regular_preference_is_rejected_without_replacement() {
+    let dir = TestDir::new();
+    fs::create_dir_all(dir.config()).unwrap();
+    usage_error(dir.run(&["ai", "status"]));
+    usage_error(dir.run(&["ai", "set", "gemini"]));
+    assert!(dir.config().is_dir());
+}
+
+#[cfg(unix)]
+#[test]
+fn symlink_preference_is_not_read_or_replaced() {
+    let dir = TestDir::new();
+    let target = dir.0.join("sentinel.toml");
+    fs::write(&target, b"preserve me").unwrap();
+    fs::create_dir_all(dir.config().parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&target, dir.config()).unwrap();
+
+    usage_error(dir.run(&["ai", "status"]));
+    usage_error(dir.run(&["ai", "set", "gemini"]));
+    assert_eq!(fs::read(&target).unwrap(), b"preserve me");
+    assert!(fs::symlink_metadata(dir.config()).unwrap().is_symlink());
 }

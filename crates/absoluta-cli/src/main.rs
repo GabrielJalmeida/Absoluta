@@ -774,8 +774,9 @@ fn print_help() {
     println!("Options:");
     println!("  --help      Show help");
     println!("  --version   Show version");
-    println!("  ai models   List built-in AI profiles (offline catalog)");
-    println!("  ai profile NAME [--model MODEL]   Preview AI profile (no execution)");
+    println!("  ai list     List built-in AI profiles");
+    println!("  ai set NAME [--model MODEL]   Save AI preference (no execution)");
+    println!("  ai status   Show current AI preference");
     println!("  source FILE Read source (development only)");
     println!("  tokens FILE Dump tokens (development only)");
     println!("  ast FILE     Inspect AST (development only)");
