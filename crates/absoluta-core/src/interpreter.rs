@@ -19,8 +19,6 @@ use crate::value::{ListValue, RuntimeTable, Value};
 // expressions, statements and every called function; individual AST
 // depth limits alone do not bound execution across a chain of calls.
 const MAX_CALL_DEPTH: usize = 32;
-// Retain at most one cleared small frame per execution. Larger ones are dropped.
-const MAX_CACHED_FRAME_SLOTS: usize = 128;
 const MAX_EVAL_DEPTH: usize = 136;
 const MAX_INPUT_BYTES: usize = 64 * 1024;
 const MAX_TOTAL_INPUT_BYTES: usize = 1024 * 1024;
@@ -65,7 +63,6 @@ struct Interpreter<'a, H: RuntimeHost> {
     host: AuthorizedHost<'a, H>,
     // Only the currently executing frame is visible to expressions.
     slots: Vec<Option<Value>>,
-    cached_frame: Vec<Option<Value>>,
     active_calls: usize,
     limits: RuntimeLimits,
     remaining_steps: usize,
@@ -233,7 +230,6 @@ fn execute_program<'a>(
         program,
         host,
         slots,
-        cached_frame: Vec::new(),
         active_calls: 0,
         limits,
         remaining_steps: limits.max_steps,
@@ -1148,7 +1144,7 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
             "runtime execution step limit exceeded while allocating function frame",
             span,
         )?;
-        let mut slots = std::mem::take(&mut self.cached_frame);
+        let mut slots = Vec::new();
         slots
             .try_reserve_exact(slot_count)
             .map_err(|_| limit_error("unable to allocate function frame", Some(span)))?;
@@ -1175,16 +1171,7 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
         // Restore the caller on success or failure. All budgets and the
         // output host remain shared; only variable slots are exchanged.
         self.active_calls -= 1;
-        let mut finished = std::mem::replace(&mut self.slots, caller_slots);
-        // Drop every value, including Text/List allocations, before reuse. A
-        // nested call may already have cached a buffer; retain at most one.
-        if finished.capacity() <= MAX_CACHED_FRAME_SLOTS
-            && finished.capacity() > self.cached_frame.capacity()
-        {
-            finished.clear();
-            self.cached_frame = finished;
-        }
-
+        self.slots = caller_slots;
 
         let value = match flow? {
             Flow::Continue => Value::Unit,
@@ -2843,18 +2830,6 @@ mod tests {
             &mut host, RuntimeLimits::default(),
         ).unwrap();
         assert_eq!(host.output, "4\n8\n10\n");
-    }
-
-    #[test]
-    fn nested_and_repeated_calls_keep_caller_values_and_return_owned_text() {
-        let mut host = SpyHost::default();
-        run(
-            "fn echo(texto):\n    return texto\nfn outer(texto):\n    a = echo(texto)\n    b = echo(\"fixo\")\n    return \"{a}:{b}\"\nfor texto in [\"um\", \"dois\", \"três\"]:\n    show outer(texto)\nshow echo(\"fim\")",
-            &mut host,
-            RuntimeLimits::default(),
-        )
-        .unwrap();
-        assert_eq!(host.output, "um:fixo\ndois:fixo\ntrês:fixo\nfim\n");
     }
 
     #[test]

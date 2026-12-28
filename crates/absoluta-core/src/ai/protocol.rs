@@ -319,24 +319,6 @@ pub fn prepare_custom(
     prepare_for(Profile::Custom, Some(endpoint), model, request)
 }
 
-// Only the structured-schema protocols need this object. OpenAI-compatible
-// JSON mode declares choices in its system message instead.
-fn category_schema(categories: &[String], local: bool) -> Value {
-    let mut abstain = json!({"type": "boolean"});
-    if local {
-        abstain["enum"] = json!([true]);
-    }
-    json!({
-        "anyOf": [
-            {"type": "object", "properties": {
-                "category": {"type": "string", "enum": categories}},
-             "required": ["category"], "additionalProperties": false},
-            {"type": "object", "properties": {"abstain": abstain},
-             "required": ["abstain"], "additionalProperties": false}
-        ]
-    })
-}
-
 fn prepare_for(
     profile: Profile,
     custom: Option<&CustomEndpoint>,
@@ -363,6 +345,23 @@ fn prepare_for(
     {
         return Err(CodecError::RequestLimit);
     }
+    // Only the structured-schema protocols send this object. JSON mode
+    // declares categories in the system message, without allocating it.
+    let schema = || {
+        let mut abstain = json!({"type": "boolean"});
+        if profile == Profile::Local {
+            abstain["enum"] = json!([true]);
+        }
+        json!({
+            "anyOf": [
+                {"type": "object", "properties": {
+                    "category": {"type": "string", "enum": request.categories}},
+                 "required": ["category"], "additionalProperties": false},
+                {"type": "object", "properties": {"abstain": abstain},
+                 "required": ["abstain"], "additionalProperties": false}
+            ]
+        })
+    };
     let (path, payload) = match profile {
         Profile::Local => (
             "/api/chat".to_owned(),
@@ -372,7 +371,7 @@ fn prepare_for(
                     {"role": "system", "content": SYSTEM},
                     {"role": "user", "content": request.text}
                 ],
-                "format": category_schema(request.categories, true),
+                "format": schema(),
                 "stream": false,
                 "think": false,
                 "keep_alive": "5m",
@@ -382,7 +381,7 @@ fn prepare_for(
         Profile::Gemini => {
             let mut generation = json!({
                 "temperature": 0, "candidateCount": 1, "maxOutputTokens": 128,
-                "responseMimeType": "application/json", "responseJsonSchema": category_schema(request.categories, false)
+                "responseMimeType": "application/json", "responseJsonSchema": schema()
             });
             // The PoC exercised this option for Flash-Lite, not every model.
             // Other model capabilities still require separate qualification.

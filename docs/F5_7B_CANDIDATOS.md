@@ -12,3 +12,15 @@ Baseline Linux do commit `2ef9f92`, CI #46 (runner AMD EPYC 7763, dois CPUs virt
 Job Windows/Linux separado compila baseline e candidato na mesma máquina, roda os executáveis alternadamente (AB, BA, AB, BA), exige todas as 21 medições válidas e os oráculos dos programas e da classificação. Reporta mediana das reduções pareadas e faixa dos blocos; percentil 95 por amostra do respectivo executable, não uma promessa de latência de produção. A matriz funcional completa e audit continuam obrigatórias.
 
 Não consolidar um ganho apenas por uma medição isolada. Não afirmar ganho de inferência por uma redução no codec. Candidatos podem ser descartados, separados ou revisados caso não justifiquem o custo.
+
+## Primeira comparação pareada (CI #48, commit 4602368)
+
+| Operação | Linux: redução mediana | Windows: redução mediana |
+|---|---:|---:|
+| Execução verificada, 100 elementos | 1,63% | 6,39% |
+| Execução verificada, 1.000 elementos | -0,79% | 5,16% |
+| Compilação + execução, 1.000 elementos | 0,01% | 3,06% |
+| Codec OpenAI | 39,01% | 37,21% |
+| Codec local | -14,28% | 0,00% |
+
+Os dois jobs pareados concluíram com todos os oráculos. A matriz funcional desta revisão ficou bloqueada por uma linha em branco de formatação, e não é aceite. Outras operações tiveram variação ampla entre blocos, inclusive aquelas cujo código não mudou. O ganho da reutilização de frames não é suficientemente relevante em ambos os sistemas; **descartado**: o interpretador retorna ao código do baseline. A forma final do codec foi reduzida a uma closure preguiçosa, mantendo a mesma construção do schema para os protocolos que precisam dela. Reavaliar sozinha, em nova comparação pareada e matriz completa. Não afirmar melhora do runtime, do decoder XLSX ou da latência dos modelos.
