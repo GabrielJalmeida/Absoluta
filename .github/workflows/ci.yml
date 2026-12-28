@@ -132,10 +132,10 @@ jobs:
           python3 -B -m unittest discover -s tooling/ai-eval -p "test_*.py" -v
           python3 -B scripts/ci/smoke_ai.py
 
-  performance-baseline:
-    name: Performance baseline / ${{ matrix.os }}
+  performance-pair:
+    name: Paired performance / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -144,11 +144,17 @@ jobs:
       run:
         shell: bash
     steps:
-      - name: Checkout exact commit
+      - name: Checkout frozen baseline
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 1
+          ref: 2ef9f921bba0a8b5162cbc4afcfdaf62e629c0d2
+          path: baseline
+      - name: Checkout candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: candidate
       - name: Identify Linux runner
         if: runner.os == 'Linux'
         run: |
@@ -161,12 +167,20 @@ jobs:
         run: |
           Get-CimInstance Win32_Processor | Select-Object Name, NumberOfCores, NumberOfLogicalProcessors
           Get-CimInstance Win32_ComputerSystem | Select-Object TotalPhysicalMemory
-      - name: In-process performance baseline (release, no network)
+      - name: Build both exact release profilers
         run: |
-          rustc --version
-          cargo fetch --locked
-          cargo run -p absoluta-core --example performance_profile --release --locked --offline --quiet
-          cargo run -p absoluta-core --example data_profile --release --locked --offline --quiet
+          for project in baseline candidate; do
+            (cd "$project" && rustc --version && cargo fetch --locked && cargo build -p absoluta-core --example performance_profile --release --locked --offline)
+          done
+      - name: Compare validated results in alternating order (no network)
+        run: |
+          suffix=""
+          python_command=python3
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            suffix=".exe"
+            python_command=python
+          fi
+          "$python_command" -B candidate/scripts/ci/compare_performance.py "baseline/target/release/examples/performance_profile$suffix" "candidate/target/release/examples/performance_profile$suffix"
 
   dependency-audit:
     name: Dependency audit / ubuntu-24.04
