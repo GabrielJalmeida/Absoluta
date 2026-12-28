@@ -103,7 +103,7 @@ pub(super) fn command(mut args: impl Iterator<Item = OsString>) -> ExitCode {
                     profile.protocol()
                 );
             }
-            println!("Inference is not enabled. No models installed or downloaded.");
+            println!("Inference is not enabled. No model download performed.");
             ExitCode::SUCCESS
         }
         Some("profile") => {
