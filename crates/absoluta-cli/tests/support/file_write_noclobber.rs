@@ -1557,3 +1557,55 @@ fn bound_archive_total_cap_never_deletes_or_reuses_any_record() {
         1 + MAX_TOTAL_RETAINED_RUNS + MAX_ARCHIVE_BATCHES
     );
 }
+
+#[test]
+fn bound_live_ai_invocation_is_preflighted_and_seals_file_effects() {
+    use absoluta_core::ai::profile::Profile;
+    use absoluta_core::ai::protocol::{PreparedRequest, ProviderReply};
+    use absoluta_core::ai::runtime::{Limits, LiveSession, LiveTransport, ProviderFailure};
+    struct Fake;
+    impl LiveTransport for Fake {
+        fn exchange(&mut self, request: &PreparedRequest) -> Result<ProviderReply, ProviderFailure> {
+            request
+                .decode_response(br#"{"model":"qwen3:4b-instruct","done":true,"done_reason":"stop","message":{"role":"assistant","content":"{\"category\":\"A\"}"}}"#)
+                .map_err(|_| ProviderFailure::Unavailable)
+        }
+    }
+
+    let fixture = Fixture::new();
+    bound_fixture(
+        &fixture,
+        "read chamados from: \"entrada/chamados.csv\" columns:\n    text id\n    text texto\nclassificados = ai.classify chamados column: \"texto\" into: [\"A\", \"B\"] as: \"categoria\" fallback: \"B\"\nsave classificados to: \"saida/classificados.csv\"\n",
+    );
+    fixture.write("entrada/chamados.csv", "id,texto\n1,synthetic\n");
+    let project = BoundProject::open(&fixture, "projeto/programa.abs").unwrap();
+    let grants = port_grants();
+    let mut console = TestConsole::default();
+    let mut session = LiveSession::new(
+        Profile::Local,
+        Profile::Local,
+        Profile::Local.default_model(),
+        Box::new(Fake),
+        Limits::default(),
+    )
+    .unwrap_or_else(|_| panic!("test session denied"));
+    let report = project
+        .run_with_ai(
+            ExecutionConfig {
+                grants: &grants,
+                ceiling: None,
+                capabilities: CapabilitySet::console(),
+                limits: RuntimeLimits::default(),
+            },
+            &mut console,
+            &mut session,
+        )
+        .unwrap();
+    assert!(report.result.is_ok(), "{:?}", report.result);
+    let output = fs::read_to_string(fixture.project().join("saida/classificados.csv")).unwrap();
+    assert!(output.contains("1,synthetic,A,valid,none"), "{output}");
+    assert_eq!(
+        read_bound_run(&project, 1).run().state(),
+        absoluta_core::file_run::RunRecoveryState::Sealed(RunEnd::Completed)
+    );
+}
