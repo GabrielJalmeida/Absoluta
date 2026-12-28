@@ -117,6 +117,8 @@ fn analysis_command(
     let mut file_grants = absoluta_core::file_scope::FileGrants::default();
     #[cfg(all(feature = "experimental-files", any(windows, unix)))]
     let mut grant_count = 0;
+    #[cfg(all(feature = "experimental-files", any(windows, unix)))]
+    let mut ai_profile = None;
 
     while let Some(option) = args.next() {
         match option.to_str() {
@@ -163,6 +165,23 @@ fn analysis_command(
                 }
                 mode = SyntaxMode::DryRun;
             }
+            Some("--ai") => {
+                #[cfg(all(feature = "experimental-files", any(windows, unix)))]
+                {
+                    if ai_profile.is_some() {
+                        return usage_error("duplicate AI authorization");
+                    }
+                    let Some(value) = args.next() else {
+                        return usage_error("missing AI provider");
+                    };
+                    let Some(profile) = value.to_str().and_then(absoluta_core::ai::profile::Profile::parse) else {
+                        return usage_error("unknown AI provider");
+                    };
+                    ai_profile = Some(profile);
+                }
+                #[cfg(not(all(feature = "experimental-files", any(windows, unix))))]
+                return usage_error("real AI execution is not enabled in this build");
+            }
             Some("--read" | "-r" | "--write" | "-w") => {
                 #[cfg(all(feature = "experimental-files", any(windows, unix)))]
                 {
@@ -201,15 +220,20 @@ fn analysis_command(
     }
 
     #[cfg(all(feature = "experimental-files", any(windows, unix)))]
-    if grant_count != 0 {
+    if grant_count != 0 || ai_profile.is_some() {
         if !matches!(mode, SyntaxMode::Run) || simulation_path.is_some() {
-            return usage_error("filesystem grants require real experimental run");
+            return usage_error(if ai_profile.is_some() {
+                "AI grants require real experimental run"
+            } else {
+                "filesystem grants require real experimental run"
+            });
         }
         return files_run::execute(
             &path,
             format.unwrap_or(DiagnosticFormat::Human),
             policy_path.as_deref(),
             &file_grants,
+            ai_profile,
         );
     }
 
@@ -799,6 +823,7 @@ fn print_help() {
         println!("  files archive FILE.abs  Archive a full sealed batch; preserve originals");
         println!("  FILE.abs -r DIR -w DIR  Experimental controlled local files");
         println!("  --read DIR, --write DIR  Aliases; requires a prepared journal");
+        println!("  FILE.abs --ai local|gemini  Explicit experimental AI provider grant");
     }
 }
 

@@ -300,3 +300,31 @@ fn response_limit_counts_utf8_and_merged_parts() {
         Some(CodecError::ResponseLimit)
     );
 }
+
+#[test]
+fn local_listing_requires_one_exact_local_model_with_a_digest() {
+    use absoluta_core::ai::protocol::local_model_digest;
+    let name = Profile::Local.default_model();
+    let digest = "0".repeat(64);
+    let valid = json!({"models": [{"name": name, "model": name, "size": 42, "digest": digest}]});
+    assert_eq!(local_model_digest(&bytes(&valid), name).unwrap(), digest);
+    for field in ["name", "model", "digest", "size"] {
+        let mut invalid = valid.clone();
+        invalid["models"][0].as_object_mut().unwrap().remove(field);
+        assert!(local_model_digest(&bytes(&invalid), name).is_err());
+    }
+    let mut remote = valid.clone();
+    remote["models"][0]["remote_host"] = json!("example.invalid");
+    assert!(local_model_digest(&bytes(&remote), name).is_err());
+    let mut duplicate = valid.clone();
+    duplicate["models"].as_array_mut().unwrap().push(valid["models"][0].clone());
+    assert!(local_model_digest(&bytes(&duplicate), name).is_err());
+}
+
+#[test]
+fn gemini_reply_must_match_the_selected_model_family() {
+    let p = prepared(Profile::Gemini, 64);
+    let mut reply = gemini("{}");
+    reply["modelVersion"] = json!("gemini-other");
+    assert_eq!(p.decode_response(&bytes(&reply)).err(), Some(CodecError::UnexpectedModel));
+}

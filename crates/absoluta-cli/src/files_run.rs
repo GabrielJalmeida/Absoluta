@@ -3,9 +3,12 @@
 use std::path::Path;
 use std::process::ExitCode;
 
+use absoluta_cli::ai_transport::HttpTransport;
+use absoluta_core::ai::profile::Profile;
+use absoluta_core::ai::runtime::{Limits, LiveSession};
 use absoluta_cli::file_adapter::{ControlledProject, ExecutionConfig};
 use absoluta_core::file_scope::FileGrants;
-use absoluta_core::{Diagnostic, SourceFile};
+use absoluta_core::{Diagnostic, DiagnosticCode, SourceFile};
 
 use crate::files_admin::{adapter_diagnostic, open_anchor, select_source};
 use crate::policy::{self, Authority};
@@ -16,6 +19,7 @@ pub(crate) fn execute(
     format: DiagnosticFormat,
     policy_path: Option<&Path>,
     grants: &FileGrants,
+    ai_profile: Option<Profile>,
 ) -> ExitCode {
     let selected = match select_source(path.as_os_str()) {
         Ok(selected) => selected,
@@ -35,6 +39,15 @@ pub(crate) fn execute(
         },
     };
 
+    // A selected policy without an approved AI section cannot authorize
+    // real AI, even when the operator passes a matching --ai grant.
+    if ai_profile.is_some() && policy_path.is_some() {
+        return failure(path, format, None, ai_denied("selected policy does not authorize AI"));
+    }
+    let mut ai = match ai_profile.map(prepare_ai).transpose() {
+        Ok(ai) => ai,
+        Err(error) => return failure(path, format, None, error),
+    };
     let anchor = match open_anchor() {
         Ok(anchor) => anchor,
         Err(error) => return failure(path, format, None, adapter_diagnostic(error)),
@@ -51,15 +64,16 @@ pub(crate) fn execute(
     };
 
     let mut host = StdoutHost;
-    let result = project.run(
-        ExecutionConfig {
-            grants,
-            ceiling: ceiling.as_ref(),
-            capabilities: authority.capabilities,
-            limits: authority.limits,
-        },
-        &mut host,
-    );
+    let config = ExecutionConfig {
+        grants,
+        ceiling: ceiling.as_ref(),
+        capabilities: authority.capabilities,
+        limits: authority.limits,
+    };
+    let result = match ai.as_mut() {
+        Some(session) => project.run_with_ai(config, &mut host, session),
+        None => project.run(config, &mut host),
+    };
     match result {
         Ok(report) => match report.result {
             Ok(()) => ExitCode::SUCCESS,
@@ -84,4 +98,22 @@ fn failure(
         SyntaxMode::Run,
         &[],
     )
+}
+
+fn ai_denied(message: &str) -> Diagnostic {
+    Diagnostic::error(DiagnosticCode::CapabilityDenied, message, None)
+}
+
+fn prepare_ai(profile: Profile) -> Result<LiveSession, Diagnostic> {
+    let model = crate::ai_profiles::authorized_model(profile).map_err(ai_denied)?;
+    // Read only the selected provider's named environment variable; never
+    // include the value in diagnostics or argv. No request occurs here.
+    let key = profile
+        .credential_env()
+        .map(|variable| std::env::var(variable).map_err(|_| ai_denied("AI credential unavailable")))
+        .transpose()?;
+    let transport = HttpTransport::new(profile, profile, key.as_deref())
+        .map_err(|_| ai_denied("AI transport configuration denied"))?;
+    LiveSession::new(profile, profile, &model, Box::new(transport), Limits::default())
+        .map_err(|_| ai_denied("AI session unavailable"))
 }

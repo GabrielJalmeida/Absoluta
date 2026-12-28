@@ -131,6 +131,15 @@ fn load_preference(dir: &Path) -> Result<Option<Preference>, &'static str> {
     Preference::parse(&bytes).map(Some)
 }
 
+#[cfg(all(feature = "experimental-files", any(windows, unix)))]
+pub(super) fn authorized_model(profile: Profile) -> Result<String, &'static str> {
+    let preference = load_preference(&preference_dir()?)?.unwrap_or_default();
+    if preference.profile != profile {
+        return Err("AI grant must match the selected preference");
+    }
+    Ok(preference.model)
+}
+
 fn save_preference(dir: &Path, preference: &Preference) -> Result<(), &'static str> {
     if !directory_present(dir)? {
         fs::create_dir_all(dir).map_err(|_| "unable to create AI preference directory")?;
@@ -180,11 +189,11 @@ fn show_preference(preference: &Preference) {
     println!("Origin: {}", profile.origin());
     if let Some(variable) = profile.credential_env() {
         println!("Credential variable: {variable} (not read)");
-        println!("Remote consent required for future execution.");
+        println!("Remote consent required for each real execution.");
     } else {
         println!("Credential: none; local server required.");
     }
-    println!("Inference is not enabled. No provider requests made.");
+    println!("Inference is not enabled by this command. No provider requests made.");
 }
 
 fn set_preference(mut args: impl Iterator<Item = OsString>) -> Result<Preference, &'static str> {
@@ -236,7 +245,7 @@ pub(super) fn command(verb: &str, mut args: impl Iterator<Item = OsString>) -> E
                     profile.protocol()
                 );
             }
-            println!("Inference is not enabled. No model download performed.");
+            println!("Inference is not enabled by this command. No model download performed.");
             ExitCode::SUCCESS
         }
         "set" => match set_preference(args) {

@@ -152,7 +152,7 @@ fn invalid_requests_preserve_existing_preference_and_do_not_echo_values() {
         &["set", "ai", "local", "--model", "model:cloud"],
         &["set", "ai", "gemini", "--model", "https://INVALID_SENTINEL"],
         &["set", "ai", "gemini", "--key", SECRET],
-        &["run", "missing.abs", "--ai", "gemini"],
+        &["run", "missing.abs", "--ai", "INVALID_SENTINEL"],
     ] {
         usage_error(dir.run(args));
         assert_eq!(fs::read(dir.config()).unwrap(), original);
@@ -194,4 +194,31 @@ fn symlink_preference_is_not_read_or_replaced() {
     usage_error(dir.run(&["set", "ai", "gemini"]));
     assert_eq!(fs::read(&target).unwrap(), b"preserve me");
     assert!(fs::symlink_metadata(dir.config()).unwrap().is_symlink());
+}
+
+#[cfg(all(feature = "experimental-files", any(windows, unix)))]
+#[test]
+fn live_authorization_denial_never_invokes_provider() {
+    let dir = TestDir::new();
+    fs::write(dir.0.join("example.abs"), b"").unwrap();
+    success(dir.run(&["set", "ai", "local"]));
+    let mismatch = dir.run(&["example.abs", "--ai", "gemini"]);
+    assert!(!mismatch.status.success());
+    assert!(String::from_utf8_lossy(&mismatch.stderr).contains("ABS-CAP-001"));
+    assert!(mismatch.stdout.is_empty());
+    success(dir.run(&["set", "ai", "gemini"]));
+    let missing = Command::new(env!("CARGO_BIN_EXE_absoluta"))
+        .current_dir(&dir.0)
+        .env("APPDATA", &dir.0)
+        .env("XDG_CONFIG_HOME", &dir.0)
+        .env("HOME", &dir.0)
+        .env_remove("GEMINI_API_KEY")
+        .args(["example.abs", "--ai", "gemini"])
+        .output()
+        .unwrap();
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("ABS-CAP-001"));
+    assert!(missing.stdout.is_empty());
+    usage_error(dir.run(&["check", "example.abs", "--ai", "gemini"]));
+    usage_error(dir.run(&["example.abs", "--ai", "gemini", "--ai", "gemini"]));
 }
