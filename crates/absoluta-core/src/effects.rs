@@ -312,6 +312,22 @@ where
         // No wildcard: new expression kinds must explicitly define how
         // their children and effects participate in analysis.
         match &expression.kind {
+            CheckedExprKind::Inspect { path, spec } => {
+                self.expression(path, condition)?;
+                (self.visit_call)(
+                    self.frame,
+                    Builtin::Read,
+                    std::slice::from_ref(path.as_ref()),
+                    expression.span,
+                    spec.target(),
+                )?;
+                for &effect in Builtin::Read.spec().effects {
+                    self.record(effect, condition, expression.span);
+                }
+            }
+            CheckedExprKind::ShowDocument { .. } => {
+                self.record(Effect::ConsoleWrite, condition, expression.span);
+            }
             CheckedExprKind::TableRead {
                 path, separator, ..
             } => {
@@ -326,6 +342,19 @@ where
                     } else {
                         TableTarget::ReadDefault
                     },
+                )?;
+                for &effect in Builtin::Read.spec().effects {
+                    self.record(effect, condition, expression.span);
+                }
+            }
+            CheckedExprKind::TableReadXlsx { path, .. } => {
+                self.expression(path, condition)?;
+                (self.visit_call)(
+                    self.frame,
+                    Builtin::Read,
+                    std::slice::from_ref(path.as_ref()),
+                    expression.span,
+                    TableTarget::ReadXlsx,
                 )?;
                 for &effect in Builtin::Read.spec().effects {
                     self.record(effect, condition, expression.span);

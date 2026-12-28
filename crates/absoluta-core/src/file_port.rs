@@ -12,6 +12,8 @@ use crate::source::Span;
 pub use crate::interpreter::run_program_with_file_port;
 
 /// Pure preflight for the trusted host before reserving a durable run.
+/// Legacy text-only preflight. Use preflight_file_access_with_xlsx for a
+/// trusted adapter which explicitly implements XLSX binary reads.
 /// No adapter/OS access; execution still independently recomputes its
 /// private call-site proof. Success is not physical containment evidence.
 pub fn preflight_file_access(
@@ -21,7 +23,22 @@ pub fn preflight_file_access(
     ceiling: Option<&FileGrants>,
 ) -> Result<(), Diagnostic> {
     program.require_file_port_execution()?;
-    crate::file_sim::preflight_file_targets(program, capabilities, grants, ceiling).map(|_| ())
+    crate::file_sim::preflight_file_targets(program, capabilities, grants, ceiling, false)
+        .map(|_| ())
+}
+
+/// Pure preflight for a host that supplies XLSX support. Still requires all
+/// concrete grants and policy ceilings. The evaluator independently checks
+/// the actual port's supports_xlsx() before any effect.
+pub fn preflight_file_access_with_xlsx(
+    program: &CheckedProgram,
+    capabilities: CapabilitySet,
+    grants: &FileGrants,
+    ceiling: Option<&FileGrants>,
+) -> Result<(), Diagnostic> {
+    program.require_file_port_execution()?;
+    crate::file_sim::preflight_file_targets(program, capabilities, grants, ceiling, true)
+        .map(|_| ())
 }
 
 const MAX_WRITE_BYTES: usize = 1024 * 1024;
@@ -45,6 +62,22 @@ pub enum FilePortError {
 pub trait ExperimentalFilePort {
     fn read_text(&mut self, path: &RelativePath, max_bytes: usize)
     -> Result<String, FilePortError>;
+    // Existing text-only implementations remain source compatible and fail
+    // closed at preflight, even for XLSX sites in unselected branches.
+    fn supports_xlsx(&self) -> bool {
+        false
+    }
+
+    /// Trusted host must return the complete bounded raw workbook snapshot,
+    /// not decoded text, partial bytes, a path, or another file.
+    fn read_xlsx(
+        &mut self,
+        _path: &RelativePath,
+        _max_bytes: usize,
+    ) -> Result<Vec<u8>, FilePortError> {
+        Err(FilePortError::Denied)
+    }
+
     fn write_new(&mut self, path: &RelativePath, text: &str) -> Result<(), FilePortError>;
 }
 
@@ -152,36 +185,65 @@ impl<'a> FilePortSession<'a> {
             span,
         )
     }
-}
-
-impl FileAccess for FilePortSession<'_> {
-    fn read(&mut self, path: &str, max_bytes: usize, span: Span) -> Result<String, Diagnostic> {
+    // Both payload variants share one Core budget, one journal and the same
+    // concrete authorization. The adapter accounts separately for actual IO.
+    fn read_payload<T: AsRef<[u8]>>(
+        &mut self,
+        path: &str,
+        max_bytes: usize,
+        span: Span,
+        read: impl FnOnce(
+            &mut dyn ExperimentalFilePort,
+            &RelativePath,
+            usize,
+        ) -> Result<T, FilePortError>,
+    ) -> Result<T, Diagnostic> {
         let path = self.target(FileOperation::Read, path, span)?;
         self.record(FileOperation::Read, span, |state| {
             let mut attempt = state
                 .read_budget
                 .begin(max_bytes)
                 .map_err(|_| FilePortError::Limit)?;
-            let text = state
-                .config
-                .port
-                .read_text(&path, attempt.payload_limit())?;
+            let payload = read(state.config.port, &path, attempt.payload_limit())?;
             // The adapter physically accounts for every byte observed,
             // including on failure. The Core separately checks returned data.
-            if text.len() > attempt.payload_limit() {
+            let size = payload.as_ref().len();
+            if size > attempt.payload_limit() {
                 return Err(FilePortError::Unknown);
             }
             let capacity = attempt.next_capacity(usize::MAX);
             attempt
-                .record_read(text.len(), capacity)
+                .record_read(size, capacity)
                 .map_err(|_| FilePortError::Unknown)?;
-            if !text.is_empty() {
+            if size != 0 {
                 let capacity = attempt.next_capacity(1);
                 attempt
                     .record_read(0, capacity)
                     .map_err(|_| FilePortError::Unknown)?;
             }
-            Ok(text)
+            Ok(payload)
+        })
+    }
+}
+
+impl FileAccess for FilePortSession<'_> {
+    fn read(&mut self, path: &str, max_bytes: usize, span: Span) -> Result<String, Diagnostic> {
+        self.read_payload(path, max_bytes, span, |port, path, limit| {
+            port.read_text(path, limit)
+        })
+    }
+
+    fn read_xlsx(
+        &mut self,
+        path: &str,
+        max_bytes: usize,
+        span: Span,
+    ) -> Result<Vec<u8>, Diagnostic> {
+        if !path.ends_with(".xlsx") {
+            return Err(failure(FilePortError::Denied, span));
+        }
+        self.read_payload(path, max_bytes, span, |port, path, limit| {
+            port.read_xlsx(path, limit)
         })
     }
 

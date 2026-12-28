@@ -291,14 +291,32 @@ impl ReadSession {
         self.read_at_boundaries(name, limit, |_, _| {})
     }
 
-    // The callback is a deterministic integration-test fixture mutator,
-    // never a language feature. It runs precisely at the two boundaries.
+    pub(super) fn read_xlsx(&mut self, name: &str, limit: usize) -> Result<Vec<u8>, ReadFailure> {
+        if !name.ends_with(".xlsx") {
+            return Err(ReadFailure::InvalidPath);
+        }
+        self.read_bytes_at_boundaries(name, limit, |_, _| {})
+    }
+
     fn read_at_boundaries(
         &mut self,
         name: &str,
         limit: usize,
-        mut boundary: impl FnMut(Boundary, &MetadataBudget),
+        boundary: impl FnMut(Boundary, &MetadataBudget),
     ) -> Result<String, ReadFailure> {
+        String::from_utf8(self.read_bytes_at_boundaries(name, limit, boundary)?)
+            .map_err(|_| ReadFailure::InvalidUtf8)
+    }
+
+    // Text and XLSX share the same pinned scope, verified handles, byte
+    // counters, metadata budget and before/after checks, without reopening
+    // a path to obtain payload. The callback is only a test fixture mutator.
+    fn read_bytes_at_boundaries(
+        &mut self,
+        name: &str,
+        limit: usize,
+        mut boundary: impl FnMut(Boundary, &MetadataBudget),
+    ) -> Result<Vec<u8>, ReadFailure> {
         let Self {
             project,
             device,
@@ -358,7 +376,7 @@ impl ReadSession {
             return Err(ReadFailure::UnsafeObject);
         }
         verify()?;
-        String::from_utf8(bytes).map_err(|_| ReadFailure::InvalidUtf8)
+        Ok(bytes)
     }
 }
 

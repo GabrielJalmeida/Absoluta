@@ -1,9 +1,12 @@
 //! Pure table runtime, deliberately disconnected from script effects.
 //! Trusted callers supply bytes; no paths, file handles, or grants enter here.
 
+use crate::syntax::DocumentView;
 use crate::table::{
-    Cell, DataError, ErrorKind, JsonError, JsonErrorKind, MAX_CELLS, MAX_INPUT_BYTES, MAX_ROWS,
-    Schema, Separator, Table, read_csv, read_json, save_csv_bounded, save_json_bounded,
+    Cell, DataError, ErrorKind, JsonError, JsonErrorKind, MAX_CELLS, MAX_COLUMNS, MAX_INPUT_BYTES,
+    MAX_NAME_BYTES, MAX_ROWS, PreviewKind, Schema, Separator, Table, TablePreview, WorkbookPreview,
+    XlsxError, declared_expansion, inspect_csv, inspect_json, inspect_xlsx, read_csv, read_json,
+    read_xlsx, save_csv_bounded, save_json_bounded,
 };
 use std::fmt;
 use std::sync::Arc;
@@ -56,8 +59,10 @@ pub enum TableRuntimeError {
     WorkLimit,
     OutputLimit,
     ForeignValue,
+    InvalidDocumentView,
     Data(DataError),
     Json(JsonError),
+    Xlsx(XlsxError),
 }
 
 impl From<DataError> for TableRuntimeError {
@@ -72,17 +77,52 @@ impl From<JsonError> for TableRuntimeError {
     }
 }
 
+impl From<XlsxError> for TableRuntimeError {
+    fn from(error: XlsxError) -> Self {
+        Self::Xlsx(error)
+    }
+}
+
 impl fmt::Display for TableRuntimeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Data(error) => fmt::Display::fmt(error, f),
             Self::Json(error) => fmt::Display::fmt(error, f),
+            Self::Xlsx(error) => fmt::Display::fmt(error, f),
             other => write!(f, "{other:?}"),
         }
     }
 }
 
 impl std::error::Error for TableRuntimeError {}
+
+// Immutable inspection backing; no typed table operations can consume it.
+enum DocumentData {
+    Table(TablePreview),
+    Workbook(WorkbookPreview),
+}
+
+struct DocumentStorage {
+    owner: Arc<()>,
+    data: DocumentData,
+    // Conservative logical cost for bounded rendering.
+    size: usize,
+}
+
+pub struct DocumentValue(Arc<DocumentStorage>);
+
+impl PartialEq for DocumentValue {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for DocumentValue {}
+
+impl fmt::Debug for DocumentValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("DocumentValue(..)")
+    }
+}
 
 struct Storage {
     owner: Arc<()>,
@@ -293,6 +333,187 @@ impl TableRuntime {
         Ok(self.wrap(read_json(input, schema)?))
     }
 
+    /// Reserve logical cost before any DEFLATE/XML processing. The verified
+    /// ZIP envelope bounds expansion; metadata never substitutes for actual
+    /// decompressed length, CRC or the codec's own cell and event limits.
+    pub fn decode_xlsx(
+        &mut self,
+        input: &[u8],
+        sheet: &str,
+        schema: Schema,
+    ) -> Result<TableValue, TableRuntimeError> {
+        self.begin()?;
+        if input.len() > MAX_INPUT_BYTES {
+            return Err(TableRuntimeError::InputLimit);
+        }
+        take(
+            &mut self.remaining.input_bytes,
+            input.len(),
+            TableRuntimeError::InputLimit,
+        )?;
+        // Bound the framing check before it runs. It does not decompress.
+        self.work(input.len())?;
+        let expanded = declared_expansion(input)?;
+
+        let width = schema.columns().len();
+        // A real row requires at least the literal "<row" in its XML.
+        // Using four bytes is a conservative upper bound, not a row count.
+        let rows = (expanded / 4).min(MAX_ROWS).min(MAX_CELLS / width);
+        // Shared strings can be referenced repeatedly. Reserve the codec's
+        // full independent 1 MiB copied-text ceiling, not the ZIP byte count.
+        let reservation = estimate(&schema, rows, MIB);
+        // Retained XML + decoded XML resources + logical shared-string metadata
+        // (each physical entry requires bytes) + intermediate row storage.
+        // This is deliberately conservative logical accounting, not RSS.
+        let scratch = 2 * expanded + 32 * (expanded / 2).min(MAX_CELLS) + reservation;
+        self.work(8 * expanded + 4 * reservation + scratch)?;
+        self.materialize(reservation + scratch)?;
+        Ok(self.wrap(read_xlsx(input, sheet, schema)?))
+    }
+
+    // The sample is bounded independently of input length. Account for
+    // headers, observed categories, row/cell metadata and UTF-8 prefixes.
+    const DOCUMENT_RESERVATION: usize = 1024
+        + MAX_COLUMNS * (128 + MAX_NAME_BYTES)
+        + PREVIEW_ROWS * (32 + MAX_COLUMNS * (64 + PREVIEW_TEXT_BYTES))
+        + 32 * (64 + MAX_NAME_BYTES);
+
+    fn inspect_input(&mut self, input: &[u8]) -> Result<(), TableRuntimeError> {
+        self.begin()?;
+        if input.len() > MAX_INPUT_BYTES {
+            return Err(TableRuntimeError::InputLimit);
+        }
+        take(
+            &mut self.remaining.input_bytes,
+            input.len(),
+            TableRuntimeError::InputLimit,
+        )?;
+        self.work(input.len())?;
+        Ok(())
+    }
+
+    fn document(&self, data: DocumentData) -> DocumentValue {
+        // No payload copies: codecs transfer their bounded previews.
+        fn measure_preview(table: &TablePreview) -> usize {
+            256 + table
+                .columns
+                .iter()
+                .map(|c| 128 + c.name.len())
+                .sum::<usize>()
+                + table
+                    .rows
+                    .iter()
+                    .map(|row| 32 + row.iter().map(|c| 64 + c.text.len()).sum::<usize>())
+                    .sum::<usize>()
+        }
+        let size = match &data {
+            DocumentData::Table(table) => measure_preview(table),
+            DocumentData::Workbook(book) => {
+                256 + book
+                    .sheets
+                    .iter()
+                    .map(|name| 64 + name.len())
+                    .sum::<usize>()
+                    + book.table.as_ref().map_or(0, measure_preview)
+            }
+        };
+        DocumentValue(Arc::new(DocumentStorage {
+            owner: Arc::clone(&self.owner),
+            data,
+            size,
+        }))
+    }
+
+    pub(crate) fn inspect_csv(
+        &mut self,
+        input: &[u8],
+        separator: Separator,
+    ) -> Result<DocumentValue, TableRuntimeError> {
+        self.inspect_input(input)?;
+        // Scanner origins, temporary records and bounded sample.
+        self.materialize(Self::DOCUMENT_RESERVATION + 3 * input.len() + 32 * MAX_ROWS)?;
+        self.work(8 * input.len() + Self::DOCUMENT_RESERVATION)?;
+        Ok(self.document(DocumentData::Table(inspect_csv(input, separator)?)))
+    }
+
+    pub(crate) fn inspect_json(
+        &mut self,
+        input: &[u8],
+    ) -> Result<DocumentValue, TableRuntimeError> {
+        self.inspect_input(input)?;
+        // Key equality and duplicate checks are bounded by 128 fields.
+        self.materialize(Self::DOCUMENT_RESERVATION + 4 * input.len() + 32 * MAX_ROWS)?;
+        self.work(64 * input.len() + Self::DOCUMENT_RESERVATION)?;
+        Ok(self.document(DocumentData::Table(inspect_json(input)?)))
+    }
+
+    pub(crate) fn inspect_xlsx(
+        &mut self,
+        input: &[u8],
+        sheet: Option<&str>,
+    ) -> Result<DocumentValue, TableRuntimeError> {
+        self.inspect_input(input)?;
+        let expanded = declared_expansion(input)?;
+        let scratch = 2 * expanded + 32 * (expanded / 2).min(MAX_CELLS) + MIB;
+        self.materialize(Self::DOCUMENT_RESERVATION + scratch)?;
+        self.work(8 * expanded + scratch + Self::DOCUMENT_RESERVATION)?;
+        Ok(self.document(DocumentData::Workbook(inspect_xlsx(input, sheet)?)))
+    }
+
+    pub(crate) fn share_document(
+        &mut self,
+        value: &DocumentValue,
+    ) -> Result<DocumentValue, TableRuntimeError> {
+        self.begin()?;
+        if !Arc::ptr_eq(&self.owner, &value.0.owner) {
+            return Err(TableRuntimeError::ForeignValue);
+        }
+        self.work(1)?;
+        self.materialize(32)?;
+        Ok(DocumentValue(Arc::clone(&value.0)))
+    }
+
+    pub(crate) fn show_document(
+        &mut self,
+        value: &DocumentValue,
+        view: DocumentView,
+        max_bytes: usize,
+    ) -> Result<String, TableRuntimeError> {
+        self.begin()?;
+        if !Arc::ptr_eq(&self.owner, &value.0.owner) {
+            return Err(TableRuntimeError::ForeignValue);
+        }
+        self.work(4 * value.0.size)?;
+        let mut preview = Preview {
+            text: String::new(),
+            limit: self.remaining.output_bytes.min(max_bytes),
+        };
+        match (&value.0.data, view) {
+            (DocumentData::Workbook(book), DocumentView::Sheets) => {
+                preview.names(book.sheets.iter().map(String::as_str))?;
+            }
+            (DocumentData::Workbook(book), DocumentView::Preview) if book.table.is_none() => {
+                preview.names(book.sheets.iter().map(String::as_str))?;
+            }
+            (data, view) => {
+                let table = match data {
+                    DocumentData::Table(table) => Some(table),
+                    DocumentData::Workbook(book) => book.table.as_ref(),
+                }
+                .ok_or(TableRuntimeError::InvalidDocumentView)?;
+                match view {
+                    DocumentView::Columns => {
+                        preview.names(table.columns.iter().map(|c| c.name.as_str()))?
+                    }
+                    DocumentView::Preview => preview.document_table(table)?,
+                    DocumentView::Sheets => return Err(TableRuntimeError::InvalidDocumentView),
+                }
+            }
+        }
+        self.output(preview.text.len())?;
+        Ok(preview.text)
+    }
+
     pub fn share(&mut self, value: &TableValue) -> Result<TableValue, TableRuntimeError> {
         self.begin()?;
         self.own(value)?;
@@ -326,6 +547,7 @@ impl TableRuntime {
             .ok_or(TableRuntimeError::Data(DataError {
                 kind: ErrorKind::UnknownColumn,
                 origin: None,
+                worksheet_row: None,
                 column: None,
             }))?;
         // At worst every row matches. Copy counts include text payload and
@@ -373,6 +595,7 @@ impl TableRuntime {
                     .ok_or(TableRuntimeError::Data(DataError {
                         kind: ErrorKind::CodecDisagreement,
                         origin: None,
+                        worksheet_row: None,
                         column: None,
                     }))? {
                     Cell::Text(text) => preview.cell(text)?,
@@ -471,6 +694,76 @@ impl Preview {
         }
         self.text.push_str(part);
         Ok(())
+    }
+
+    fn quoted(&mut self, text: &str, truncated: bool) -> Result<(), TableRuntimeError> {
+        self.push("\"")?;
+        let mut buffer = [0; 4];
+        for ch in text.chars() {
+            for escaped in ch.escape_debug() {
+                self.push(escaped.encode_utf8(&mut buffer))?;
+            }
+        }
+        self.push("\"")?;
+        if truncated {
+            self.push("…")?;
+        }
+        Ok(())
+    }
+
+    fn names<'a>(&mut self, names: impl Iterator<Item = &'a str>) -> Result<(), TableRuntimeError> {
+        self.push("[")?;
+        for (i, name) in names.enumerate() {
+            if i != 0 {
+                self.push(", ")?;
+            }
+            self.quoted(name, false)?;
+        }
+        self.push("]\n")
+    }
+
+    fn document_table(&mut self, table: &TablePreview) -> Result<(), TableRuntimeError> {
+        if !table.columns.is_empty() {
+            for (i, column) in table.columns.iter().enumerate() {
+                if i != 0 {
+                    self.push("\t")?;
+                }
+                self.quoted(&column.name, false)?;
+            }
+            self.push("\n")?;
+        }
+        for row in &table.rows {
+            for (i, cell) in row.iter().enumerate() {
+                if i != 0 {
+                    self.push("\t")?;
+                }
+                match cell.kind {
+                    PreviewKind::Raw | PreviewKind::Text => {
+                        self.quoted(&cell.text, cell.truncated)?
+                    }
+                    PreviewKind::Bool | PreviewKind::Null | PreviewKind::Number => {
+                        if cell
+                            .text
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+                        {
+                            self.push(&cell.text)?;
+                            if cell.truncated {
+                                self.push("…")?;
+                            }
+                        } else {
+                            self.quoted(&cell.text, cell.truncated)?;
+                        }
+                    }
+                }
+            }
+            self.push("\n")?;
+        }
+        self.push(&format!(
+            "Rows: {} (showing {})\n",
+            table.total_rows,
+            table.rows.len()
+        ))
     }
 
     fn cell(&mut self, text: &str) -> Result<(), TableRuntimeError> {

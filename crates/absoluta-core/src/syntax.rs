@@ -152,8 +152,27 @@ pub struct ColumnDecl {
     pub name_span: Span,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DocumentView {
+    Preview,
+    Columns,
+    Sheets,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum StmtKind {
+    Inspect {
+        name: String,
+        name_span: Span,
+        path: Box<Expr>,
+        separator: Option<Box<Expr>>,
+        sheet: Option<Box<Expr>>,
+    },
+    ShowDocument {
+        name: String,
+        name_span: Span,
+        view: DocumentView,
+    },
     /// Table read binding. Its schema is syntax, not a runtime object or block.
     ReadTable {
         name: String,
@@ -161,6 +180,15 @@ pub enum StmtKind {
         from_span: Span,
         path: Box<Expr>,
         separator: Option<Box<Expr>>,
+        columns: Vec<ColumnDecl>,
+    },
+    /// XLSX read binding with explicit sheet and typed columns.
+    ReadTableXlsx {
+        name: String,
+        name_span: Span,
+        from_span: Span,
+        path: Box<Expr>,
+        sheet: Box<Expr>,
         columns: Vec<ColumnDecl>,
     },
     /// File read binding. The path is evaluated before introducing the name.

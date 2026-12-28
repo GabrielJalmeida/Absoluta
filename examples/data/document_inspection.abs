@@ -1,0 +1,12 @@
+inspect clientes from: "entrada/clientes.xlsx"
+show clientes sheets
+
+inspect clientes from: "entrada/clientes.xlsx" sheet: "Clientes"
+show clientes columns
+show clientes
+
+inspect clientes from: "entrada/clientes.csv"
+show clientes columns
+
+inspect clientes from: "entrada/clientes.json"
+show clientes

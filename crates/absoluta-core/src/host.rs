@@ -140,6 +140,14 @@ impl<T> EffectOutcome<T> {
 pub(crate) trait FileAccess {
     fn read(&mut self, path: &str, max_bytes: usize, span: Span) -> Result<String, Diagnostic>;
     fn save(&mut self, path: &str, text: String, span: Span) -> Result<(), Diagnostic>;
+
+    // This is called only at an authorized typed XLSX read or inspection site.
+    fn read_xlsx(
+        &mut self,
+        path: &str,
+        max_bytes: usize,
+        span: Span,
+    ) -> Result<Vec<u8>, Diagnostic>;
 }
 
 impl FileAccess for crate::file_sim::FileSimulation {
@@ -149,6 +157,15 @@ impl FileAccess for crate::file_sim::FileSimulation {
 
     fn save(&mut self, path: &str, text: String, span: Span) -> Result<(), Diagnostic> {
         crate::file_sim::FileSimulation::save(self, path, text, span)
+    }
+
+    fn read_xlsx(
+        &mut self,
+        path: &str,
+        max_bytes: usize,
+        span: Span,
+    ) -> Result<Vec<u8>, Diagnostic> {
+        crate::file_sim::FileSimulation::read_binary_fixture(self, path, max_bytes, span)
     }
 }
 
@@ -205,6 +222,24 @@ impl<'a, H: RuntimeHost> AuthorizedHost<'a, H> {
         })?;
         plan.authorize(crate::file_scope::FileOperation::Read, path, origin)?;
         files.read(path, max_bytes, origin)
+    }
+
+    pub(crate) fn read_xlsx(
+        &mut self,
+        path: &str,
+        max_bytes: usize,
+        origin: Span,
+    ) -> Result<Vec<u8>, Diagnostic> {
+        self.require_files(origin)?;
+        let (files, plan) = self.files.as_mut().ok_or_else(|| {
+            Diagnostic::error(
+                DiagnosticCode::InternalError,
+                "missing file session",
+                Some(origin),
+            )
+        })?;
+        plan.authorize_xlsx(path, origin)?;
+        files.read_xlsx(path, max_bytes, origin)
     }
 
     pub(crate) fn save_file(

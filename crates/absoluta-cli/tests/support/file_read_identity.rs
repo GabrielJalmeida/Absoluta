@@ -449,3 +449,50 @@ fn metadata_exhaustion_at_final_verification_disallows_payload() {
         FileReadLimits::default().max_total_read_bytes - "fixture".len()
     );
 }
+
+#[test]
+fn binary_and_text_reads_share_physical_attempt_and_byte_budget() {
+    let f = Fixture::new();
+    f.write("entrada/text.txt", "abc");
+    let raw = [0x50, 0x4b, 0xff, 0x00];
+    fs::write(f.project().join("entrada/raw.xlsx"), raw).unwrap();
+    let mut pinned = budgeted_session(&f, 16, 8, 4);
+    assert_eq!(pinned.read("entrada/text.txt", 16).unwrap(), "abc");
+    assert_eq!(pinned.read_xlsx("entrada/raw.xlsx", 16).unwrap(), raw);
+    assert_eq!(pinned.budget.remaining_bytes(), 1);
+    assert_eq!(pinned.budget.remaining_attempts(), 2);
+    assert_eq!(
+        pinned.read_xlsx("entrada/raw.xlsx", 16),
+        Err(ReadFailure::Limit)
+    );
+}
+
+#[test]
+fn binary_read_discards_payload_when_leaf_is_replaced_after_read() {
+    let f = Fixture::new();
+    let original = [0xff, 0x00, 0x50, 0x4b];
+    let path = f.project().join("entrada/raw.xlsx");
+    fs::write(&path, original).unwrap();
+    let mut pinned = session(&f);
+    let mut moved = false;
+    let result = pinned.read_bytes_at_boundaries("entrada/raw.xlsx", 100, |stage, _work| {
+        if stage == Boundary::AfterRead {
+            moved = move_fixture(&path, &f.0.join("fora/moved.xlsx"));
+            if moved {
+                fs::write(&path, [1, 2, 3, 4]).unwrap();
+            }
+        }
+    });
+    assert_eq!(
+        pinned.budget.remaining_bytes(),
+        FileReadLimits::default().max_total_read_bytes - original.len()
+    );
+    if moved {
+        assert!(matches!(
+            result,
+            Err(ReadFailure::UnsafeObject | ReadFailure::Unavailable)
+        ));
+    } else {
+        assert_eq!(result.unwrap(), original);
+    }
+}

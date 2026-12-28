@@ -214,6 +214,7 @@ fn target_choices(arg: &CheckedExpr, slots: &[PathOrigin]) -> Result<Rc<Vec<Stri
 struct Site {
     span: Span,
     operation: FileOperation,
+    target: TableTarget,
     paths: Rc<Vec<String>>,
 }
 
@@ -227,12 +228,17 @@ impl FileTargetPlan {
         &mut self,
         operation: FileOperation,
         span: Span,
+        target: TableTarget,
         paths: Rc<Vec<String>>,
     ) -> Result<(), Diagnostic> {
         let key = (span.start_byte(), span.end_byte());
         if let Some(site) = self.sites.get(&key) {
             // The effect traversal can revisit a function on a stronger route.
-            if site.span != span || site.operation != operation || site.paths != paths {
+            if site.span != span
+                || site.operation != operation
+                || site.target != target
+                || site.paths != paths
+            {
                 return Err(error(
                     DiagnosticCode::InternalError,
                     "inconsistent file target plan",
@@ -245,11 +251,31 @@ impl FileTargetPlan {
                 Site {
                     span,
                     operation,
+                    target,
                     paths,
                 },
             );
         }
         Ok(())
+    }
+
+    pub(crate) fn authorize_xlsx(&self, raw: &str, span: Span) -> Result<(), Diagnostic> {
+        self.authorize(FileOperation::Read, raw, span)?;
+        if raw.ends_with(".xlsx")
+            && self
+                .sites
+                .get(&(span.start_byte(), span.end_byte()))
+                .is_some_and(|site| {
+                    matches!(
+                        site.target,
+                        TableTarget::ReadXlsx | TableTarget::InspectDefault
+                    )
+                })
+        {
+            Ok(())
+        } else {
+            Err(denied(span))
+        }
     }
 
     pub(crate) fn authorize(
@@ -294,6 +320,7 @@ pub(crate) fn preflight_file_targets(
     capabilities: CapabilitySet,
     grants: &FileGrants,
     ceiling: Option<&FileGrants>,
+    allow_xlsx: bool,
 ) -> Result<FileTargetPlan, Diagnostic> {
     let top = frame_origins(program.statements(), program.slot_types().len(), 0);
     let functions: Vec<_> = program
@@ -333,6 +360,13 @@ pub(crate) fn preflight_file_targets(
                         })?
                         .as_slice(),
                 };
+                if target == TableTarget::ReadXlsx && !allow_xlsx {
+                    return Err(error(
+                        DiagnosticCode::CapabilityDenied,
+                        "XLSX execution requires a binary-capable file session",
+                        span,
+                    ));
+                }
                 let (operation, arg) = target_argument(callee, args, span)?;
                 let choices = target_choices(arg, slots)?;
                 let needs_validation = match &arg.kind {
@@ -347,6 +381,19 @@ pub(crate) fn preflight_file_targets(
                 if needs_validation {
                     for raw in choices.iter() {
                         authorize(grants, ceiling, operation, raw, span)?;
+                        // Auto inspection may use a legacy text-only port if
+                        // every proven candidate is CSV/JSON. Any XLSX candidate,
+                        // even in an unselected branch, needs binary support.
+                        if target == TableTarget::InspectDefault
+                            && raw.ends_with(".xlsx")
+                            && !allow_xlsx
+                        {
+                            return Err(error(
+                                DiagnosticCode::CapabilityDenied,
+                                "XLSX execution requires a binary-capable file session",
+                                span,
+                            ));
+                        }
                         if !target.accepts(raw) {
                             return Err(error(
                                 DiagnosticCode::CapabilityDenied,
@@ -356,6 +403,12 @@ pub(crate) fn preflight_file_targets(
                                     }
                                     TableTarget::ReadWithSeparator => {
                                         "separator: is supported only for .csv table reads"
+                                    }
+                                    TableTarget::ReadXlsx => {
+                                        "sheet: requires a .xlsx table read target"
+                                    }
+                                    TableTarget::InspectDefault => {
+                                        "inspect target must end in .csv, .json or .xlsx"
                                     }
                                     TableTarget::Write => {
                                         "table save targets must end in .csv or .json"
@@ -367,7 +420,7 @@ pub(crate) fn preflight_file_targets(
                         }
                     }
                 }
-                plan.insert(operation, span, choices)?;
+                plan.insert(operation, span, target, choices)?;
             }
             Ok(())
         },
@@ -534,7 +587,13 @@ impl FileSimulation {
         program: &CheckedProgram,
         capabilities: CapabilitySet,
     ) -> Result<FileTargetPlan, Diagnostic> {
-        preflight_file_targets(program, capabilities, &self.grants, self.ceiling.as_ref())
+        preflight_file_targets(
+            program,
+            capabilities,
+            &self.grants,
+            self.ceiling.as_ref(),
+            true,
+        )
     }
 
     fn record<T>(
@@ -580,6 +639,41 @@ impl FileSimulation {
         max_bytes: usize,
         span: Span,
     ) -> Result<String, Diagnostic> {
+        self.read_payload(path, max_bytes, span, |bytes| {
+            let text = std::str::from_utf8(bytes)
+                .map_err(|_| known_failure("simulated file is not valid UTF-8", span))?;
+            let mut result = String::new();
+            result
+                .try_reserve_exact(text.len())
+                .map_err(|_| limit(span))?;
+            result.push_str(text);
+            Ok(result)
+        })
+    }
+
+    pub(crate) fn read_binary_fixture(
+        &mut self,
+        path: &str,
+        max_bytes: usize,
+        span: Span,
+    ) -> Result<Vec<u8>, Diagnostic> {
+        self.read_payload(path, max_bytes, span, |bytes| {
+            let mut result = Vec::new();
+            result
+                .try_reserve_exact(bytes.len())
+                .map_err(|_| limit(span))?;
+            result.extend_from_slice(bytes);
+            Ok(result)
+        })
+    }
+
+    fn read_payload<T>(
+        &mut self,
+        path: &str,
+        max_bytes: usize,
+        span: Span,
+        materialize: impl FnOnce(&[u8]) -> Result<T, Diagnostic>,
+    ) -> Result<T, Diagnostic> {
         self.record(FileOperation::Read, span, |state| {
             let mut attempt = state
                 .read_budget
@@ -618,14 +712,7 @@ impl FileSimulation {
                     .record_read(0, capacity)
                     .map_err(|e| read_budget_error(e, span))?;
             }
-            let text = std::str::from_utf8(bytes)
-                .map_err(|_| known_failure("simulated file is not valid UTF-8", span))?;
-            let mut result = String::new();
-            result
-                .try_reserve_exact(text.len())
-                .map_err(|_| limit(span))?;
-            result.push_str(text);
-            Ok(result)
+            materialize(bytes)
         })
     }
 

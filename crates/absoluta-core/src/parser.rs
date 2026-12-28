@@ -438,6 +438,7 @@ impl Parser<'_> {
                 | StmtKind::For { .. }
                 | StmtKind::Function(_)
                 | StmtKind::ReadTable { .. }
+                | StmtKind::ReadTableXlsx { .. }
         ) {
             return Ok(statement);
         }
@@ -854,8 +855,8 @@ impl Parser<'_> {
                 .is_some_and(|token| token.kind == TokenKind::Colon)
     }
 
-    fn read_binding_start(&self) -> bool {
-        self.contextual_at(0, "read")
+    fn file_binding_start(&self, command: &str) -> bool {
+        self.contextual_at(0, command)
             && self
                 .peek_next()
                 .is_some_and(|token| token.kind == TokenKind::Identifier)
@@ -866,7 +867,7 @@ impl Parser<'_> {
                 .is_some_and(|token| token.kind == TokenKind::Colon)
     }
 
-    fn read_binding(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
+    fn read_binding(&mut self, depth: usize, inspect: bool) -> Result<Stmt, Diagnostic> {
         let first = self.advance()?;
         let name_token = self.expect_token(TokenKind::Identifier, "expected read binding name")?;
         let name = self.token_text(name_token)?;
@@ -891,7 +892,55 @@ impl Parser<'_> {
             None
         };
 
+        let sheet = if self.option_at("sheet") {
+            let label = self.advance()?;
+            if separator.is_some() {
+                return Err(syntax_error(
+                    "sheet: and separator: cannot be combined",
+                    label.span,
+                ));
+            }
+            if end.end_byte() >= label.span.start_byte() {
+                return Err(syntax_error("expected space before sheet:", label.span));
+            }
+            self.advance()?; // colon
+            let expr = self.expression(0, depth + 1, false)?.expr;
+            end = expr.span;
+            Some(Box::new(expr))
+        } else {
+            None
+        };
+        if sheet.is_some() && self.option_at("separator") {
+            return Err(syntax_error(
+                "sheet: and separator: cannot be combined",
+                self.peek()?.span,
+            ));
+        }
+        if inspect {
+            if self.option_at("columns") {
+                return Err(syntax_error(
+                    "inspect does not accept columns:; use read for typed tables",
+                    self.peek()?.span,
+                ));
+            }
+            return Ok(Stmt {
+                kind: StmtKind::Inspect {
+                    name,
+                    name_span: name_token.span,
+                    path: Box::new(path),
+                    separator,
+                    sheet,
+                },
+                span: self.join_spans(first.span, end)?,
+            });
+        }
         if !self.option_at("columns") {
+            if sheet.is_some() {
+                return Err(syntax_error(
+                    "sheet: requires a columns: table declaration",
+                    end,
+                ));
+            }
             if separator.is_some() {
                 return Err(syntax_error(
                     "separator: requires a columns: table declaration",
@@ -962,13 +1011,24 @@ impl Parser<'_> {
         }
         self.advance()?; // dedent: same boundary convention as if/for/fn
         Ok(Stmt {
-            kind: StmtKind::ReadTable {
-                name,
-                name_span: name_token.span,
-                from_span: from.span,
-                path: Box::new(path),
-                separator,
-                columns,
+            kind: if let Some(sheet) = sheet {
+                StmtKind::ReadTableXlsx {
+                    name,
+                    name_span: name_token.span,
+                    from_span: from.span,
+                    path: Box::new(path),
+                    sheet,
+                    columns,
+                }
+            } else {
+                StmtKind::ReadTable {
+                    name,
+                    name_span: name_token.span,
+                    from_span: from.span,
+                    path: Box::new(path),
+                    separator,
+                    columns,
+                }
             },
             span: self.join_spans(first.span, end)?,
         })
@@ -1007,8 +1067,35 @@ impl Parser<'_> {
             return Err(syntax_error("expected statement", first.span));
         }
 
-        if self.read_binding_start() {
-            return self.read_binding(depth);
+        if self.file_binding_start("read") {
+            return self.read_binding(depth, false);
+        }
+        if self.file_binding_start("inspect") {
+            return self.read_binding(depth, true);
+        }
+        // Contextual suffixes, not new keywords or additional arguments.
+        if self.contextual_at(0, "show")
+            && self
+                .peek_next()
+                .is_some_and(|token| token.kind == TokenKind::Identifier)
+            && (self.contextual_at(2, "columns") || self.contextual_at(2, "sheets"))
+        {
+            let view = if self.contextual_at(2, "columns") {
+                crate::syntax::DocumentView::Columns
+            } else {
+                crate::syntax::DocumentView::Sheets
+            };
+            let first = self.advance()?;
+            let name_token = self.advance()?;
+            let suffix = self.advance()?;
+            return Ok(Stmt {
+                kind: StmtKind::ShowDocument {
+                    name: self.token_text(name_token)?,
+                    name_span: name_token.span,
+                    view,
+                },
+                span: self.join_spans(first.span, suffix.span)?,
+            });
         }
 
         // Type prefixes are contextual: only a type followed by NAME =.

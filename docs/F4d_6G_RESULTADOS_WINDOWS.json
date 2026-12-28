@@ -1,0 +1,352 @@
+{
+  "protocol": "F4d.6g-paired-pure-v1",
+  "complete": true,
+  "rounds": 5,
+  "samples_per_profile": 7,
+  "orders": [
+    [
+      "f4d6d",
+      "candidate"
+    ],
+    [
+      "candidate",
+      "f4d6d"
+    ],
+    [
+      "f4d6d",
+      "candidate"
+    ],
+    [
+      "candidate",
+      "f4d6d"
+    ],
+    [
+      "f4d6d",
+      "candidate"
+    ]
+  ],
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "fixture_sha256": {
+    "csv:100": "b758fc58275422547d48368dded786059f2d9ef9fead12687232e2970e85fa34",
+    "csv:1000": "cb00b94865af1d17f91a9d0fedc31d22a9548a3ddcab86ea28d8768beb962bf8",
+    "csv:10000": "5ed0d8f53790df6cdd15af9219c346f74babfd4b14b5a405d39509d7f7f8000b",
+    "json:100": "6c8e5f78ebe490a39991137604aacad8e1bebabe0c3af070b10c18fb08f8ae71",
+    "json:1000": "88a1cc90dd207aac8297e758211f3a6ebd993741dbbaf94a4ddd516620b5101c",
+    "json:10000": "a892a7a0e21d9dfc2e56331606b09c105e6647d9abc459f728c6fcd2f5be3252",
+    "xlsx:100": "06b85cc8521cdd999f73612f6d0a85440483b765f61a63dd0c237604dec9af24",
+    "xlsx:1000": "6ad797ec788411c47d3fcc59acf0eb6612eac3c5d1740497c54887f9d62f903c",
+    "xlsx:10000": "6fd815849ea5d329c25b0bda39cfa94fee006621fa485af79e19fde732896669"
+  },
+  "candidate_sha256": {
+    "src/xml.rs": "413e43c4209a5ae548f93c073c00e9dc1ddaca833a8914d5e29696e09f73a097",
+    "src/decode.rs": "99cc3ee719509daf21c769c4f8d1fc40df7141e9d799d1409856b30be6f4348f",
+    "src/decode/numbers.rs": "4aeb88998511f86244c85e4f2e7698b0e00b7646aa02d971bb273aaacf7eca27",
+    "src/decode/walker.rs": "261f162f18606119b4fcfcac32a4adcef60afb1e5618bad936cfc12e2a4502b6"
+  },
+  "base_archive_sha256": "6d83b1fed9bfff997e53f4f76cbcccaf07f4e159877e684832ba74adc3942290",
+  "samples": {
+    "f4d6d": [
+      {
+        "100": {
+          "read_ns": 862800,
+          "filter_ns": 5000,
+          "save_ns": 13300,
+          "total_ns": 881000,
+          "min_ns": 812000,
+          "max_ns": 898000
+        },
+        "1000": {
+          "read_ns": 5019100,
+          "filter_ns": 50800,
+          "save_ns": 149500,
+          "total_ns": 5194000,
+          "min_ns": 5157000,
+          "max_ns": 5589000
+        },
+        "10000": {
+          "read_ns": 47694500,
+          "filter_ns": 622700,
+          "save_ns": 1269600,
+          "total_ns": 49541500,
+          "min_ns": 49127300,
+          "max_ns": 61066500
+        }
+      },
+      {
+        "100": {
+          "read_ns": 856200,
+          "filter_ns": 5100,
+          "save_ns": 15100,
+          "total_ns": 876400,
+          "min_ns": 834200,
+          "max_ns": 924200
+        },
+        "1000": {
+          "read_ns": 5125200,
+          "filter_ns": 52700,
+          "save_ns": 144800,
+          "total_ns": 5324300,
+          "min_ns": 5113400,
+          "max_ns": 5596800
+        },
+        "10000": {
+          "read_ns": 47347800,
+          "filter_ns": 577100,
+          "save_ns": 1290200,
+          "total_ns": 49171800,
+          "min_ns": 48653900,
+          "max_ns": 50159900
+        }
+      },
+      {
+        "100": {
+          "read_ns": 883500,
+          "filter_ns": 5500,
+          "save_ns": 16400,
+          "total_ns": 905100,
+          "min_ns": 864000,
+          "max_ns": 1054100
+        },
+        "1000": {
+          "read_ns": 5096800,
+          "filter_ns": 50800,
+          "save_ns": 138700,
+          "total_ns": 5276400,
+          "min_ns": 5093000,
+          "max_ns": 5785300
+        },
+        "10000": {
+          "read_ns": 47277800,
+          "filter_ns": 613000,
+          "save_ns": 1275400,
+          "total_ns": 49159500,
+          "min_ns": 48944600,
+          "max_ns": 49520400
+        }
+      },
+      {
+        "100": {
+          "read_ns": 866800,
+          "filter_ns": 5100,
+          "save_ns": 13400,
+          "total_ns": 885100,
+          "min_ns": 846700,
+          "max_ns": 999300
+        },
+        "1000": {
+          "read_ns": 5164300,
+          "filter_ns": 50900,
+          "save_ns": 148900,
+          "total_ns": 5390900,
+          "min_ns": 5226000,
+          "max_ns": 5728200
+        },
+        "10000": {
+          "read_ns": 47817300,
+          "filter_ns": 530000,
+          "save_ns": 1292200,
+          "total_ns": 49726800,
+          "min_ns": 48612400,
+          "max_ns": 51891100
+        }
+      },
+      {
+        "100": {
+          "read_ns": 880700,
+          "filter_ns": 5100,
+          "save_ns": 16700,
+          "total_ns": 901700,
+          "min_ns": 877700,
+          "max_ns": 1316900
+        },
+        "1000": {
+          "read_ns": 5006600,
+          "filter_ns": 46700,
+          "save_ns": 140700,
+          "total_ns": 5188900,
+          "min_ns": 5135100,
+          "max_ns": 5579100
+        },
+        "10000": {
+          "read_ns": 47940100,
+          "filter_ns": 586200,
+          "save_ns": 1315300,
+          "total_ns": 49844000,
+          "min_ns": 49173300,
+          "max_ns": 62337000
+        }
+      }
+    ],
+    "candidate": [
+      {
+        "100": {
+          "read_ns": 866600,
+          "filter_ns": 5300,
+          "save_ns": 16700,
+          "total_ns": 888600,
+          "min_ns": 815000,
+          "max_ns": 1056600
+        },
+        "1000": {
+          "read_ns": 4673200,
+          "filter_ns": 53100,
+          "save_ns": 344300,
+          "total_ns": 5086300,
+          "min_ns": 4864000,
+          "max_ns": 5436300
+        },
+        "10000": {
+          "read_ns": 44276300,
+          "filter_ns": 631100,
+          "save_ns": 1245100,
+          "total_ns": 46145100,
+          "min_ns": 45960200,
+          "max_ns": 47555700
+        }
+      },
+      {
+        "100": {
+          "read_ns": 839400,
+          "filter_ns": 4900,
+          "save_ns": 16300,
+          "total_ns": 860200,
+          "min_ns": 800300,
+          "max_ns": 993200
+        },
+        "1000": {
+          "read_ns": 4862300,
+          "filter_ns": 50600,
+          "save_ns": 345800,
+          "total_ns": 5220300,
+          "min_ns": 5067100,
+          "max_ns": 5346700
+        },
+        "10000": {
+          "read_ns": 44630600,
+          "filter_ns": 641100,
+          "save_ns": 1225200,
+          "total_ns": 46497100,
+          "min_ns": 45614900,
+          "max_ns": 47544300
+        }
+      },
+      {
+        "100": {
+          "read_ns": 849200,
+          "filter_ns": 4900,
+          "save_ns": 16200,
+          "total_ns": 870300,
+          "min_ns": 828600,
+          "max_ns": 996600
+        },
+        "1000": {
+          "read_ns": 4773100,
+          "filter_ns": 51300,
+          "save_ns": 350000,
+          "total_ns": 5082100,
+          "min_ns": 4894000,
+          "max_ns": 5283000
+        },
+        "10000": {
+          "read_ns": 45129000,
+          "filter_ns": 567300,
+          "save_ns": 1195800,
+          "total_ns": 47564800,
+          "min_ns": 45925600,
+          "max_ns": 48174300
+        }
+      },
+      {
+        "100": {
+          "read_ns": 856700,
+          "filter_ns": 5100,
+          "save_ns": 16800,
+          "total_ns": 878200,
+          "min_ns": 823100,
+          "max_ns": 982800
+        },
+        "1000": {
+          "read_ns": 5091500,
+          "filter_ns": 62400,
+          "save_ns": 351700,
+          "total_ns": 5521200,
+          "min_ns": 5042300,
+          "max_ns": 5945800
+        },
+        "10000": {
+          "read_ns": 46498400,
+          "filter_ns": 660900,
+          "save_ns": 1277200,
+          "total_ns": 48435300,
+          "min_ns": 47320700,
+          "max_ns": 54208200
+        }
+      },
+      {
+        "100": {
+          "read_ns": 845200,
+          "filter_ns": 5100,
+          "save_ns": 16500,
+          "total_ns": 867000,
+          "min_ns": 779000,
+          "max_ns": 981900
+        },
+        "1000": {
+          "read_ns": 4745200,
+          "filter_ns": 48500,
+          "save_ns": 152000,
+          "total_ns": 5091400,
+          "min_ns": 4812300,
+          "max_ns": 5335700
+        },
+        "10000": {
+          "read_ns": 44463200,
+          "filter_ns": 612100,
+          "save_ns": 1199000,
+          "total_ns": 46282100,
+          "min_ns": 45690700,
+          "max_ns": 46946000
+        }
+      }
+    ]
+  },
+  "baseline_sha256": {
+    "src/xml.rs": "d95c8fc1a7ba92db3d502c6a651a29b22233541561ec56b67d4b3e4adfb2a3bc",
+    "src/decode/walker.rs": "49aa34b343f374673c260f04269765cf3d0142b44fe783494b25aeaf6c4860a8",
+    "src/decode.rs": "d22e20b615f53bd04cdc45939982b699ec5c5134f216f4f8da7db6ffddad0cea",
+    "src/decode/numbers.rs": "d711b2d70878bf899516c341b224a5a95512e4a3580552dca09e85f5491e1174"
+  },
+  "binary_sha256": {
+    "f4d6d": "a21568113d644881e43a4fdccb9f2e5c26206a0f7bf7299480b308966cde8998",
+    "candidate": "d11d1d015d69f126c1ddbc00d40959660b56c1a9ee8d3ea797a25c084f3c25fd"
+  },
+  "comparisons": [
+    {
+      "rows": 100,
+      "baseline_ms": 0.8851,
+      "candidate_ms": 0.8703,
+      "reduction_pct": 1.6721274432267563,
+      "paired_median_ratio": 0.9815152898219991,
+      "baseline_read_ms": 0.8668,
+      "candidate_read_ms": 0.8492
+    },
+    {
+      "rows": 1000,
+      "baseline_ms": 5.2764,
+      "candidate_ms": 5.0914,
+      "reduction_pct": 3.506178455007203,
+      "paired_median_ratio": 0.9804669158387018,
+      "baseline_read_ms": 5.0968,
+      "candidate_read_ms": 4.7731
+    },
+    {
+      "rows": 10000,
+      "baseline_ms": 49.5415,
+      "candidate_ms": 46.4971,
+      "reduction_pct": 6.14515103499087,
+      "paired_median_ratio": 0.9456050012405485,
+      "baseline_read_ms": 47.6945,
+      "candidate_read_ms": 44.6306
+    }
+  ]
+}

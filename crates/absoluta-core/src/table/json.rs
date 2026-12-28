@@ -3,7 +3,7 @@
 
 use super::{
     Cell, MAX_CELLS, MAX_FIELD_BYTES, MAX_INPUT_BYTES, MAX_NAME_BYTES, MAX_OUTPUT_BYTES, MAX_ROWS,
-    Origin, Schema, Table,
+    Origin, RowOrigin, Schema, Table,
 };
 use crate::{FiniteFloat, ScalarType};
 use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
@@ -272,7 +272,7 @@ impl<'de> Visitor<'de> for RowsSeed<'_> {
                     )
                 })?;
             }
-            table.origins.push(origin);
+            table.origins.push(RowOrigin::Text(origin));
         }
         if table.len() != self.origins.len() {
             return Err(fail(
@@ -396,6 +396,210 @@ pub fn read_json(input: &[u8], schema: Schema) -> Result<Table, JsonError> {
         mapped.byte_column = Some(e.column());
         // The dependency's raw error may include input contents.
         // Never return or format it here.
+        mapped
+    })
+}
+
+// Keep native JSON token categories, not an inferred programming type.
+use super::{MAX_COLUMNS, PreviewCell, PreviewColumn, PreviewKind, TablePreview};
+
+fn preview_cell(raw: &RawValue) -> Result<PreviewCell, ErrorKind> {
+    let raw = raw.get();
+    if raw.starts_with('"') {
+        let value: String = serde_json::from_str(raw).map_err(|_| ErrorKind::InvalidCell)?;
+        if value.len() > MAX_FIELD_BYTES {
+            return Err(ErrorKind::FieldLimit);
+        }
+        if value.chars().any(super::forbidden_control) {
+            return Err(ErrorKind::InvalidControl);
+        }
+        return Ok(PreviewCell::new(PreviewKind::Text, &value));
+    }
+    if raw.len() > MAX_FIELD_BYTES {
+        return Err(ErrorKind::FieldLimit);
+    }
+    let kind = match raw {
+        "true" | "false" => PreviewKind::Bool,
+        "null" => PreviewKind::Null,
+        _ if matches!(raw.as_bytes().first(), Some(b'-' | b'0'..=b'9')) => PreviewKind::Number,
+        _ => return Err(ErrorKind::InvalidCell),
+    };
+    Ok(PreviewCell::new(kind, raw))
+}
+
+struct PreviewRowsSeed<'a> {
+    error: &'a ErrorSlot<Option<JsonError>>,
+    count: usize,
+}
+
+impl<'de> Visitor<'de> for PreviewRowsSeed<'_> {
+    type Value = TablePreview;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("an array of flat records")
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        let mut result = TablePreview::default();
+        while let Some(fields) = seq.next_element_seed(PreviewRowSeed {
+            columns: &result.columns,
+            error: self.error,
+            row: result.total_rows + 1,
+        })? {
+            if result.columns.is_empty() {
+                for (name, _) in &fields {
+                    result.add_column(name.clone());
+                }
+            }
+            // Map order in later objects may differ. Normalize only the
+            // presentation order, never the names or values.
+            let mut fields: BTreeMap<String, PreviewCell> = fields.into_iter().collect();
+            let row = result
+                .columns
+                .iter()
+                .enumerate()
+                .map(|(index, column)| {
+                    fields.remove(&column.name).ok_or_else(|| {
+                        fail::<A::Error>(
+                            self.error,
+                            ErrorKind::MissingField,
+                            result.total_rows + 1,
+                            Some(index + 1),
+                        )
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            result.push_row(row);
+        }
+        if result.total_rows != self.count {
+            return Err(fail(
+                self.error,
+                ErrorKind::CodecDisagreement,
+                result.total_rows + 1,
+                None,
+            ));
+        }
+        Ok(result)
+    }
+}
+
+struct PreviewRowSeed<'a> {
+    columns: &'a [PreviewColumn],
+    error: &'a ErrorSlot<Option<JsonError>>,
+    row: usize,
+}
+
+type PreviewFields = Vec<(String, PreviewCell)>;
+
+impl<'de> DeserializeSeed<'de> for PreviewRowSeed<'_> {
+    type Value = PreviewFields;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
+        if self.row > MAX_ROWS {
+            return Err(fail(self.error, ErrorKind::RowLimit, self.row, None));
+        }
+        if !self.columns.is_empty() && self.row > MAX_CELLS / self.columns.len() {
+            return Err(fail(self.error, ErrorKind::CellLimit, self.row, None));
+        }
+        deserializer.deserialize_map(self)
+    }
+}
+
+impl<'de> Visitor<'de> for PreviewRowSeed<'_> {
+    type Value = PreviewFields;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("one nonempty object with scalar values")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        let mut fields = Vec::<(String, PreviewCell)>::new();
+        while let Some(key) = map.next_key::<String>()? {
+            let index = fields.len() + 1;
+            if key.len() > MAX_NAME_BYTES {
+                return Err(fail(
+                    self.error,
+                    ErrorKind::FieldLimit,
+                    self.row,
+                    Some(index),
+                ));
+            }
+            if !super::inspection::valid_name(&key) {
+                return Err(fail(
+                    self.error,
+                    ErrorKind::InvalidJsonOrShape,
+                    self.row,
+                    Some(index),
+                ));
+            }
+            if fields.iter().any(|(name, _)| name == &key) {
+                return Err(fail(
+                    self.error,
+                    ErrorKind::DuplicateField,
+                    self.row,
+                    Some(index),
+                ));
+            }
+            if !self.columns.is_empty() && !self.columns.iter().any(|c| c.name == key) {
+                return Err(fail(
+                    self.error,
+                    ErrorKind::UnknownField,
+                    self.row,
+                    Some(index),
+                ));
+            }
+            if index > MAX_COLUMNS {
+                return Err(fail(
+                    self.error,
+                    ErrorKind::CellLimit,
+                    self.row,
+                    Some(index),
+                ));
+            }
+            let raw = map.next_value::<&'de RawValue>()?;
+            let cell = preview_cell(raw)
+                .map_err(|kind| fail::<A::Error>(self.error, kind, self.row, Some(index)))?;
+            fields.push((key, cell));
+        }
+        if fields.is_empty() {
+            return Err(fail(
+                self.error,
+                ErrorKind::InvalidJsonOrShape,
+                self.row,
+                None,
+            ));
+        }
+        Ok(fields)
+    }
+}
+
+/// Inspect the existing flat JSON profile. Duplicate and inconsistent keys
+/// fail, native null remains distinct from empty text, and numbers are not
+/// coerced to binary64 or an integer type. An empty array has no columns.
+pub fn inspect_json(input: &[u8]) -> Result<TablePreview, JsonError> {
+    if input.len() > MAX_INPUT_BYTES {
+        return Err(plain(ErrorKind::InputLimit));
+    }
+    let text = std::str::from_utf8(input).map_err(|_| plain(ErrorKind::InvalidUtf8))?;
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let origins = guard_depth(text.as_bytes(), input.len() - text.len())?;
+    let error = ErrorSlot::new(None);
+    let mut deserializer = serde_json::Deserializer::from_str(text);
+    let result = (&mut deserializer)
+        .deserialize_seq(PreviewRowsSeed {
+            error: &error,
+            count: origins.len(),
+        })
+        .and_then(|preview| {
+            deserializer.end()?;
+            Ok(preview)
+        });
+    result.map_err(|e| {
+        let mut mapped = error
+            .get()
+            .unwrap_or_else(|| plain(ErrorKind::InvalidJsonOrShape));
+        mapped.line = Some(e.line());
+        mapped.byte_column = Some(e.column());
         mapped
     })
 }

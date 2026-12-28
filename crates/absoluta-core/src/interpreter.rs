@@ -6,8 +6,10 @@ use crate::input::parse_input;
 use crate::intent::Builtin;
 use crate::resolve::{AssignmentKind, FunctionId, SlotId};
 use crate::source::Span;
-use crate::syntax::{BinaryOp, ScalarType, TextPart};
-use crate::table::{Cell, ErrorKind, SchemaId, Separator, TableFormat, TableTarget};
+use crate::syntax::{BinaryOp, DocumentView, ScalarType, TextPart};
+use crate::table::{
+    Cell, ErrorKind, InspectionSpec, SchemaId, Separator, TableFormat, TableTarget,
+};
 use crate::table_runtime::{TableLimits, TableRuntime, TableRuntimeError};
 use crate::types::Type;
 use crate::value::{ListValue, RuntimeTable, Value};
@@ -134,6 +136,7 @@ pub fn run_program_with_file_port(
         capabilities,
         config.grants,
         config.ceiling,
+        config.port.supports_xlsx(),
     ) {
         Ok(plan) => plan,
         Err(error) => {
@@ -477,11 +480,23 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
         self.step(span)?;
 
         let result = match &expression.kind {
+            CheckedExprKind::Inspect { path, spec } => {
+                self.inspect_document(path, spec, span, depth)?
+            }
+            CheckedExprKind::ShowDocument { slot, view } => {
+                self.show_document_slot(*slot, *view, span)?;
+                Value::Unit
+            }
             CheckedExprKind::TableRead {
                 schema,
                 separator,
                 path,
             } => self.table_read(*schema, *separator, path, span, depth)?,
+            CheckedExprKind::TableReadXlsx {
+                schema,
+                sheet,
+                path,
+            } => self.table_read_xlsx(*schema, sheet, path, span, depth)?,
             CheckedExprKind::Filter { table, predicate } => {
                 self.table_filter(*table, predicate, span, depth)?
             }
@@ -754,6 +769,96 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
     }
 
     #[inline(never)]
+    fn inspect_document(
+        &mut self,
+        path: &CheckedExpr,
+        spec: &InspectionSpec,
+        span: Span,
+        depth: usize,
+    ) -> Result<Value, Diagnostic> {
+        self.host.require_files(span)?;
+        let Value::Text(path) = self.expression(path, depth)? else {
+            return Err(internal_error("invalid document path", span));
+        };
+        if !spec.target().accepts(&path) {
+            return Err(Diagnostic::error(
+                DiagnosticCode::CapabilityDenied,
+                "invalid inspection extension or option",
+                Some(span),
+            ));
+        }
+        let max_bytes = self
+            .limits
+            .max_text_bytes
+            .min(self.remaining_text_bytes)
+            .min(self.tables.remaining().input_bytes)
+            .min(crate::table::MAX_INPUT_BYTES);
+        let value = if path.ends_with(".xlsx") {
+            let sheet = match spec {
+                InspectionSpec::Sheet(name) => Some(name.as_ref()),
+                InspectionSpec::Auto => None,
+                InspectionSpec::Csv(_) => {
+                    return Err(internal_error("invalid checked XLSX inspection", span));
+                }
+            };
+            let bytes = self.host.read_xlsx(&path, max_bytes, span)?;
+            charge_text(
+                bytes.len(),
+                self.limits.max_text_bytes,
+                &mut self.remaining_text_bytes,
+                span,
+            )?;
+            self.tables.inspect_xlsx(&bytes, sheet)
+        } else {
+            let text = self.host.read_file(&path, max_bytes, span)?;
+            charge_text(
+                text.len(),
+                self.limits.max_text_bytes,
+                &mut self.remaining_text_bytes,
+                span,
+            )?;
+            match spec {
+                InspectionSpec::Csv(separator) => {
+                    self.tables.inspect_csv(text.as_bytes(), *separator)
+                }
+                InspectionSpec::Auto if path.ends_with(".csv") => self
+                    .tables
+                    .inspect_csv(text.as_bytes(), Separator::default()),
+                InspectionSpec::Auto => self.tables.inspect_json(text.as_bytes()),
+                InspectionSpec::Sheet(_) => {
+                    return Err(internal_error("invalid checked inspection", span));
+                }
+            }
+        }
+        .map_err(|e| table_error(e, span))?;
+        Ok(Value::Document(value))
+    }
+
+    #[inline(never)]
+    fn show_document_slot(
+        &mut self,
+        slot: SlotId,
+        view: DocumentView,
+        span: Span,
+    ) -> Result<(), Diagnostic> {
+        let Some(Value::Document(value)) = self.slots.get(slot.index()).and_then(Option::as_ref)
+        else {
+            return Err(internal_error("invalid checked document binding", span));
+        };
+        let text = self
+            .tables
+            .show_document(value, view, self.remaining_output_bytes)
+            .map_err(|e| table_error(e, span))?;
+        charge(
+            &mut self.remaining_output_bytes,
+            text.len(),
+            "runtime output limit exceeded",
+            span,
+        )?;
+        self.host.write(&text, span)
+    }
+
+    #[inline(never)]
     fn table_read(
         &mut self,
         schema: SchemaId,
@@ -810,6 +915,50 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
             ),
         }
         .map_err(|e| table_error(e, span))?;
+        Ok(Value::Table(Box::new(RuntimeTable { schema, value })))
+    }
+
+    #[inline(never)]
+    fn table_read_xlsx(
+        &mut self,
+        schema: SchemaId,
+        sheet: &str,
+        path: &CheckedExpr,
+        span: Span,
+        depth: usize,
+    ) -> Result<Value, Diagnostic> {
+        self.host.require_files(span)?;
+        let Value::Text(path) = self.expression(path, depth)? else {
+            return Err(internal_error("invalid XLSX read path", span));
+        };
+        if !TableTarget::ReadXlsx.accepts(&path) {
+            return Err(Diagnostic::error(
+                DiagnosticCode::CapabilityDenied,
+                "sheet: requires a .xlsx table read target",
+                Some(span),
+            ));
+        }
+        let schema_value = self
+            .program
+            .table_schema(schema)
+            .ok_or_else(|| internal_error("invalid table schema", span))?;
+        let max_bytes = self
+            .limits
+            .max_text_bytes
+            .min(self.remaining_text_bytes)
+            .min(self.tables.remaining().input_bytes)
+            .min(crate::table::MAX_INPUT_BYTES);
+        let bytes = self.host.read_xlsx(&path, max_bytes, span)?;
+        charge_text(
+            bytes.len(),
+            self.limits.max_text_bytes,
+            &mut self.remaining_text_bytes,
+            span,
+        )?;
+        let value = self
+            .tables
+            .decode_xlsx(&bytes, sheet, schema_value.clone())
+            .map_err(|e| table_error(e, span))?;
         Ok(Value::Table(Box::new(RuntimeTable { schema, value })))
     }
 
@@ -1122,6 +1271,11 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
                     value,
                 })))
             }
+            Value::Document(value) => Ok(Value::Document(
+                self.tables
+                    .share_document(value)
+                    .map_err(|e| table_error(e, span))?,
+            )),
             Value::Unit => Err(internal_error("invalid Unit variable", span)),
         }
     }
@@ -1156,6 +1310,19 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
                 let text = self
                     .tables
                     .show_bounded(&table.value, self.remaining_output_bytes)
+                    .map_err(|e| table_error(e, span))?;
+                charge(
+                    &mut self.remaining_output_bytes,
+                    text.len(),
+                    "runtime output limit exceeded",
+                    span,
+                )?;
+                return self.host.write(&text, span);
+            }
+            Value::Document(value) => {
+                let text = self
+                    .tables
+                    .show_document(&value, DocumentView::Preview, self.remaining_output_bytes)
                     .map_err(|e| table_error(e, span))?;
                 charge(
                     &mut self.remaining_output_bytes,
@@ -1229,6 +1396,21 @@ fn table_error(error: TableRuntimeError, span: Span) -> Diagnostic {
             };
             Diagnostic::error(code, format!("JSON table data: {data}"), Some(span))
         }
+        TableRuntimeError::Xlsx(data) => {
+            let code = if data == crate::table::XlsxError::CodecDisagreement {
+                DiagnosticCode::InternalError
+            } else if data.is_limit() {
+                DiagnosticCode::RuntimeLimit
+            } else {
+                DiagnosticCode::FileOperationFailed
+            };
+            Diagnostic::error(code, format!("XLSX table data: {data}"), Some(span))
+        }
+        TableRuntimeError::InvalidDocumentView => Diagnostic::error(
+            DiagnosticCode::FileOperationFailed,
+            "requested document view is unavailable; select an XLSX sheet for columns, or inspect an XLSX workbook for sheets",
+            Some(span),
+        ),
         TableRuntimeError::ForeignValue => internal_error("foreign table value", span),
         _ => limit_error("table runtime budget exceeded", Some(span)),
     }

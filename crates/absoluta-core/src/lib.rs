@@ -63,8 +63,8 @@ pub use resolve::{
 };
 pub use source::{FileId, MAX_SOURCE_BYTES, Position, SourceError, SourceFile, Span};
 pub use syntax::{
-    BinaryOp, CallStyle, ColumnDecl, Expr, ExprKind, FunctionDecl, NamedArgument, Parameter,
-    Program, ScalarType, Stmt, StmtKind, TextPart, UnaryOp,
+    BinaryOp, CallStyle, ColumnDecl, DocumentView, Expr, ExprKind, FunctionDecl, NamedArgument,
+    Parameter, Program, ScalarType, Stmt, StmtKind, TextPart, UnaryOp,
 };
 pub use table::SchemaId;
 pub use token::{Token, TokenKind};

@@ -10,6 +10,7 @@ pub enum Type {
     Unit,
     List(ScalarType),
     Table(SchemaId),
+    Document,
 }
 
 impl Type {
@@ -39,6 +40,7 @@ impl Type {
             Self::List(ScalarType::Text) => "List<Text>",
             Self::List(ScalarType::Bool) => "List<Bool>",
             Self::Table(_) => "Table",
+            Self::Document => "Document",
         }
     }
 
@@ -71,7 +73,13 @@ impl Type {
     pub fn is_printable(self) -> bool {
         matches!(
             self,
-            Self::Int | Self::Float | Self::Text | Self::Bool | Self::List(_) | Self::Table(_)
+            Self::Int
+                | Self::Float
+                | Self::Text
+                | Self::Bool
+                | Self::List(_)
+                | Self::Table(_)
+                | Self::Document
         )
     }
 
@@ -115,7 +123,8 @@ impl Type {
             ) if left == right => Some(Self::Bool),
 
             (BinaryOp::Equal | BinaryOp::NotEqual, left, right)
-                if left == right && left != Self::Unit && left.table_schema().is_none() =>
+                if left == right
+                    && !matches!(left, Self::Unit | Self::Table(_) | Self::Document) =>
             {
                 Some(Self::Bool)
             }

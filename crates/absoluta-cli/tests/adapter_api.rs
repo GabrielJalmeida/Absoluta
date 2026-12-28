@@ -1371,3 +1371,365 @@ fn feature_json_hardlinked_input_is_not_read() {
     assert!(status.contains("#1 fs.read: failed-known"));
     assert!(!status.contains("fs.write.new"));
 }
+
+// F4d.4e: real workbook snapshots go through the same pinned adapter and
+// durable journal; all fixtures are synthetic.
+const XLSX_ONE: &[u8] =
+    include_bytes!("../../../tooling/xlsx-poc/tests/fixtures/physical/writer_1.xlsx");
+const XLSX_BAD: &[u8] =
+    include_bytes!("../../../tooling/xlsx-poc/tests/fixtures/physical/suffix.xlsx");
+const XLSX_FORMULA: &[u8] =
+    include_bytes!("../../../tooling/xlsx-poc/tests/fixtures/formula_other_sheet.xlsx");
+const XLSX_READ: &str = "read clientes from: \"entrada/clientes.xlsx\" sheet: \"Clientes\" columns:\n    text id\n    text nome\n    int idade\n    bool ativo\n";
+const XLSX_SAVE: &str = "ativos = filter clientes where ativo == true\nsave ativos to: \"saida/ativos.json\"\nshow len(ativos)";
+const XLSX_EXPECTED: &str = r#"[{"id":"00001","nome":"João & Ana","idade":21,"ativo":true}]"#;
+
+fn xlsx_fixture(source: &str, bytes: &[u8]) -> Fixture {
+    let fixture = prepare(source);
+    fs::write(fixture.0.join("project/entrada/clientes.xlsx"), bytes).unwrap();
+    fixture
+}
+
+#[test]
+fn feature_xlsx_real_conversion_preserves_native_values_source_and_journal() {
+    for (save, expected, name) in [
+        (XLSX_SAVE.to_owned(), XLSX_EXPECTED, "ativos.json"),
+        (
+            XLSX_SAVE.replace("ativos.json", "ativos.csv"),
+            "id,nome,idade,ativo\n00001,João & Ana,21,true\n",
+            "ativos.csv",
+        ),
+    ] {
+        let fixture = xlsx_fixture(&format!("{XLSX_READ}{save}"), XLSX_ONE);
+        assert_cli_error(
+            &fixture.invoke(&[SOURCE, "-r", "entrada"]),
+            4,
+            "ABS-CAP-001",
+        );
+        assert_cli_error(&fixture.invoke(&[SOURCE, "-w", "saida"]), 4, "ABS-CAP-001");
+        assert_empty_history(&fixture);
+        assert_no_csv_output(&fixture);
+        assert_eq!(assert_cli_ok(&csv_run(&fixture)), "1\n");
+        let path = fixture.0.join("project/saida").join(name);
+        assert_eq!(fs::read(&path).unwrap(), expected.as_bytes());
+        assert_eq!(
+            fs::read(fixture.0.join("project/entrada/clientes.xlsx")).unwrap(),
+            XLSX_ONE
+        );
+        let status = csv_status(&fixture);
+        assert!(status.contains("Run #1: sealed-completed"));
+        assert!(status.contains("#1 fs.read: confirmed"));
+        assert!(status.contains("#2 fs.write.new: confirmed (metadata evidence)"));
+        assert_cli_error(&csv_run(&fixture), 3, "ABS-RUN-008");
+        assert_eq!(fs::read(path).unwrap(), expected.as_bytes());
+        assert_eq!(
+            fs::read(fixture.0.join("project/entrada/clientes.xlsx")).unwrap(),
+            XLSX_ONE
+        );
+        let status = csv_status(&fixture);
+        assert!(status.contains("Run #2: sealed-stopped"));
+        assert!(status.contains("#2 fs.write.new: failed-known"));
+        assert_eq!(
+            fs::read_dir(fixture.0.join("project/saida"))
+                .unwrap()
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
+fn feature_xlsx_explicit_second_sheet_needs_read_grant_only() {
+    let read = XLSX_READ
+        .replace("\"Clientes\"", "\"Outra\"")
+        .replace("    text nome\n    int idade\n    bool ativo\n", "");
+    let fixture = xlsx_fixture(&format!("{read}show len(clientes)"), XLSX_ONE);
+    assert_eq!(
+        assert_cli_ok(&fixture.invoke(&[SOURCE, "-r", "entrada"])),
+        "1\n"
+    );
+    assert_no_csv_output(&fixture);
+    let status = csv_status(&fixture);
+    assert!(status.contains("Run #1: sealed-completed"));
+    assert!(status.contains("#1 fs.read: confirmed"));
+    assert!(!status.contains("fs.write.new"));
+}
+
+#[test]
+fn feature_xlsx_fail_closed_preflight_for_all_paths_and_policy() {
+    let sources = [
+        XLSX_READ.replace(".xlsx", ".XLSX"),
+        XLSX_READ.replace(".xlsx", ".csv"),
+        XLSX_READ.replace(" sheet: \"Clientes\"", ""),
+        format!("{XLSX_READ}if false:\n    save clientes to: \"saida/ativos.xlsx\""),
+        format!(
+            "path = \"entrada/clientes.xlsx\"\nif false:\n    path = \"entrada/other.json\"\n{}",
+            XLSX_READ.replace("\"entrada/clientes.xlsx\"", "path")
+        ),
+    ];
+    for source in sources {
+        let fixture = xlsx_fixture(&format!("show 99\n{source}"), XLSX_ONE);
+        assert_cli_error(&csv_run(&fixture), 4, "ABS-CAP-001");
+        assert_empty_history(&fixture);
+        assert_no_csv_output(&fixture);
+    }
+    let fixture = xlsx_fixture(&format!("{XLSX_READ}{XLSX_SAVE}"), XLSX_ONE);
+    fs::write(fixture.0.join("policy.toml"),
+        "policy_version = 1\n[fs]\nread_roots = [\"entrada\"]\nwrite_roots = []\n[console]\nwrite = true\n").unwrap();
+    assert_cli_error(
+        &fixture.invoke(&[SOURCE, "-r", "entrada", "-w", "saida", "-p", "policy.toml"]),
+        4,
+        "ABS-CAP-001",
+    );
+    assert_empty_history(&fixture);
+    assert_no_csv_output(&fixture);
+}
+
+#[test]
+fn feature_xlsx_refuses_corruption_formula_and_missing_sheet_after_confirmed_read() {
+    for (input, read, reason) in [
+        (XLSX_BAD, XLSX_READ.to_owned(), "InvalidZip"),
+        (XLSX_FORMULA, XLSX_READ.to_owned(), "Formula"),
+        (
+            XLSX_ONE,
+            XLSX_READ.replace("\"Clientes\"", "\"Missing\""),
+            "SheetNotFound",
+        ),
+    ] {
+        let fixture = xlsx_fixture(&format!("{read}{XLSX_SAVE}"), input);
+        let result = csv_run(&fixture);
+        assert_cli_error(&result, 3, "ABS-RUN-008");
+        assert!(String::from_utf8_lossy(&result.stderr).contains(reason));
+        assert_no_csv_output(&fixture);
+        assert_eq!(
+            fs::read(fixture.0.join("project/entrada/clientes.xlsx")).unwrap(),
+            input
+        );
+        let status = csv_status(&fixture);
+        assert!(status.contains("Run #1: sealed-stopped"));
+        assert!(status.contains("#1 fs.read: confirmed"));
+        assert!(!status.contains("fs.write.new"));
+    }
+}
+
+#[test]
+fn feature_xlsx_refuses_unsafe_physical_objects_and_input_over_limit() {
+    let fixture = prepare(&format!("{XLSX_READ}{XLSX_SAVE}"));
+    let outside = fixture.0.join("outside.xlsx");
+    fs::write(&outside, XLSX_ONE).unwrap();
+    fs::hard_link(&outside, fixture.0.join("project/entrada/clientes.xlsx")).unwrap();
+    assert_cli_error(&csv_run(&fixture), 3, "ABS-RUN-008");
+    assert_eq!(fs::read(outside).unwrap(), XLSX_ONE);
+    assert_no_csv_output(&fixture);
+    let status = csv_status(&fixture);
+    assert!(status.contains("Run #1: sealed-stopped"));
+    assert!(status.contains("#1 fs.read: failed-known"));
+    assert!(!status.contains("fs.write.new"));
+    let oversized = vec![0_u8; absoluta_core::table::MAX_INPUT_BYTES + 1];
+    let fixture = xlsx_fixture(&format!("{XLSX_READ}{XLSX_SAVE}"), &oversized);
+    assert_cli_error(&csv_run(&fixture), 3, "ABS-RUN-003");
+    assert_no_csv_output(&fixture);
+    let status = csv_status(&fixture);
+    assert!(status.contains("Run #1: sealed-stopped"));
+    assert!(status.contains("#1 fs.read: failed-known"));
+    assert!(!status.contains("fs.write.new"));
+}
+
+#[test]
+fn feature_xlsx_untyped_read_remains_strict_utf8_not_auto_decoded() {
+    let fixture = xlsx_fixture(
+        "read dados from: \"entrada/clientes.xlsx\"\nshow dados",
+        XLSX_ONE,
+    );
+    assert_cli_error(
+        &fixture.invoke(&[SOURCE, "-r", "entrada"]),
+        3,
+        "ABS-RUN-008",
+    );
+    assert_no_csv_output(&fixture);
+    let status = csv_status(&fixture);
+    assert!(status.contains("Run #1: sealed-stopped"));
+    assert!(status.contains("#1 fs.read: failed-known"));
+}
+
+#[test]
+fn feature_xlsx_requires_bound_journal_even_with_grants() {
+    let fixture = Fixture::new(&format!("{XLSX_READ}{XLSX_SAVE}"));
+    fs::write(fixture.0.join("project/entrada/clientes.xlsx"), XLSX_ONE).unwrap();
+    let result = csv_run(&fixture);
+    assert!(!result.status.success());
+    assert!(result.stdout.is_empty());
+    assert!(!fixture.0.join("run-journal").exists());
+    assert_no_csv_output(&fixture);
+}
+
+const INSPECT_EXAMPLE: &str = include_str!("../../../examples/data/document_inspection.abs");
+const INSPECT_CSV: &[u8] = "id,nome,idade,ativo\n00001,João & Ana,21,true\n".as_bytes();
+const INSPECT_JSON: &[u8] =
+    r#"[{"id":"00001","nome":"João & Ana","idade":21,"ativo":true}]"#.as_bytes();
+
+#[test]
+fn feature_inspect_all_formats_with_only_read_grant_and_no_write_records() {
+    let fixture = prepare(INSPECT_EXAMPLE);
+    let inputs = [
+        ("clientes.xlsx", XLSX_ONE),
+        ("clientes.csv", INSPECT_CSV),
+        ("clientes.json", INSPECT_JSON),
+    ];
+    let input = fixture.0.join("project/entrada");
+    for (name, bytes) in inputs {
+        fs::write(input.join(name), bytes).unwrap();
+    }
+    let output = assert_cli_ok(&fixture.invoke(&[SOURCE, "-r", "entrada"]));
+    assert_eq!(
+        output,
+        "[\"Clientes\", \"Outra\"]\n[\"id\", \"nome\", \"idade\", \"ativo\"]\n\"id\"\t\"nome\"\t\"idade\"\t\"ativo\"\n\"00001\"\t\"João & Ana\"\t21\ttrue\nRows: 1 (showing 1)\n[\"id\", \"nome\", \"idade\", \"ativo\"]\n\"id\"\t\"nome\"\t\"idade\"\t\"ativo\"\n\"00001\"\t\"João & Ana\"\t21\ttrue\nRows: 1 (showing 1)\n"
+    );
+    for (name, bytes) in inputs {
+        assert_eq!(fs::read(input.join(name)).unwrap(), bytes);
+    }
+    assert_no_csv_output(&fixture);
+    let status = csv_status(&fixture);
+    assert!(status.contains("Runs: 1/16"));
+    assert!(status.contains("Run #1: sealed-completed"));
+    for id in 1..=4 {
+        assert!(status.contains(&format!("#{id} fs.read: confirmed")));
+    }
+    assert_eq!(status.matches("fs.read: confirmed").count(), 4);
+    assert!(!status.contains("fs.write.new"));
+}
+
+#[test]
+fn feature_inspect_requires_bound_journal_and_explicit_read_grant() {
+    let fixture = Fixture::new("inspect doc from: \"entrada/clientes.csv\"\nshow doc");
+    let path = fixture.0.join("project/entrada/clientes.csv");
+    fs::write(&path, INSPECT_CSV).unwrap();
+    let result = fixture.invoke(&[SOURCE, "-r", "entrada"]);
+    assert!(!result.status.success() && result.stdout.is_empty());
+    assert!(!fixture.0.join("run-journal").exists());
+    assert_cli_ok(&fixture.invoke(&["files", "init", SOURCE]));
+    let result = fixture.invoke(&[SOURCE]);
+    assert!(!result.status.success() && result.stdout.is_empty());
+    assert_empty_history(&fixture);
+    assert_cli_error(&fixture.invoke(&[SOURCE, "-w", "saida"]), 4, "ABS-CAP-001");
+    assert_empty_history(&fixture);
+    assert_eq!(fs::read(path).unwrap(), INSPECT_CSV);
+    assert_no_csv_output(&fixture);
+}
+
+#[test]
+fn feature_inspect_preflight_checks_all_candidates_before_console_or_journal() {
+    for program in [
+        "show 99\nif false:\n    inspect doc from: \"saida/private.csv\"\n    show doc",
+        "path = \"entrada/clientes.csv\"\nif false:\n    path = \"saida/private.csv\"\nshow 99\ninspect doc from: path",
+        "path = \"entrada/clientes.csv\"\nif false:\n    path = \"entrada/private.txt\"\nshow 99\ninspect doc from: path",
+        "path = \"entrada/\" + \"clientes.csv\"\nshow 99\ninspect doc from: path",
+    ] {
+        let fixture = prepare(program);
+        assert_cli_error(
+            &fixture.invoke(&[SOURCE, "-r", "entrada"]),
+            4,
+            "ABS-CAP-001",
+        );
+        assert_empty_history(&fixture);
+        assert_no_csv_output(&fixture);
+    }
+    let fixture = prepare("show 99\ninspect doc from: \"entrada/clientes.csv\"\nshow doc");
+    let input = fixture.0.join("project/entrada/clientes.csv");
+    fs::write(&input, INSPECT_CSV).unwrap();
+    fs::write(
+        fixture.0.join("policy.toml"),
+        "policy_version = 1\n[fs]\nread_roots = []\nwrite_roots = []\n[console]\nwrite = true\n",
+    )
+    .unwrap();
+    assert_cli_error(
+        &fixture.invoke(&[SOURCE, "-r", "entrada", "-p", "policy.toml"]),
+        4,
+        "ABS-CAP-001",
+    );
+    assert_empty_history(&fixture);
+    assert_eq!(fs::read(input).unwrap(), INSPECT_CSV);
+    assert_no_csv_output(&fixture);
+}
+
+#[test]
+fn feature_inspect_bad_documents_stop_without_preview_or_write() {
+    let malformed_csv = format!("id,nome\n{}0002\n", "0001,João\n".repeat(12));
+    let malformed_json = format!("[{}{{\"id\":1,\"id\":2}}]", "{\"id\":1},".repeat(12));
+    for (file, options, bytes) in [
+        ("clientes.csv", "", malformed_csv.as_bytes()),
+        ("clientes.json", "", malformed_json.as_bytes()),
+        ("clientes.xlsx", "", XLSX_BAD),
+        ("clientes.xlsx", "", XLSX_FORMULA),
+        ("clientes.xlsx", " sheet: \"Missing\"", XLSX_ONE),
+    ] {
+        let fixture = prepare(&format!(
+            "inspect doc from: \"entrada/{file}\"{options}\nshow doc"
+        ));
+        let path = fixture.0.join("project/entrada").join(file);
+        fs::write(&path, bytes).unwrap();
+        assert_cli_error(
+            &fixture.invoke(&[SOURCE, "-r", "entrada"]),
+            3,
+            "ABS-RUN-008",
+        );
+        assert_eq!(fs::read(path).unwrap(), bytes);
+        assert_no_csv_output(&fixture);
+        let status = csv_status(&fixture);
+        assert!(status.contains("Run #1: sealed-stopped"));
+        assert!(status.contains("#1 fs.read: confirmed"));
+        assert!(!status.contains("fs.write.new"));
+    }
+}
+
+#[test]
+fn feature_inspect_refuses_unsafe_physical_alias_and_oversized_workbook() {
+    let fixture = prepare("inspect doc from: \"entrada/clientes.csv\"\nshow doc");
+    let outside = fixture.0.join("outside.csv");
+    fs::write(&outside, INSPECT_CSV).unwrap();
+    fs::hard_link(&outside, fixture.0.join("project/entrada/clientes.csv")).unwrap();
+    assert_cli_error(
+        &fixture.invoke(&[SOURCE, "-r", "entrada"]),
+        3,
+        "ABS-RUN-008",
+    );
+    assert_eq!(fs::read(outside).unwrap(), INSPECT_CSV);
+    let status = csv_status(&fixture);
+    assert!(status.contains("Run #1: sealed-stopped"));
+    assert!(status.contains("#1 fs.read: failed-known"));
+    assert!(!status.contains("fs.write.new"));
+    assert_no_csv_output(&fixture);
+
+    let oversized = vec![0_u8; absoluta_core::table::MAX_INPUT_BYTES + 1];
+    let fixture = prepare("inspect doc from: \"entrada/clientes.xlsx\"\nshow doc sheets");
+    let path = fixture.0.join("project/entrada/clientes.xlsx");
+    fs::write(&path, &oversized).unwrap();
+    assert_cli_error(
+        &fixture.invoke(&[SOURCE, "-r", "entrada"]),
+        3,
+        "ABS-RUN-003",
+    );
+    assert_eq!(fs::read(path).unwrap(), oversized);
+    let status = csv_status(&fixture);
+    assert!(status.contains("Run #1: sealed-stopped"));
+    assert!(status.contains("#1 fs.read: failed-known"));
+    assert!(!status.contains("fs.write.new"));
+    assert_no_csv_output(&fixture);
+}
+
+#[test]
+fn feature_inspect_document_cannot_be_saved_as_typed_table_even_with_write_grant() {
+    let fixture = prepare(
+        "show 99\ninspect doc from: \"entrada/clientes.csv\"\nsave doc to: \"saida/out.csv\"",
+    );
+    let input = fixture.0.join("project/entrada/clientes.csv");
+    fs::write(&input, INSPECT_CSV).unwrap();
+    assert_cli_error(
+        &fixture.invoke(&[SOURCE, "-r", "entrada", "-w", "saida"]),
+        2,
+        "ABS-TYPE-",
+    );
+    assert_empty_history(&fixture);
+    assert_eq!(fs::read(input).unwrap(), INSPECT_CSV);
+    assert_no_csv_output(&fixture);
+}

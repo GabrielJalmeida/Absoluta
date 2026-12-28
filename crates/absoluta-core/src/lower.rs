@@ -72,6 +72,16 @@ pub struct LoweredExpr {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum LoweredExprKind {
+    Inspect {
+        path: Box<LoweredExpr>,
+        separator: Option<Box<LoweredExpr>>,
+        sheet: Option<Box<LoweredExpr>>,
+    },
+    ShowDocument {
+        name: String,
+        name_span: Span,
+        view: crate::syntax::DocumentView,
+    },
     Integer(String),
     Float(String),
     Text(String),
@@ -106,6 +116,11 @@ pub enum LoweredExprKind {
         columns: Vec<ColumnDecl>,
     },
 
+    TableReadXlsx {
+        path: Box<LoweredExpr>,
+        sheet: Box<LoweredExpr>,
+        columns: Vec<ColumnDecl>,
+    },
     Filter {
         table: String,
         table_span: Span,
@@ -131,6 +146,37 @@ pub fn lower_program(program: Program) -> LoweredProgram {
 
 fn lower_statement(statement: Stmt) -> LoweredStmt {
     let kind = match statement.kind {
+        StmtKind::Inspect {
+            name,
+            name_span,
+            path,
+            separator,
+            sheet,
+        } => LoweredStmtKind::Binding {
+            annotation: None,
+            name,
+            name_span,
+            value: LoweredExpr {
+                kind: LoweredExprKind::Inspect {
+                    path: Box::new(lower_expression(*path)),
+                    separator: separator.map(|value| Box::new(lower_expression(*value))),
+                    sheet: sheet.map(|value| Box::new(lower_expression(*value))),
+                },
+                span: statement.span,
+            },
+        },
+        StmtKind::ShowDocument {
+            name,
+            name_span,
+            view,
+        } => LoweredStmtKind::Call(LoweredExpr {
+            kind: LoweredExprKind::ShowDocument {
+                name,
+                name_span,
+                view,
+            },
+            span: statement.span,
+        }),
         StmtKind::ReadTable {
             name,
             name_span,
@@ -146,6 +192,26 @@ fn lower_statement(statement: Stmt) -> LoweredStmt {
                 kind: LoweredExprKind::TableRead {
                     path: Box::new(lower_expression(*path)),
                     separator: separator.map(|value| Box::new(lower_expression(*value))),
+                    columns,
+                },
+                span: statement.span,
+            },
+        },
+        StmtKind::ReadTableXlsx {
+            name,
+            name_span,
+            path,
+            sheet,
+            columns,
+            ..
+        } => LoweredStmtKind::Binding {
+            annotation: None,
+            name,
+            name_span,
+            value: LoweredExpr {
+                kind: LoweredExprKind::TableReadXlsx {
+                    path: Box::new(lower_expression(*path)),
+                    sheet: Box::new(lower_expression(*sheet)),
                     columns,
                 },
                 span: statement.span,
@@ -259,87 +325,127 @@ fn lower_statement(statement: Stmt) -> LoweredStmt {
     }
 }
 
-fn lower_expression(expression: Expr) -> LoweredExpr {
-    let Expr { kind, span } = expression;
+// Pratt chains can contain many left-associated nodes even with a small
+// parser-recursion limit. Preserve the tree and spans without a native
+// lowering frame per operator. Right operands are still visited in order.
+fn lower_expression(mut expression: Expr) -> LoweredExpr {
+    enum Pending {
+        Binary(BinaryOp, Box<Expr>, Span),
+        Index(Box<Expr>, Span),
+        Unary(UnaryOp, Span),
+    }
 
-    let kind = match kind {
-        ExprKind::Integer(value) => LoweredExprKind::Integer(value),
-        ExprKind::Float(value) => LoweredExprKind::Float(value),
+    let mut pending = Vec::new();
+    let mut lowered = loop {
+        let Expr { kind, span } = expression;
+        let kind = match kind {
+            ExprKind::Binary { op, left, right } => {
+                pending.push(Pending::Binary(op, right, span));
+                expression = *left;
+                continue;
+            }
+            ExprKind::Index { target, index } => {
+                pending.push(Pending::Index(index, span));
+                expression = *target;
+                continue;
+            }
+            ExprKind::Unary { op, operand } => {
+                pending.push(Pending::Unary(op, span));
+                expression = *operand;
+                continue;
+            }
+            ExprKind::Group(inner) => {
+                expression = *inner;
+                continue;
+            }
+            ExprKind::Integer(value) => LoweredExprKind::Integer(value),
+            ExprKind::Float(value) => LoweredExprKind::Float(value),
 
-        ExprKind::Text(value) => LoweredExprKind::Text(value),
+            ExprKind::Text(value) => LoweredExprKind::Text(value),
 
-        ExprKind::Interpolated(parts) => LoweredExprKind::Interpolated(
-            parts
-                .into_iter()
-                .map(|part| match part {
-                    TextPart::Literal(value) => TextPart::Literal(value),
-                    TextPart::Value(expression) => TextPart::Value(lower_expression(expression)),
-                })
-                .collect(),
-        ),
+            ExprKind::Interpolated(parts) => LoweredExprKind::Interpolated(
+                parts
+                    .into_iter()
+                    .map(|part| match part {
+                        TextPart::Literal(value) => TextPart::Literal(value),
+                        TextPart::Value(expression) => {
+                            TextPart::Value(lower_expression(expression))
+                        }
+                    })
+                    .collect(),
+            ),
 
-        ExprKind::Bool(value) => LoweredExprKind::Bool(value),
+            ExprKind::Bool(value) => LoweredExprKind::Bool(value),
 
-        ExprKind::List(items) => {
-            LoweredExprKind::List(items.into_iter().map(lower_expression).collect())
-        }
+            ExprKind::List(items) => {
+                LoweredExprKind::List(items.into_iter().map(lower_expression).collect())
+            }
 
-        ExprKind::Index { target, index } => LoweredExprKind::Index {
-            target: Box::new(lower_expression(*target)),
-            index: Box::new(lower_expression(*index)),
-        },
+            ExprKind::Name(name) => LoweredExprKind::Name(name),
 
-        ExprKind::Name(name) => LoweredExprKind::Name(name),
+            ExprKind::Filter {
+                table,
+                table_span,
+                predicate,
+            } => LoweredExprKind::Filter {
+                table,
+                table_span,
+                predicate: Box::new(lower_expression(*predicate)),
+            },
 
-        ExprKind::Unary { op, operand } => LoweredExprKind::Unary {
-            op,
-            operand: Box::new(lower_expression(*operand)),
-        },
+            ExprKind::NamedCommand {
+                callee,
+                first,
+                options,
+            } => LoweredExprKind::NamedCommand {
+                callee,
+                first: Box::new(lower_expression(*first)),
+                options: options
+                    .into_iter()
+                    .map(|option| NamedArgument {
+                        name: option.name,
+                        name_span: option.name_span,
+                        value: lower_expression(option.value),
+                    })
+                    .collect(),
+            },
 
-        ExprKind::Binary { op, left, right } => LoweredExprKind::Binary {
-            op,
-            left: Box::new(lower_expression(*left)),
-            right: Box::new(lower_expression(*right)),
-        },
-
-        ExprKind::Group(inner) => {
-            return lower_expression(*inner);
-        }
-
-        ExprKind::Filter {
-            table,
-            table_span,
-            predicate,
-        } => LoweredExprKind::Filter {
-            table,
-            table_span,
-            predicate: Box::new(lower_expression(*predicate)),
-        },
-
-        ExprKind::NamedCommand {
-            callee,
-            first,
-            options,
-        } => LoweredExprKind::NamedCommand {
-            callee,
-            first: Box::new(lower_expression(*first)),
-            options: options
-                .into_iter()
-                .map(|option| NamedArgument {
-                    name: option.name,
-                    name_span: option.name_span,
-                    value: lower_expression(option.value),
-                })
-                .collect(),
-        },
-
-        ExprKind::Call { callee, args, .. } => LoweredExprKind::Call {
-            callee,
-            args: args.into_iter().map(lower_expression).collect(),
-        },
+            ExprKind::Call { callee, args, .. } => LoweredExprKind::Call {
+                callee,
+                args: args.into_iter().map(lower_expression).collect(),
+            },
+        };
+        break LoweredExpr { kind, span };
     };
 
-    LoweredExpr { kind, span }
+    while let Some(operation) = pending.pop() {
+        let (kind, span) = match operation {
+            Pending::Binary(op, right, span) => (
+                LoweredExprKind::Binary {
+                    op,
+                    left: Box::new(lowered),
+                    right: Box::new(lower_expression(*right)),
+                },
+                span,
+            ),
+            Pending::Index(index, span) => (
+                LoweredExprKind::Index {
+                    target: Box::new(lowered),
+                    index: Box::new(lower_expression(*index)),
+                },
+                span,
+            ),
+            Pending::Unary(op, span) => (
+                LoweredExprKind::Unary {
+                    op,
+                    operand: Box::new(lowered),
+                },
+                span,
+            ),
+        };
+        lowered = LoweredExpr { kind, span };
+    }
+    lowered
 }
 
 #[cfg(test)]
@@ -445,6 +551,29 @@ mod tests {
         assert_eq!(first_args[0].kind, second_args[0].kind);
 
         assert_eq!(first_name, "show");
+    }
+
+    #[test]
+    fn lowers_deep_left_chain_without_reassociation_or_span_changes() {
+        let text = format!("x = 256{}", "-1".repeat(127));
+        let program = lower(&text);
+        let LoweredStmtKind::Binding { value, .. } = &program.statements[0].kind else {
+            panic!("expected binding");
+        };
+        let mut node = value;
+        for count in (1..=127).rev() {
+            let LoweredExprKind::Binary { op, left, right } = &node.kind else {
+                panic!("expected binary expression");
+            };
+            assert_eq!(*op, BinaryOp::Subtract);
+            assert!(matches!(&right.kind, LoweredExprKind::Integer(value) if value == "1"));
+            assert_eq!(node.span.start_byte(), 4);
+            assert_eq!(node.span.end_byte(), 7 + count * 2);
+            assert_eq!(right.span.end_byte(), node.span.end_byte());
+            node = left;
+        }
+        assert!(matches!(&node.kind, LoweredExprKind::Integer(value) if value == "256"));
+        assert_eq!((node.span.start_byte(), node.span.end_byte()), (4, 7));
     }
 
     #[test]

@@ -112,7 +112,7 @@ static SHOW: BuiltinSpec = BuiltinSpec {
     name: "show",
     parameters: &[ParameterSpec {
         types: ArgumentTypes::Printable,
-        diagnostic: "show expects Int, Float, Text, Bool, a list or a table",
+        diagnostic: "show expects Int, Float, Text, Bool, a list, a table or an inspected document",
     }],
     result: Type::Unit,
     effects: &[Effect::ConsoleWrite],

@@ -1,6 +1,6 @@
 # F4d.3 — Escrita JSON e conversão de formatos
 
-27/12/2026 | F4d.2 aprovada localmente | F4d.3 aprovada no Windows; commit/push e CI do checkpoint pendentes.
+27/12/2026 | F4d.2 aprovada localmente | F4d.3 aprovada no Windows; commit/push c140d6d e CI #6 Success (6m29s) confirmados.
 
 ## Contrato
 
@@ -100,8 +100,7 @@ sem grant, bytes exatos, no-clobber, diário e arquivamento explícito.
 O teste ignorado não é contabilizado como aprovado. Não se infere
 homologação Linux, segurança geral ou ganho de performance desses logs.
 
-**Gate local F4d.3 aprovado.** Consolidação F4d.1–3 no Git e CI
-Windows/Linux do commit precedem [F4d.4](F4d_4_GATE.md).
+**Gate F4d.3 aprovado.** Consolidação F4d.1–3 no Git (c140d6d) e CI #6 Success em 6m29s confirmadas. [F4d.4a](F4d_4A_PESQUISA.md) pesquisa concluída.
 Preservar lockfile raiz e revisar lockfiles separadas das PoCs após
 a integração das dependências serde e serde_json no Core. Não
 promover experimental-files. XLSX somente após pesquisa/PoC próprias,

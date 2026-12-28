@@ -1,4 +1,4 @@
-//! Bounded pure tabular data layer; not yet reachable from scripts.
+//! Bounded pure tabular data layer. Codecs operate exclusively on supplied bytes.
 //! No file, network, console, interpreter, or authority-changing operation.
 
 use crate::{FiniteFloat, ScalarType};
@@ -6,8 +6,18 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::io::{self, Write};
 
+mod inspection;
 mod json;
+pub use inspection::{
+    InspectionSpec, PREVIEW_CELL_BYTES, PREVIEW_ROWS, PreviewCell, PreviewColumn, PreviewKind,
+    TablePreview, WorkbookPreview,
+};
+pub use json::inspect_json;
+pub use xlsx::inspect_xlsx;
+mod xlsx;
 pub use json::{ErrorKind as JsonErrorKind, JsonError, read_json, save_json, save_json_bounded};
+pub(crate) use xlsx::declared_expansion;
+pub use xlsx::{XlsxDecodeError, XlsxDecodeErrorKind, XlsxError, XlsxGuardError, read_xlsx};
 
 pub const MAX_INPUT_BYTES: usize = 1024 * 1024;
 pub const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
@@ -46,6 +56,13 @@ pub struct Origin {
     pub byte: usize,
 }
 
+/// Location in the original input, without inventing byte positions for XLSX.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowOrigin {
+    Text(Origin),
+    Worksheet { row: usize },
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
     InputLimit,
@@ -76,6 +93,8 @@ pub enum ErrorKind {
 pub struct DataError {
     pub kind: ErrorKind,
     pub origin: Option<Origin>,
+    /// Original one-based worksheet row, only for XLSX data.
+    pub worksheet_row: Option<usize>,
     /// One-based field index, if known.
     pub column: Option<usize>,
 }
@@ -85,6 +104,7 @@ impl DataError {
         Self {
             kind,
             origin: None,
+            worksheet_row: None,
             column: None,
         }
     }
@@ -93,7 +113,20 @@ impl DataError {
         Self {
             kind,
             origin: Some(origin),
+            worksheet_row: None,
             column: Some(column),
+        }
+    }
+
+    fn at_row(kind: ErrorKind, origin: RowOrigin, column: usize) -> Self {
+        match origin {
+            RowOrigin::Text(origin) => Self::at(kind, origin, column),
+            RowOrigin::Worksheet { row } => Self {
+                kind,
+                origin: None,
+                worksheet_row: Some(row),
+                column: Some(column),
+            },
         }
     }
 }
@@ -107,6 +140,9 @@ impl fmt::Display for DataError {
                 " at record {}, line {}, byte {}",
                 o.record, o.line, o.byte
             )?;
+        }
+        if let Some(row) = self.worksheet_row {
+            write!(f, " at worksheet row {row}")?;
         }
         if let Some(column) = self.column {
             write!(f, ", column {column}")?;
@@ -124,6 +160,8 @@ pub(crate) enum TableTarget {
     Untyped,
     ReadDefault,
     ReadWithSeparator,
+    ReadXlsx,
+    InspectDefault,
     Write,
 }
 
@@ -147,13 +185,17 @@ impl TableFormat {
 }
 
 impl TableTarget {
-    /// Both approved codecs are available to simulation and the explicitly
-    /// authorized experimental port; scalar Text I/O retains its contract.
+    /// XLSX is read-only with explicit sheet; CSV/JSON allow table writes.
+    /// Scalar Text I/O retains its existing contract.
     pub(crate) fn accepts(self, path: &str) -> bool {
         match self {
             Self::Untyped => true,
             Self::ReadDefault | Self::Write => TableFormat::from_path(path).is_some(),
             Self::ReadWithSeparator => TableFormat::from_path(path) == Some(TableFormat::Csv),
+            Self::ReadXlsx => path.ends_with(".xlsx"),
+            Self::InspectDefault => {
+                TableFormat::from_path(path).is_some() || path.ends_with(".xlsx")
+            }
         }
     }
 }
@@ -288,7 +330,7 @@ impl Column {
 pub struct Table {
     schema: Schema,
     columns: Vec<Column>,
-    origins: Vec<Origin>,
+    origins: Vec<RowOrigin>,
 }
 
 impl Table {
@@ -317,8 +359,23 @@ impl Table {
         self.origins.is_empty()
     }
 
+    /// Byte/line provenance only exists for textual CSV/JSON inputs.
     pub fn origin(&self, row: usize) -> Option<Origin> {
+        match self.row_origin(row)? {
+            RowOrigin::Text(origin) => Some(origin),
+            RowOrigin::Worksheet { .. } => None,
+        }
+    }
+
+    pub fn row_origin(&self, row: usize) -> Option<RowOrigin> {
         self.origins.get(row).copied()
+    }
+
+    pub fn worksheet_row(&self, row: usize) -> Option<usize> {
+        match self.row_origin(row)? {
+            RowOrigin::Worksheet { row } => Some(row),
+            RowOrigin::Text(_) => None,
+        }
     }
 
     pub fn cell(&self, row: usize, column: usize) -> Option<Cell<'_>> {
@@ -402,8 +459,17 @@ impl Scan {
     }
 
     fn next_field(&mut self) -> Result<(), DataError> {
-        if self.column >= self.width {
-            return Err(self.error(ErrorKind::InvalidWidth));
+        let max = if self.width == 0 {
+            MAX_COLUMNS
+        } else {
+            self.width
+        };
+        if self.column >= max {
+            return Err(self.error(if self.width == 0 {
+                ErrorKind::ColumnLimit
+            } else {
+                ErrorKind::InvalidWidth
+            }));
         }
         self.column += 1;
         self.field_bytes = 0;
@@ -415,6 +481,9 @@ impl Scan {
     fn finish_record(&mut self, next_offset: usize) -> Result<(), DataError> {
         if !self.record_has_bytes {
             return Err(self.error(ErrorKind::EmptyRecord));
+        }
+        if self.width == 0 {
+            self.width = self.column;
         }
         if self.column != self.width {
             return Err(self.error(ErrorKind::InvalidWidth));
@@ -446,7 +515,7 @@ fn strict_scan(
     offset: usize,
     sep: Separator,
     width: usize,
-) -> Result<Vec<Origin>, DataError> {
+) -> Result<(Vec<Origin>, usize), DataError> {
     let mut scan = Scan {
         state: State::Start,
         origin: Origin {
@@ -512,7 +581,7 @@ fn strict_scan(
     if scan.rows.is_empty() {
         return Err(DataError::new(ErrorKind::MissingHeader));
     }
-    Ok(scan.rows)
+    Ok((scan.rows, scan.width))
 }
 
 fn digits(s: &str) -> bool {
@@ -565,8 +634,7 @@ fn parse_cell(
     value.ok_or_else(|| DataError::at(ErrorKind::InvalidCell, origin, column))
 }
 
-/// Decode only bytes obtained from a trusted caller. No file path accepted.
-pub fn read_csv(input: &[u8], schema: Schema, separator: Separator) -> Result<Table, DataError> {
+fn csv_source(input: &[u8]) -> Result<&str, DataError> {
     if input.len() > MAX_INPUT_BYTES {
         return Err(DataError::new(ErrorKind::InputLimit));
     }
@@ -577,9 +645,15 @@ pub fn read_csv(input: &[u8], schema: Schema, separator: Separator) -> Result<Ta
     if text.starts_with('\u{feff}') {
         return Err(DataError::new(ErrorKind::HeaderMismatch));
     }
+    Ok(text)
+}
+
+/// Decode only bytes obtained from a trusted caller. No file path accepted.
+pub fn read_csv(input: &[u8], schema: Schema, separator: Separator) -> Result<Table, DataError> {
+    let text = csv_source(input)?;
     let offset = input.len() - text.len();
     let width = schema.columns.len();
-    let origins = strict_scan(text.as_bytes(), offset, separator, width)?;
+    let (origins, _) = strict_scan(text.as_bytes(), offset, separator, width)?;
     let mut reader = csv::ReaderBuilder::new()
         .has_headers(false)
         .delimiter(separator.0)
@@ -613,12 +687,64 @@ pub fn read_csv(input: &[u8], schema: Schema, separator: Separator) -> Result<Ta
             let cell = parse_cell(field, kind, origin, i + 1)?;
             table.columns[i].push(cell)?;
         }
-        table.origins.push(origin);
+        table.origins.push(RowOrigin::Text(origin));
     }
     if records.next().is_some() {
         return Err(DataError::new(ErrorKind::CodecDisagreement));
     }
     Ok(table)
+}
+
+/// Discover exact headers without guessing types. Validate all records,
+/// even beyond the bounded sample. Accept no paths or file handles.
+pub fn inspect_csv(input: &[u8], separator: Separator) -> Result<TablePreview, DataError> {
+    let text = csv_source(input)?;
+    let (origins, width) = strict_scan(text.as_bytes(), input.len() - text.len(), separator, 0)?;
+    let mut reader = csv::ReaderBuilder::new()
+        .has_headers(false)
+        .delimiter(separator.0)
+        .flexible(false)
+        .from_reader(text.as_bytes());
+    let mut records = reader.records();
+    let disagreement = || DataError::new(ErrorKind::CodecDisagreement);
+    let header = records
+        .next()
+        .ok_or_else(disagreement)?
+        .map_err(|_| disagreement())?;
+    if header.len() != width {
+        return Err(disagreement());
+    }
+    let mut result = TablePreview::default();
+    for (i, field) in header.iter().enumerate() {
+        if !inspection::valid_name(field) {
+            return Err(DataError::at(ErrorKind::HeaderMismatch, origins[0], i + 1));
+        }
+        if result.columns.iter().any(|column| column.name == field) {
+            return Err(DataError::at(ErrorKind::DuplicateColumn, origins[0], i + 1));
+        }
+        result.add_column(field.to_owned());
+    }
+    for &origin in &origins[1..] {
+        let record = records
+            .next()
+            .ok_or_else(disagreement)?
+            .map_err(|_| disagreement())?;
+        if record.len() != width {
+            return Err(disagreement());
+        }
+        let mut row = Vec::with_capacity(width);
+        for (i, field) in record.iter().enumerate() {
+            if field.chars().any(forbidden_control) {
+                return Err(DataError::at(ErrorKind::InvalidControl, origin, i + 1));
+            }
+            row.push(PreviewCell::new(PreviewKind::Raw, field));
+        }
+        result.push_row(row);
+    }
+    if records.next().is_some() {
+        return Err(disagreement());
+    }
+    Ok(result)
 }
 
 /// Reject potential spreadsheet formulas, never silently prefix/mutate Text.
@@ -691,7 +817,11 @@ pub(crate) fn save_csv_bounded(
             let value = match cell {
                 Cell::Text(s) => {
                     if formula_risk(s) {
-                        return Err(DataError::at(ErrorKind::FormulaRisk, origin, column + 1));
+                        return Err(DataError::at_row(
+                            ErrorKind::FormulaRisk,
+                            origin,
+                            column + 1,
+                        ));
                     }
                     s.to_owned()
                 }
@@ -700,7 +830,7 @@ pub(crate) fn save_csv_bounded(
                 Cell::Bool(n) => n.to_string(),
             };
             if value.len() > MAX_FIELD_BYTES {
-                return Err(DataError::at(ErrorKind::FieldLimit, origin, column + 1));
+                return Err(DataError::at_row(ErrorKind::FieldLimit, origin, column + 1));
             }
             fields.push(value);
         }

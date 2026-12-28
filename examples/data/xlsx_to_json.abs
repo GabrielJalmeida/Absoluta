@@ -1,0 +1,12 @@
+read clientes from: "entrada/clientes.xlsx" sheet: "Clientes" columns:
+    text id
+    text nome
+    int idade
+    bool ativo
+
+ativos = filter clientes where ativo == true
+save ativos to: "saida/ativos.json"
+
+show ativos
+total = len(ativos)
+show "Clientes ativos: {total}"

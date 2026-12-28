@@ -125,4 +125,4 @@ não afirmar desempenho ou segurança geral sem medições.
 
 F4d.1 aprovada no Windows em 27/12/2026 (19/19 em ambos os modos).
 Lockfile isolada existente no ambiente do autor; manter e versionar.
-F4d.2 e F4d.3 aprovadas localmente no Windows; ver [leitura JSON](F4d_2_LEITURA_JSON.md) e [conversão JSON](F4d_3_CONVERSAO_JSON.md). Como a PoC depende do Core por path, conferir/reconciliar sua lockfile após a integração e repetir os testes isolados antes do commit. A mesma revisão se aplica à PoC CSV. Nenhuma lockfile é fornecida no ZIP documental.
+F4d.2 e F4d.3 aprovadas no Windows e versionadas em c140d6d, CI #6 verde. Lockfiles isoladas reconciliadas e testes release offline confirmados no log do autor: CSV 1/1 e JSON 19/19. Nenhuma lockfile é fornecida no ZIP de pesquisa XLSX.

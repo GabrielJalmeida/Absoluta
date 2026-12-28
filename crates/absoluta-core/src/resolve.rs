@@ -43,6 +43,7 @@ pub struct ResolvedProgram {
     pub function_order: Vec<FunctionId>,
     pub(crate) table_schemas: Vec<Schema>,
     pub(crate) first_table_span: Option<Span>,
+    pub(crate) first_inspection_span: Option<Span>,
 }
 
 impl ResolvedProgram {
@@ -127,9 +128,24 @@ pub struct ResolvedExpr {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ResolvedExprKind {
+    Inspect {
+        path: Box<ResolvedExpr>,
+        spec: Box<crate::table::InspectionSpec>,
+    },
+    ShowDocument {
+        slot: SlotId,
+        // Keep the extra diagnostic span off all scalar expression frames.
+        name_span: Box<Span>,
+        view: crate::syntax::DocumentView,
+    },
     TableRead {
         schema: SchemaId,
         separator: Option<Separator>,
+        path: Box<ResolvedExpr>,
+    },
+    TableReadXlsx {
+        schema: SchemaId,
+        sheet: Box<str>,
         path: Box<ResolvedExpr>,
     },
     // Keep the table-specific span and predicate off the scalar expression
@@ -188,6 +204,7 @@ pub struct ResolvedTableFilter {
 struct Resolver<'a> {
     table_schemas: Vec<Schema>,
     first_table_span: Option<Span>,
+    first_inspection_span: Option<Span>,
     // Names are visible only within their lexical scope and its children.
     scopes: Vec<HashMap<String, SlotId>>,
     // IDs remain unique across all branches in this frame.
@@ -253,6 +270,7 @@ pub fn resolve_program(program: LoweredProgram) -> Result<ResolvedProgram, Diagn
         function_order,
         table_schemas: resolver.table_schemas,
         first_table_span: resolver.first_table_span,
+        first_inspection_span: resolver.first_inspection_span,
     })
 }
 
@@ -390,6 +408,7 @@ impl<'a> Resolver<'a> {
         Self {
             table_schemas: Vec::new(),
             first_table_span: None,
+            first_inspection_span: None,
             scopes: vec![HashMap::new()],
             slot_count: 0,
             functions,
@@ -618,6 +637,32 @@ impl<'a> Resolver<'a> {
         })
     }
 
+    #[inline(never)]
+    fn resolve_inspection(
+        &mut self,
+        path: LoweredExpr,
+        separator: Option<&LoweredExpr>,
+        sheet: Option<&LoweredExpr>,
+        span: Span,
+    ) -> Result<ResolvedExprKind, Diagnostic> {
+        if self.in_function {
+            return Err(Diagnostic::error(
+                DiagnosticCode::UnsupportedFeature,
+                "document inspection inside functions is not supported yet",
+                Some(span),
+            ));
+        }
+        let spec = crate::checker::check_inspection_options(separator, sheet, span)?;
+        let path = Box::new(self.expression(path)?);
+        if self.first_inspection_span.is_none() {
+            self.first_inspection_span = Some(span);
+        }
+        Ok(ResolvedExprKind::Inspect {
+            path,
+            spec: Box::new(spec),
+        })
+    }
+
     // Non-scalar work must not reserve locals in every recursive arithmetic
     // expression frame in debug builds.
     #[inline(never)]
@@ -625,6 +670,7 @@ impl<'a> Resolver<'a> {
         &mut self,
         path: LoweredExpr,
         separator: Option<&LoweredExpr>,
+        sheet: Option<&LoweredExpr>,
         columns: &[ColumnDecl],
         span: Span,
     ) -> Result<ResolvedExprKind, Diagnostic> {
@@ -635,6 +681,7 @@ impl<'a> Resolver<'a> {
                 Some(span),
             ));
         }
+        let sheet = sheet.map(crate::checker::check_sheet_literal).transpose()?;
         let explicit_separator = separator.is_some();
         let (schema, separator) = crate::checker::check_table_columns(columns, separator, span)?;
         let separator = explicit_separator.then_some(separator);
@@ -664,10 +711,18 @@ impl<'a> Resolver<'a> {
         if self.first_table_span.is_none() {
             self.first_table_span = Some(span);
         }
-        Ok(ResolvedExprKind::TableRead {
-            schema: id,
-            separator,
-            path,
+        Ok(if let Some(sheet) = sheet {
+            ResolvedExprKind::TableReadXlsx {
+                schema: id,
+                sheet,
+                path,
+            }
+        } else {
+            ResolvedExprKind::TableRead {
+                schema: id,
+                separator,
+                path,
+            }
         })
     }
 
@@ -799,94 +854,160 @@ impl<'a> Resolver<'a> {
         })
     }
 
-    fn expression(&mut self, expression: LoweredExpr) -> Result<ResolvedExpr, Diagnostic> {
-        let LoweredExpr { kind, span } = expression;
+    // The resolver must not use a native stack frame for every node in
+    // the left/target spine. Resolve children in the original order so
+    // name diagnostics, call edges and spans are unchanged.
+    fn expression(&mut self, mut expression: LoweredExpr) -> Result<ResolvedExpr, Diagnostic> {
+        enum Pending {
+            Binary(BinaryOp, Box<LoweredExpr>, Span),
+            Index(Box<LoweredExpr>, Span),
+            Unary(UnaryOp, Span),
+        }
 
-        let kind = match kind {
-            LoweredExprKind::TableRead {
-                path,
-                separator,
-                columns,
-            } => self.resolve_table_read(*path, separator.as_deref(), &columns, span)?,
-            LoweredExprKind::Filter {
-                table,
-                table_span,
-                predicate,
-            } => self.resolve_table_filter(&table, table_span, *predicate, span)?,
-            LoweredExprKind::Integer(value) => ResolvedExprKind::Integer(value),
-            LoweredExprKind::Float(value) => ResolvedExprKind::Float(value),
-
-            LoweredExprKind::Text(value) => ResolvedExprKind::Text(value),
-
-            LoweredExprKind::Interpolated(parts) => {
-                let mut resolved = Vec::with_capacity(parts.len());
-                for part in parts {
-                    resolved.push(match part {
-                        TextPart::Literal(value) => TextPart::Literal(value),
-                        TextPart::Value(expression) => {
-                            TextPart::Value(self.expression(expression)?)
-                        }
-                    });
+        let mut pending = Vec::new();
+        let mut resolved = loop {
+            let LoweredExpr { kind, span } = expression;
+            let kind = match kind {
+                LoweredExprKind::Binary { op, left, right } => {
+                    pending.push(Pending::Binary(op, right, span));
+                    expression = *left;
+                    continue;
                 }
-                ResolvedExprKind::Interpolated(resolved)
-            }
-
-            LoweredExprKind::Bool(value) => ResolvedExprKind::Bool(value),
-
-            LoweredExprKind::List(items) => ResolvedExprKind::List(
-                items
-                    .into_iter()
-                    .map(|item| self.expression(item))
-                    .collect::<Result<Vec<_>, _>>()?,
-            ),
-
-            LoweredExprKind::Index { target, index } => ResolvedExprKind::Index {
-                target: Box::new(self.expression(*target)?),
-                index: Box::new(self.expression(*index)?),
-            },
-
-            LoweredExprKind::Name(name) => {
-                if self.functions.contains_key(&name) {
-                    return Err(Diagnostic::error(
-                        DiagnosticCode::InvalidSignature,
-                        format!("function '{name}' must be called; functions are not values"),
-                        Some(span),
-                    ));
+                LoweredExprKind::Index { target, index } => {
+                    pending.push(Pending::Index(index, span));
+                    expression = *target;
+                    continue;
                 }
-                let slot = self.lookup(&name).ok_or_else(|| {
-                    Diagnostic::error(
-                        DiagnosticCode::UndefinedName,
-                        format!("undefined variable '{name}'"),
-                        Some(span),
-                    )
-                })?;
+                LoweredExprKind::Unary { op, operand } => {
+                    pending.push(Pending::Unary(op, span));
+                    expression = *operand;
+                    continue;
+                }
+                LoweredExprKind::Inspect {
+                    path,
+                    separator,
+                    sheet,
+                } => {
+                    self.resolve_inspection(*path, separator.as_deref(), sheet.as_deref(), span)?
+                }
+                LoweredExprKind::ShowDocument {
+                    name,
+                    name_span,
+                    view,
+                } => {
+                    let slot = self.lookup(&name).ok_or_else(|| {
+                        Diagnostic::error(
+                            DiagnosticCode::UndefinedName,
+                            "undefined document binding",
+                            Some(name_span),
+                        )
+                    })?;
+                    ResolvedExprKind::ShowDocument {
+                        slot,
+                        name_span: Box::new(name_span),
+                        view,
+                    }
+                }
+                LoweredExprKind::TableRead {
+                    path,
+                    separator,
+                    columns,
+                } => self.resolve_table_read(*path, separator.as_deref(), None, &columns, span)?,
+                LoweredExprKind::TableReadXlsx {
+                    path,
+                    sheet,
+                    columns,
+                } => self.resolve_table_read(*path, None, Some(&sheet), &columns, span)?,
+                LoweredExprKind::Filter {
+                    table,
+                    table_span,
+                    predicate,
+                } => self.resolve_table_filter(&table, table_span, *predicate, span)?,
+                LoweredExprKind::Integer(value) => ResolvedExprKind::Integer(value),
+                LoweredExprKind::Float(value) => ResolvedExprKind::Float(value),
 
-                ResolvedExprKind::Variable(slot)
-            }
+                LoweredExprKind::Text(value) => ResolvedExprKind::Text(value),
 
-            LoweredExprKind::Unary { op, operand } => ResolvedExprKind::Unary {
-                op,
+                LoweredExprKind::Interpolated(parts) => {
+                    let mut resolved = Vec::with_capacity(parts.len());
+                    for part in parts {
+                        resolved.push(match part {
+                            TextPart::Literal(value) => TextPart::Literal(value),
+                            TextPart::Value(expression) => {
+                                TextPart::Value(self.expression(expression)?)
+                            }
+                        });
+                    }
+                    ResolvedExprKind::Interpolated(resolved)
+                }
 
-                operand: Box::new(self.expression(*operand)?),
-            },
+                LoweredExprKind::Bool(value) => ResolvedExprKind::Bool(value),
 
-            LoweredExprKind::Binary { op, left, right } => ResolvedExprKind::Binary {
-                op,
+                LoweredExprKind::List(items) => ResolvedExprKind::List(
+                    items
+                        .into_iter()
+                        .map(|item| self.expression(item))
+                        .collect::<Result<Vec<_>, _>>()?,
+                ),
 
-                left: Box::new(self.expression(*left)?),
+                LoweredExprKind::Name(name) => {
+                    if self.functions.contains_key(&name) {
+                        return Err(Diagnostic::error(
+                            DiagnosticCode::InvalidSignature,
+                            format!("function '{name}' must be called; functions are not values"),
+                            Some(span),
+                        ));
+                    }
+                    let slot = self.lookup(&name).ok_or_else(|| {
+                        Diagnostic::error(
+                            DiagnosticCode::UndefinedName,
+                            format!("undefined variable '{name}'"),
+                            Some(span),
+                        )
+                    })?;
 
-                right: Box::new(self.expression(*right)?),
-            },
+                    ResolvedExprKind::Variable(slot)
+                }
 
-            LoweredExprKind::NamedCommand {
-                callee,
-                first,
-                options,
-            } => self.resolve_named_call(callee, *first, options, span)?,
-            LoweredExprKind::Call { callee, args } => self.resolve_call(callee, args, span)?,
+                LoweredExprKind::NamedCommand {
+                    callee,
+                    first,
+                    options,
+                } => self.resolve_named_call(callee, *first, options, span)?,
+                LoweredExprKind::Call { callee, args } => self.resolve_call(callee, args, span)?,
+            };
+            break ResolvedExpr { kind, span };
         };
 
-        Ok(ResolvedExpr { kind, span })
+        while let Some(operation) = pending.pop() {
+            let (kind, span) = match operation {
+                Pending::Binary(op, right, span) => (
+                    ResolvedExprKind::Binary {
+                        op,
+                        left: Box::new(resolved),
+                        right: Box::new(self.expression(*right)?),
+                    },
+                    span,
+                ),
+                Pending::Index(index, span) => (
+                    ResolvedExprKind::Index {
+                        target: Box::new(resolved),
+                        index: Box::new(self.expression(*index)?),
+                    },
+                    span,
+                ),
+                Pending::Unary(op, span) => (
+                    ResolvedExprKind::Unary {
+                        op,
+                        operand: Box::new(resolved),
+                    },
+                    span,
+                ),
+            };
+            resolved = ResolvedExpr { kind, span };
+        }
+
+        Ok(resolved)
     }
 }
 
@@ -909,6 +1030,20 @@ mod tests {
         let program = parse_program(&source)?;
 
         resolve_program(lower_program(program))
+    }
+
+    #[test]
+    fn resolves_deep_left_chains_in_original_diagnostic_order() {
+        let text = format!("x = missing_left{} + missing_right", " + 1".repeat(126));
+        let error = resolve(&text).unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::UndefinedName);
+        assert_eq!(error.message, "undefined variable 'missing_left'");
+        let span = error.primary_span.unwrap();
+        assert_eq!(&text[span.start_byte()..span.end_byte()], "missing_left");
+
+        let error = resolve("x = missing_target[missing_index]").unwrap_err();
+        assert_eq!(error.code, DiagnosticCode::UndefinedName);
+        assert_eq!(error.message, "undefined variable 'missing_target'");
     }
 
     #[test]

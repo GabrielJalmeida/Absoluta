@@ -1,0 +1,1475 @@
+{
+  "scope": "observations on generated fixtures only; not an Absoluta implementation or benchmark",
+  "python": "3.12.16",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "openpyxl": "3.1.5",
+  "pandas": "2.2.3",
+  "python_calamine": null,
+  "pandas_engine": "openpyxl",
+  "fixture_count": 12,
+  "cases": [
+    {
+      "case": "typed_text_id",
+      "compressed_bytes": 5451,
+      "absoluta_proposed_contract": "accept",
+      "openpyxl_formula_view": {
+        "status": "read",
+        "rows": [
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "id"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "nome"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "idade"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "ativo"
+            }
+          ],
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "João"
+            },
+            {
+              "cell_type": "n",
+              "kind": "int",
+              "value": 22
+            },
+            {
+              "cell_type": "b",
+              "kind": "bool",
+              "value": true
+            }
+          ],
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0002"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "Ana"
+            },
+            {
+              "cell_type": "n",
+              "kind": "int",
+              "value": 26
+            },
+            {
+              "cell_type": "b",
+              "kind": "bool",
+              "value": false
+            }
+          ]
+        ]
+      },
+      "openpyxl_cached_view": {
+        "status": "read",
+        "rows": [
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "id"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "nome"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "idade"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "ativo"
+            }
+          ],
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "João"
+            },
+            {
+              "cell_type": "n",
+              "kind": "int",
+              "value": 22
+            },
+            {
+              "cell_type": "b",
+              "kind": "bool",
+              "value": true
+            }
+          ],
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0002"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "Ana"
+            },
+            {
+              "cell_type": "n",
+              "kind": "int",
+              "value": 26
+            },
+            {
+              "cell_type": "b",
+              "kind": "bool",
+              "value": false
+            }
+          ]
+        ]
+      },
+      "pandas_defaults": {
+        "status": "read",
+        "columns": [
+          {
+            "kind": "str",
+            "value": "id"
+          },
+          {
+            "kind": "str",
+            "value": "nome"
+          },
+          {
+            "kind": "str",
+            "value": "idade"
+          },
+          {
+            "kind": "str",
+            "value": "ativo"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "kind": "int",
+              "value": 1
+            },
+            {
+              "kind": "str",
+              "value": "João"
+            },
+            {
+              "kind": "int",
+              "value": 22
+            },
+            {
+              "kind": "bool",
+              "value": true
+            }
+          ],
+          [
+            {
+              "kind": "int",
+              "value": 2
+            },
+            {
+              "kind": "str",
+              "value": "Ana"
+            },
+            {
+              "kind": "int",
+              "value": 26
+            },
+            {
+              "kind": "bool",
+              "value": false
+            }
+          ]
+        ]
+      },
+      "pandas_object_no_default_na": {
+        "status": "read",
+        "columns": [
+          {
+            "kind": "str",
+            "value": "id"
+          },
+          {
+            "kind": "str",
+            "value": "nome"
+          },
+          {
+            "kind": "str",
+            "value": "idade"
+          },
+          {
+            "kind": "str",
+            "value": "ativo"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "kind": "str",
+              "value": "João"
+            },
+            {
+              "kind": "int",
+              "value": 22
+            },
+            {
+              "kind": "bool",
+              "value": true
+            }
+          ],
+          [
+            {
+              "kind": "str",
+              "value": "0002"
+            },
+            {
+              "kind": "str",
+              "value": "Ana"
+            },
+            {
+              "kind": "int",
+              "value": 26
+            },
+            {
+              "kind": "bool",
+              "value": false
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "case": "numeric_id_formatted",
+      "compressed_bytes": 4895,
+      "absoluta_proposed_contract": "reject_text_id",
+      "openpyxl_formula_view": {
+        "status": "read",
+        "rows": [
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "id"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "ativo"
+            }
+          ],
+          [
+            {
+              "cell_type": "n",
+              "kind": "int",
+              "value": 1
+            },
+            {
+              "cell_type": "b",
+              "kind": "bool",
+              "value": true
+            }
+          ]
+        ]
+      },
+      "openpyxl_cached_view": {
+        "status": "read",
+        "rows": [
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "id"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "ativo"
+            }
+          ],
+          [
+            {
+              "cell_type": "n",
+              "kind": "int",
+              "value": 1
+            },
+            {
+              "cell_type": "b",
+              "kind": "bool",
+              "value": true
+            }
+          ]
+        ]
+      },
+      "pandas_defaults": {
+        "status": "read",
+        "columns": [
+          {
+            "kind": "str",
+            "value": "id"
+          },
+          {
+            "kind": "str",
+            "value": "ativo"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "kind": "int",
+              "value": 1
+            },
+            {
+              "kind": "bool",
+              "value": true
+            }
+          ]
+        ]
+      },
+      "pandas_object_no_default_na": {
+        "status": "read",
+        "columns": [
+          {
+            "kind": "str",
+            "value": "id"
+          },
+          {
+            "kind": "str",
+            "value": "ativo"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "kind": "int",
+              "value": 1
+            },
+            {
+              "kind": "bool",
+              "value": true
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "case": "literal_na",
+      "compressed_bytes": 4875,
+      "absoluta_proposed_contract": "accept_literal_text",
+      "openpyxl_formula_view": {
+        "status": "read",
+        "rows": [
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "id"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "nome"
+            }
+          ],
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "NA"
+            }
+          ],
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0002"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "NULL"
+            }
+          ]
+        ]
+      },
+      "openpyxl_cached_view": {
+        "status": "read",
+        "rows": [
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "id"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "nome"
+            }
+          ],
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "NA"
+            }
+          ],
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0002"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "NULL"
+            }
+          ]
+        ]
+      },
+      "pandas_defaults": {
+        "status": "read",
+        "columns": [
+          {
+            "kind": "str",
+            "value": "id"
+          },
+          {
+            "kind": "str",
+            "value": "nome"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "kind": "int",
+              "value": 1
+            },
+            {
+              "kind": "nonfinite",
+              "value": "nan"
+            }
+          ],
+          [
+            {
+              "kind": "int",
+              "value": 2
+            },
+            {
+              "kind": "nonfinite",
+              "value": "nan"
+            }
+          ]
+        ]
+      },
+      "pandas_object_no_default_na": {
+        "status": "read",
+        "columns": [
+          {
+            "kind": "str",
+            "value": "id"
+          },
+          {
+            "kind": "str",
+            "value": "nome"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "kind": "str",
+              "value": "NA"
+            }
+          ],
+          [
+            {
+              "kind": "str",
+              "value": "0002"
+            },
+            {
+              "kind": "str",
+              "value": "NULL"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "case": "formula_uncached",
+      "compressed_bytes": 4862,
+      "absoluta_proposed_contract": "reject_formula",
+      "openpyxl_formula_view": {
+        "status": "read",
+        "rows": [
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "id"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "n"
+            }
+          ],
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "cell_type": "f",
+              "kind": "str",
+              "value": "=1+1"
+            }
+          ]
+        ]
+      },
+      "openpyxl_cached_view": {
+        "status": "read",
+        "rows": [
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "id"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "n"
+            }
+          ],
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "cell_type": "n",
+              "kind": "missing"
+            }
+          ]
+        ]
+      },
+      "pandas_defaults": {
+        "status": "read",
+        "columns": [
+          {
+            "kind": "str",
+            "value": "id"
+          },
+          {
+            "kind": "str",
+            "value": "n"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "kind": "int",
+              "value": 1
+            },
+            {
+              "kind": "nonfinite",
+              "value": "nan"
+            }
+          ]
+        ]
+      },
+      "pandas_object_no_default_na": {
+        "status": "read",
+        "columns": [
+          {
+            "kind": "str",
+            "value": "id"
+          },
+          {
+            "kind": "str",
+            "value": "n"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "kind": "str",
+              "value": ""
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "case": "formula_cached",
+      "compressed_bytes": 4864,
+      "absoluta_proposed_contract": "reject_formula",
+      "openpyxl_formula_view": {
+        "status": "read",
+        "rows": [
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "id"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "n"
+            }
+          ],
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "cell_type": "f",
+              "kind": "str",
+              "value": "=1+1"
+            }
+          ]
+        ]
+      },
+      "openpyxl_cached_view": {
+        "status": "read",
+        "rows": [
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "id"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "n"
+            }
+          ],
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "cell_type": "n",
+              "kind": "int",
+              "value": 2
+            }
+          ]
+        ]
+      },
+      "pandas_defaults": {
+        "status": "read",
+        "columns": [
+          {
+            "kind": "str",
+            "value": "id"
+          },
+          {
+            "kind": "str",
+            "value": "n"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "kind": "int",
+              "value": 1
+            },
+            {
+              "kind": "int",
+              "value": 2
+            }
+          ]
+        ]
+      },
+      "pandas_object_no_default_na": {
+        "status": "read",
+        "columns": [
+          {
+            "kind": "str",
+            "value": "id"
+          },
+          {
+            "kind": "str",
+            "value": "n"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "kind": "int",
+              "value": 2
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "case": "blank_cell",
+      "compressed_bytes": 4866,
+      "absoluta_proposed_contract": "reject_missing",
+      "openpyxl_formula_view": {
+        "status": "read",
+        "rows": [
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "id"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "nome"
+            }
+          ],
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "cell_type": "n",
+              "kind": "missing"
+            }
+          ],
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0002"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "Ana"
+            }
+          ]
+        ]
+      },
+      "openpyxl_cached_view": {
+        "status": "read",
+        "rows": [
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "id"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "nome"
+            }
+          ],
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "cell_type": "n",
+              "kind": "missing"
+            }
+          ],
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0002"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "Ana"
+            }
+          ]
+        ]
+      },
+      "pandas_defaults": {
+        "status": "read",
+        "columns": [
+          {
+            "kind": "str",
+            "value": "id"
+          },
+          {
+            "kind": "str",
+            "value": "nome"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "kind": "int",
+              "value": 1
+            },
+            {
+              "kind": "nonfinite",
+              "value": "nan"
+            }
+          ],
+          [
+            {
+              "kind": "int",
+              "value": 2
+            },
+            {
+              "kind": "str",
+              "value": "Ana"
+            }
+          ]
+        ]
+      },
+      "pandas_object_no_default_na": {
+        "status": "read",
+        "columns": [
+          {
+            "kind": "str",
+            "value": "id"
+          },
+          {
+            "kind": "str",
+            "value": "nome"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "kind": "str",
+              "value": ""
+            }
+          ],
+          [
+            {
+              "kind": "str",
+              "value": "0002"
+            },
+            {
+              "kind": "str",
+              "value": "Ana"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "case": "empty_text_cell",
+      "compressed_bytes": 4870,
+      "absoluta_proposed_contract": "requires_explicit_empty_policy",
+      "openpyxl_formula_view": {
+        "status": "read",
+        "rows": [
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "id"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "nome"
+            }
+          ],
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "cell_type": "inlineStr",
+              "kind": "missing"
+            }
+          ],
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0002"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "Ana"
+            }
+          ]
+        ]
+      },
+      "openpyxl_cached_view": {
+        "status": "read",
+        "rows": [
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "id"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "nome"
+            }
+          ],
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "cell_type": "inlineStr",
+              "kind": "missing"
+            }
+          ],
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0002"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "Ana"
+            }
+          ]
+        ]
+      },
+      "pandas_defaults": {
+        "status": "read",
+        "columns": [
+          {
+            "kind": "str",
+            "value": "id"
+          },
+          {
+            "kind": "str",
+            "value": "nome"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "kind": "int",
+              "value": 1
+            },
+            {
+              "kind": "nonfinite",
+              "value": "nan"
+            }
+          ],
+          [
+            {
+              "kind": "int",
+              "value": 2
+            },
+            {
+              "kind": "str",
+              "value": "Ana"
+            }
+          ]
+        ]
+      },
+      "pandas_object_no_default_na": {
+        "status": "read",
+        "columns": [
+          {
+            "kind": "str",
+            "value": "id"
+          },
+          {
+            "kind": "str",
+            "value": "nome"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "kind": "str",
+              "value": ""
+            }
+          ],
+          [
+            {
+              "kind": "str",
+              "value": "0002"
+            },
+            {
+              "kind": "str",
+              "value": "Ana"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "case": "duplicate_header",
+      "compressed_bytes": 4852,
+      "absoluta_proposed_contract": "reject_header",
+      "openpyxl_formula_view": {
+        "status": "read",
+        "rows": [
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "id"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "id"
+            }
+          ],
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0002"
+            }
+          ]
+        ]
+      },
+      "openpyxl_cached_view": {
+        "status": "read",
+        "rows": [
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "id"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "id"
+            }
+          ],
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0002"
+            }
+          ]
+        ]
+      },
+      "pandas_defaults": {
+        "status": "read",
+        "columns": [
+          {
+            "kind": "str",
+            "value": "id"
+          },
+          {
+            "kind": "str",
+            "value": "id.1"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "kind": "int",
+              "value": 1
+            },
+            {
+              "kind": "int",
+              "value": 2
+            }
+          ]
+        ]
+      },
+      "pandas_object_no_default_na": {
+        "status": "read",
+        "columns": [
+          {
+            "kind": "str",
+            "value": "id"
+          },
+          {
+            "kind": "str",
+            "value": "id.1"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "kind": "str",
+              "value": "0002"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "case": "date_style",
+      "compressed_bytes": 4903,
+      "absoluta_proposed_contract": "reject_date",
+      "openpyxl_formula_view": {
+        "status": "read",
+        "rows": [
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "id"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "idade"
+            }
+          ],
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "cell_type": "d",
+              "kind": "datetime",
+              "value": "2026-12-27T00:00:00"
+            }
+          ]
+        ]
+      },
+      "openpyxl_cached_view": {
+        "status": "read",
+        "rows": [
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "id"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "idade"
+            }
+          ],
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "cell_type": "d",
+              "kind": "datetime",
+              "value": "2026-12-27T00:00:00"
+            }
+          ]
+        ]
+      },
+      "pandas_defaults": {
+        "status": "read",
+        "columns": [
+          {
+            "kind": "str",
+            "value": "id"
+          },
+          {
+            "kind": "str",
+            "value": "idade"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "kind": "int",
+              "value": 1
+            },
+            {
+              "kind": "Timestamp",
+              "value": "2026-12-27T00:00:00"
+            }
+          ]
+        ]
+      },
+      "pandas_object_no_default_na": {
+        "status": "read",
+        "columns": [
+          {
+            "kind": "str",
+            "value": "id"
+          },
+          {
+            "kind": "str",
+            "value": "idade"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "kind": "datetime",
+              "value": "2026-12-27T00:00:00"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "case": "missing_sheet",
+      "compressed_bytes": 5358,
+      "absoluta_proposed_contract": "reject_sheet",
+      "openpyxl_formula_view": {
+        "status": "error",
+        "type": "KeyError"
+      },
+      "openpyxl_cached_view": {
+        "status": "error",
+        "type": "KeyError"
+      },
+      "pandas_defaults": {
+        "status": "error",
+        "type": "ValueError"
+      },
+      "pandas_object_no_default_na": {
+        "status": "error",
+        "type": "ValueError"
+      }
+    },
+    {
+      "case": "header_only",
+      "compressed_bytes": 4837,
+      "absoluta_proposed_contract": "accept_empty_table",
+      "openpyxl_formula_view": {
+        "status": "read",
+        "rows": [
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "id"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "ativo"
+            }
+          ]
+        ]
+      },
+      "openpyxl_cached_view": {
+        "status": "read",
+        "rows": [
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "id"
+            },
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "ativo"
+            }
+          ]
+        ]
+      },
+      "pandas_defaults": {
+        "status": "read",
+        "columns": [
+          {
+            "kind": "str",
+            "value": "id"
+          },
+          {
+            "kind": "str",
+            "value": "ativo"
+          }
+        ],
+        "rows": []
+      },
+      "pandas_object_no_default_na": {
+        "status": "read",
+        "columns": [
+          {
+            "kind": "str",
+            "value": "id"
+          },
+          {
+            "kind": "str",
+            "value": "ativo"
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "case": "wrong_dimension",
+      "compressed_bytes": 4860,
+      "absoluta_proposed_contract": "reject_inconsistent_dimension",
+      "openpyxl_formula_view": {
+        "status": "read",
+        "rows": [
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "id"
+            }
+          ]
+        ]
+      },
+      "openpyxl_cached_view": {
+        "status": "read",
+        "rows": [
+          [
+            {
+              "cell_type": "s",
+              "kind": "str",
+              "value": "id"
+            }
+          ]
+        ]
+      },
+      "pandas_defaults": {
+        "status": "read",
+        "columns": [
+          {
+            "kind": "str",
+            "value": "id"
+          },
+          {
+            "kind": "str",
+            "value": "ativo"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "kind": "int",
+              "value": 1
+            },
+            {
+              "kind": "bool",
+              "value": true
+            }
+          ]
+        ]
+      },
+      "pandas_object_no_default_na": {
+        "status": "read",
+        "columns": [
+          {
+            "kind": "str",
+            "value": "id"
+          },
+          {
+            "kind": "str",
+            "value": "ativo"
+          }
+        ],
+        "rows": [
+          [
+            {
+              "kind": "str",
+              "value": "0001"
+            },
+            {
+              "kind": "bool",
+              "value": true
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

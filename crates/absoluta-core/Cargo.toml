@@ -11,3 +11,5 @@ experimental-files = []
 csv = "=1.4.0"
 serde = "=1.0.230"
 serde_json = { version = "=1.0.157", features = ["raw_value"] }
+# Reuse the tested pure XLSX codec; no script I/O is exposed by this dependency.
+absoluta-xlsx = { package = "absoluta-xlsx-poc", path = "../../tooling/xlsx-poc" }

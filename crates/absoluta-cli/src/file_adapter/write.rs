@@ -530,8 +530,8 @@ fn cleanup_stage(
 }
 
 use absoluta_core::file_port::{
-    ExperimentalFilePort, FilePortConfig, FilePortError, FilePortReport, preflight_file_access,
-    run_program_with_file_port,
+    ExperimentalFilePort, FilePortConfig, FilePortError, FilePortReport,
+    preflight_file_access_with_xlsx, run_program_with_file_port,
 };
 use absoluta_core::{
     CapabilitySet, DiagnosticCode, FileId, RuntimeHost, RuntimeLimits, SourceFile,
@@ -564,21 +564,19 @@ fn port_write_error(error: WriteFailure) -> FilePortError {
     }
 }
 
-impl ExperimentalFilePort for FilePort {
-    fn read_text(
+impl FilePort {
+    fn read_payload<T>(
         &mut self,
         path: &RelativePath,
         max_bytes: usize,
-    ) -> Result<String, FilePortError> {
+        read: impl FnOnce(&mut super::identity::ReadSession, &str, usize) -> Result<T, ReadFailure>,
+    ) -> Result<T, FilePortError> {
         let id = self
             .writer
             .journal
             .begin(FileOperation::Read)
             .map_err(port_write_error)?;
-        let result = self
-            .reader
-            .read(path.as_str(), max_bytes)
-            .map_err(port_read_error);
+        let result = read(&mut self.reader, path.as_str(), max_bytes).map_err(port_read_error);
         let outcome = match &result {
             Ok(_) => FileOutcome::Confirmed,
             Err(FilePortError::Denied) => FileOutcome::Denied,
@@ -590,6 +588,28 @@ impl ExperimentalFilePort for FilePort {
             .finish(id, outcome)
             .map_err(port_write_error)?;
         result
+    }
+}
+
+impl ExperimentalFilePort for FilePort {
+    fn read_text(
+        &mut self,
+        path: &RelativePath,
+        max_bytes: usize,
+    ) -> Result<String, FilePortError> {
+        self.read_payload(path, max_bytes, super::identity::ReadSession::read)
+    }
+
+    fn supports_xlsx(&self) -> bool {
+        true
+    }
+
+    fn read_xlsx(
+        &mut self,
+        path: &RelativePath,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, FilePortError> {
+        self.read_payload(path, max_bytes, super::identity::ReadSession::read_xlsx)
     }
 
     fn write_new(&mut self, path: &RelativePath, text: &str) -> Result<(), FilePortError> {
@@ -1387,6 +1407,22 @@ impl ExperimentalFilePort for BoundPort<'_> {
         result
     }
 
+    fn supports_xlsx(&self) -> bool {
+        self.inner.supports_xlsx()
+    }
+
+    fn read_xlsx(
+        &mut self,
+        path: &RelativePath,
+        max_bytes: usize,
+    ) -> Result<Vec<u8>, FilePortError> {
+        self.verify().map_err(|_| FilePortError::Unknown)?;
+        let result = self.inner.read_xlsx(path, max_bytes);
+        // Never deliver workbook bytes after an observed bind/store change.
+        self.verify().map_err(|_| FilePortError::Unknown)?;
+        result
+    }
+
     fn write_new(&mut self, path: &RelativePath, text: &str) -> Result<(), FilePortError> {
         self.verify().map_err(|_| FilePortError::Unknown)?;
         let result = self.inner.write_new(path, text);
@@ -1437,7 +1473,7 @@ fn execute_bound_source(
     };
     // Refuse disallowed potential effects before pinning grant roots or
     // reserving a journal. Core repeats preflight immediately at execution.
-    if let Err(error) = preflight_file_access(&checked, capabilities, grants, ceiling) {
+    if let Err(error) = preflight_file_access_with_xlsx(&checked, capabilities, grants, ceiling) {
         return Ok(FilePortReport {
             result: Err(error),
             records: Vec::new(),

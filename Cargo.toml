@@ -5,4 +5,7 @@ members = [
 	"crates/absoluta-cli",
 ]
 
+# Preserve the audited isolated codec workspace while the Core uses it as a path dependency.
+exclude = ["tooling/xlsx-poc"]
+
 resolver = "3"

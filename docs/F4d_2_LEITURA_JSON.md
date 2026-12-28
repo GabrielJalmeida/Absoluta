@@ -1,7 +1,7 @@
 # F4d.2 — Leitura JSON tipada e simulação
 
 27/12/2026 | Base: 3ffbf24 + F4d.1 aprovada localmente pelo autor.
-Implementação e matriz Windows aprovadas pelo autor. Commit/push/CI de F4d ainda não comprovados.
+Implementação e matriz Windows aprovadas pelo autor. Commit/push c140d6d, working tree limpo e CI #6 Success (6m29s) confirmados pelo autor; lockfiles isoladas CSV/JSON validadas em release offline (1/1 e 19/19).
 
 ## Contrato e arquitetura
 
@@ -85,10 +85,10 @@ Validação posterior no Windows pelo autor:
 - Cargo.lock raiz comprovadamente mudou apenas as arestas serde e
   serde_json do Core. Exemplo JSON -> CSV virtual completo, dois efeitos
   confirmados, saída esperada.
-- Commit/push/CI de F4d ainda não comprovados na data deste registro.
+- Commit/push c140d6d e CI #6 Success em 6m29s confirmados posteriormente pelo autor.
 
 Nenhuma promessa de ganho de desempenho. As limitações de simulação
-e escrita acima descrevem a F4d.2; a F4d.3 passou no gate local Windows; ver [contrato e evidências](F4d_3_CONVERSAO_JSON.md). CI do checkpoint pendente.
+e escrita acima descrevem a F4d.2; a F4d.3 passou no gate local Windows; ver [contrato e evidências](F4d_3_CONVERSAO_JSON.md). CI #6 verde no commit c140d6d.
 
 ## Demonstração
 

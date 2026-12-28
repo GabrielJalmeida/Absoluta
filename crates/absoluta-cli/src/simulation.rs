@@ -17,7 +17,7 @@ const VERSION: i64 = 1;
 
 enum Entry {
     Directory,
-    File(String),
+    File(Vec<u8>),
     Absent,
 }
 
@@ -93,6 +93,33 @@ fn strings<'a>(config: &'a toml::Table, key: &str, max: usize) -> Result<Vec<&'a
         .collect()
 }
 
+// The bounded TOML contains the bytes, not a path to another real file.
+fn hex_digit(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn decode_hex(text: &str) -> Result<Vec<u8>, Diagnostic> {
+    let invalid_hex = || invalid("invalid binary fixture hexadecimal text");
+    if text.len() > MAX_DESCRIPTION_BYTES || !text.len().is_multiple_of(2) {
+        return Err(invalid_hex());
+    }
+    let mut output = Vec::new();
+    output
+        .try_reserve_exact(text.len() / 2)
+        .map_err(|_| invalid("binary fixture allocation limit exceeded"))?;
+    for pair in text.as_bytes().as_chunks::<2>().0 {
+        let hi = hex_digit(pair[0]).ok_or_else(invalid_hex)?;
+        let lo = hex_digit(pair[1]).ok_or_else(invalid_hex)?;
+        output.push((hi << 4) | lo);
+    }
+    Ok(output)
+}
+
 fn parse(bytes: &[u8]) -> Result<Simulation, Diagnostic> {
     if bytes.len() > MAX_DESCRIPTION_BYTES {
         return Err(invalid("simulation file exceeds byte limit"));
@@ -110,6 +137,7 @@ fn parse(bytes: &[u8]) -> Result<Simulation, Diagnostic> {
             "directories",
             "absent",
             "files",
+            "files_hex",
             "grants",
         ],
     )?;
@@ -139,7 +167,8 @@ fn parse(bytes: &[u8]) -> Result<Simulation, Diagnostic> {
     let directories = strings(&config, "directories", MAX_ENTRIES)?;
     let absent = strings(&config, "absent", MAX_ENTRIES)?;
     let files = table(&config, "files")?;
-    let file_count = files.map_or(0, toml::Table::len);
+    let binary_files = table(&config, "files_hex")?;
+    let file_count = files.map_or(0, toml::Table::len) + binary_files.map_or(0, toml::Table::len);
     if directories.len() + absent.len() + file_count > MAX_ENTRIES {
         return Err(invalid("too many simulated file fixtures"));
     }
@@ -159,7 +188,15 @@ fn parse(bytes: &[u8]) -> Result<Simulation, Diagnostic> {
             let content = value
                 .as_str()
                 .ok_or_else(|| invalid("simulated file contents must be text"))?;
-            entries.push((name.clone(), Entry::File(content.to_owned())));
+            entries.push((name.clone(), Entry::File(content.as_bytes().to_vec())));
+        }
+    }
+    if let Some(binary_files) = binary_files {
+        for (name, value) in binary_files {
+            let content = value
+                .as_str()
+                .ok_or_else(|| invalid("binary fixture must be hexadecimal text"))?;
+            entries.push((name.clone(), Entry::File(decode_hex(content)?)));
         }
     }
     // Entry paths, duplicates, topology and content quotas are checked by
@@ -204,7 +241,7 @@ impl Simulation {
                 path: name,
                 entry: match entry {
                     Entry::Directory => FileFixtureEntry::Directory,
-                    Entry::File(text) => FileFixtureEntry::File(text.as_bytes()),
+                    Entry::File(bytes) => FileFixtureEntry::File(bytes),
                     Entry::Absent => FileFixtureEntry::Absent,
                 },
             })

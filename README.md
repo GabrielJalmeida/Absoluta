@@ -4,7 +4,7 @@ Linguagem de programação autoral escrita em Rust, com sintaxe simples, tipagem
 
 **Estado:** 0.1.0 de desenvolvimento · spec 0.1-draft · F4a/S2 tecnicamente concluída; 454 testes aprovados em debug e release offline no Windows x86_64 MSVC. Catálogo RF06 consolidado (09365ec). F4b.1 concluída tecnicamente: 485 testes release offline aprovados; Core debug 400/400, commit a801ef0. F4b.2a: política TOML de console e limites, 508 testes debug aprovados. F4b.2b: escopos lexicais, 523/523 testes release offline, Core debug 416/416, Clippy e build release aprovados; commit/push F4b.2 confirmados (6cdf580). F4b.3: dry-run estrito, 549/549 debug e casos manuais aprovados. F4b.4a: POC de leitura exclusivo de testes, 560 ativos debug/release offline Windows e 1 symlink aprovado em execução debug separada; release cumulativo e build aprovados. F4b.4b verificada em debug no Windows: 572 ativos e symlink aprovado separadamente. F4b.4c: orçamento cumulativo de leitura (584 ativos previstos e 1 ignorado no Windows; aprovação Windows confirmada pelo autor; logs detalhados indisponíveis). F4b.4d verificada: 590 ativos release offline Windows, 1 ignorado, Clippy/build release aprovados. F4b.5a verificada em release Windows: 600 ativos, 1 ignorado. F4b.5b verificada no Windows: 613 ativos release offline aprovados, 1 ignorado, fmt/check e Clippy aprovados após correção; E05 pendente. F4b.6a verificada em release Windows (630 ativos, 1 ignorado, Clippy/check JSON aprovados); F4b.6b verificada: 650 ativos release offline Windows, 1 ignorado; F4b.6c verificada: 664 ativos release offline Windows, 1 ignorado, Clippy/build/check exemplos aprovados. F4b.6d verificada: 679 ativos release offline Windows, 1 ignorado, Clippy/build release aprovados. F4b.6e verificada: simulate/--with, 694 ativos release offline Windows; E05.1 verificada, 705 ativos release offline Windows; E05.2 verificada, recuperação de journal em fixtures, 719 ativos release offline Windows; E05.3 verificada, vínculo entre fonte, raiz e store, 732 ativos release offline Windows; E05.4 verificada, 746 ativos release offline Windows; E05.5 validada no recorte local observado, adapter Rust não padrão, 683 ativos nos resumos visíveis (749 previstos), 3/3 API com feature e Clippy aprovado nos dois modos; E05.6 validada no recorte local observado, 683 ativos nos resumos visíveis (750 previstos), 10/10 no alvo com feature, Clippy/check/build experimentais aprovados; E05.7 validada no Windows no recorte comprovado: 751 ativos padrão e 770 com feature em release offline; teste de symlink separado aprovado; 20/20 no alvo adapter_api; três execuções manuais independentes completas. Gate E05 ainda pendente. Commit F4b.3/4a/4b/4c/4d/5a/5b/6a/6b/6c/6d/6e pendente. Não é um release estável nem um sandbox.
 
-**Checkpoint atual:** S3 aceito no escopo experimental; F4c.5 versionada em 3ffbf24, CI #5 verde. F4d.1 aprovada (19/19 debug e release offline); F4d.2 aprovada na matriz Windows (888 padrão / 925 experimental, debug e release, zero falhas e um ignorado por configuração). F4d.3 aprovada localmente no Windows (907 padrão / 950 experimental, debug e release, zero falhas e um ignorado por configuração); commit/push e CI Windows/Linux de F4d.1–3 ainda pendentes de confirmação. O histórico abaixo não substitui os gates atuais de [STATE.md](docs/STATE.md).
+**Checkpoint atual:** S3 aceito no escopo experimental; F4c.5 versionada em 3ffbf24, CI #5 verde. F4d.1 aprovada (19/19 debug e release offline); F4d.2 aprovada na matriz Windows (888 padrão / 925 experimental, debug e release, zero falhas e um ignorado por configuração). F4d.3 aprovada localmente no Windows (907 padrão / 950 experimental, debug e release, zero falhas e um ignorado por configuração); commit/push c140d6d e CI #6 Success (6m29s) confirmados conforme log e captura do autor. O histórico abaixo não substitui os gates atuais de [STATE.md](docs/STATE.md).
 
 ## Primeiro programa
 
@@ -288,4 +288,40 @@ preserva tipos e ordem de columns; orçamento, autorização e no-clobber
 são compartilhados. Simulação com fixtures e execução real exclusivamente
 no build experimental, ambas validadas no Windows. Matriz offline
 completa aprovada (907/950 ativos padrão/experimental em debug/release).
-CI do checkpoint pendente. XLSX ainda indisponível. Ver [contrato e gate](docs/F4d_3_CONVERSAO_JSON.md).
+CI #6 verde no commit c140d6d. XLSX ainda indisponível. Ver [contrato e gate](docs/F4d_3_CONVERSAO_JSON.md).
+
+### F4d.4a — Pesquisa XLSX
+
+[Pesquisa e contrato candidato](docs/F4d_4A_PESQUISA.md): 12 fixtures sintéticas, 48 observações, 4 testes Python aprovados; XLSX ainda indisponível. Contrato aprovado pelo autor. [F4d.4b](docs/F4d_4B_POC_XLSX.md): PoC isolada ZIP/XML aprovada: 39/39 debug/release, lockfile e Clippy Windows aprovados; audit exit 0 confirmado. [F4d.4c](docs/F4d_4C_DECODER_XLSX.md): decoder isolado aprovado no Windows (92/92 debug/release, Clippy, audit exit 0). [F4d.4d.0](docs/F4d_4D0_INTEGRIDADE_XLSX.md): integridade física aprovada no Windows (104/104 debug/release, audit exit 0, perfil e inventário recebidos). [F4d.4d.1](docs/F4d_4D1_CORE_XLSX.md): integração pura aprovada no Windows (921/964 ativos padrão/experimental em debug/release, zero falhas).
+
+### F4d.4d.2 — Sintaxe e simulação XLSX (Windows aprovado)
+
+Ver [contrato e exemplo](docs/F4d_4D2_SIMULACAO_XLSX.md).
+
+Matriz Windows: 938/981 ativos padrão/experimental, debug/release, zero falhas e um ignorado por configuração; Clippy limpo após correção de as_chunks. [F4d.4e](docs/F4d_4E_EXECUCAO_XLSX.md) leitura real experimental aprovada no Windows: 947/997 ativos padrão/experimental, zero falhas, um ignorado. [Inspeção nativa de documentos](docs/F4d_4F_INSPECAO.md): inspect aprovado; núcleo puro F4d.4f.1 aprovado no Windows (960/1010); integração F4d.4f.2 aprovada no Windows (986/1036); F4d.4f.3 inspeção real experimental aprovada no Windows (994/1050 ativos padrão/experimental).
+
+### F4d.4e — Leitura real XLSX experimental (validação Windows aprovada)
+
+Ver [contrato e validação](docs/F4d_4E_EXECUCAO_XLSX.md) e [exemplo](examples/data/xlsx_to_json.abs).
+
+A mesma sintaxe de simulação lê workbook com sheet e columns explícitas no adaptador experimental bound, com journal e grants. Salva tabelas somente em CSV/JSON, sem sobrescrita e sem modificar a planilha original. Build padrão continua bloqueado para I/O real.
+
+### F4d.4f.1 — Núcleo de inspeção (Windows aprovado)
+
+[Contrato e validação](docs/F4d_4F1_NUCLEO_INSPECAO.md): prévia limitada e descoberta de colunas/abas CSV, JSON e XLSX sem inferir schema. Matriz Windows: 960/1010 ativos padrão/experimental nos dois perfis, zero falhas, um ignorado e exit 0.
+
+### F4d.4f.2 — Inspect em simulação (Windows aprovado)
+
+[Contrato](docs/F4d_4F2_SINTAXE_SIMULACAO.md) e [exemplo](examples/data/document_inspection.abs). Document separado de Table, metadados por show columns/sheets, prévia por show. Matriz Windows 986/1036 ativos padrão/experimental, zero falhas.
+
+### F4d.4f.3 — Inspect real experimental (Windows aprovado)
+
+[Contrato](docs/F4d_4F3_EXECUCAO_INSPECT.md). Reutiliza o journal e a autorização de leitura do filesystem experimental; apenas -r para inspecionar. Build padrão e simulação sem acesso real. Nenhuma promoção automática.
+
+### F4d.5a — Homologação e benchmarks
+
+Matriz F4d.4f.3: 994 padrão e 1050 experimental em debug/release, zero falhas, um ignorado por configuração, exit 0. [Protocolo F4d.5a](docs/F4d_5A_BENCHMARKS.md) compara workloads tipados JSON/XLSX e mede inspect CSV/JSON/XLSX separadamente. Resultado completo recebido e conferido; CI ainda pendente. Sem promoção do filesystem experimental.
+
+### F4d.6a — Profiling e engenharia de desempenho
+
+[Baseline F4d.5](docs/F4d_5_PARECER.md) e [profiling F4d.6a](docs/F4d_6A_PROFILING.md): busca de liderança mensurável sem reduzir garantias, análise das fases internas do decoder XLSX e workload puro Core. Validação Windows aprovada (106 ativos + profiling manual). [F4d.6b redução de alocações XML](docs/F4d_6B_ALOCACOES_XML.md) aprovada no Windows (110 ativos, zero falhas; decode XLSX de 10.000 linhas 76,14 → 53,26 ms); [F4d.6c otimização do decoder](docs/F4d_6C_DECODER.md) aprovada localmente (113 ativos, decode 53,05 ms, inspeção com pequena regressão a reavaliar); [F4d.6d guard XML](docs/F4d_6D_GUARD.md) aprovada localmente (116 ativos, decode 48,15 ms, redução acumulada de 36,76%); [F4d.6e comparação pareada](docs/F4d_6E_COMPARATIVO.md) validada no Windows, meta competitiva ainda não atingida (10 mil linhas: 117,82 ms vs Calamine 99,50 ms); [F4d.6f perfil CLI](docs/F4d_6F_PERFIL_CLI.md) aprovado no Windows (42 amostras; gargalos no processamento XML e ports reais); [F4d.6g caminhos XML](docs/F4d_6G_CAMINHOS_XML.md) aprovada localmente (120 ativos PoC, comparação pura pareada: -6,15% a 10 mil linhas); [F4d.6h handles emprestados](docs/F4d_6H_HANDLES.md) funcionalmente aprovada, ganho misto (não consolidada); [F4d.6i atributos XML](docs/F4d_6I_ATRIBUTOS_XML.md) aprovada no recorte puro Windows (124 ativos PoC; -24,06% no workload de 10 mil linhas). Otimizações refinadas adiadas por decisão do autor para após a meta do produto. [Gate funcional final e decisões](docs/F4d_ACEITE.md) aprovado no Windows; CI pendente. [F5.0 — revisão inicial de IA explícita](docs/F5_0_REVISAO_IA.md) aprovada em direção pelo autor, sem provider real liberado.

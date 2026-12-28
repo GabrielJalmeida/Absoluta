@@ -1,0 +1,3002 @@
+{
+  "protocol": "F4d.6f-cli-diagnostic-v1",
+  "complete": true,
+  "rounds": 7,
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "base_commit": "c140d6dff7523df358cb24a2245c9eb210d8b616",
+  "fixtures": {
+    "csv:100": "b758fc58275422547d48368dded786059f2d9ef9fead12687232e2970e85fa34",
+    "csv:1000": "cb00b94865af1d17f91a9d0fedc31d22a9548a3ddcab86ea28d8768beb962bf8",
+    "csv:10000": "5ed0d8f53790df6cdd15af9219c346f74babfd4b14b5a405d39509d7f7f8000b",
+    "json:100": "6c8e5f78ebe490a39991137604aacad8e1bebabe0c3af070b10c18fb08f8ae71",
+    "json:1000": "88a1cc90dd207aac8297e758211f3a6ebd993741dbbaf94a4ddd516620b5101c",
+    "json:10000": "a892a7a0e21d9dfc2e56331606b09c105e6647d9abc459f728c6fcd2f5be3252",
+    "xlsx:100": "06b85cc8521cdd999f73612f6d0a85440483b765f61a63dd0c237604dec9af24",
+    "xlsx:1000": "6ad797ec788411c47d3fcc59acf0eb6612eac3c5d1740497c54887f9d62f903c",
+    "xlsx:10000": "6fd815849ea5d329c25b0bda39cfa94fee006621fa485af79e19fde732896669"
+  },
+  "groups": [
+    {
+      "rows": 100,
+      "operation": "inspect",
+      "input_sha256": "06b85cc8521cdd999f73612f6d0a85440483b765f61a63dd0c237604dec9af24",
+      "samples": [
+        {
+          "rows": 100,
+          "preview_sha256": "665e16bb10cc71646b6609e6ec01b44fea32fb1de94aa862cbf3adba40778b0b",
+          "journal_verified": true,
+          "init_ms": 24.8268,
+          "wall_ms": 38.5968,
+          "events_ns": {
+            "open": [
+              3695500
+            ],
+            "diagnostic": [
+              2000
+            ],
+            "check": [
+              111000
+            ],
+            "preflight": [
+              13400
+            ],
+            "reserve_sync": [
+              775800
+            ],
+            "admit": [
+              11920400
+            ],
+            "journal_sync": [
+              596900,
+              734400,
+              814100
+            ],
+            "read": [
+              10974800
+            ],
+            "evaluate": [
+              12144600
+            ],
+            "seal": [
+              2093900
+            ],
+            "run": [
+              27464600
+            ]
+          },
+          "totals_ns": {
+            "open": 3695500,
+            "diagnostic": 2000,
+            "check": 111000,
+            "preflight": 13400,
+            "reserve_sync": 775800,
+            "admit": 11920400,
+            "journal_sync": 2145400,
+            "read": 10974800,
+            "evaluate": 12144600,
+            "seal": 2093900,
+            "run": 27464600,
+            "evaluate_excluding_file_ports": 1169800,
+            "run_unattributed": 1181300,
+            "sync_total": 2921200
+          }
+        },
+        {
+          "rows": 100,
+          "preview_sha256": "665e16bb10cc71646b6609e6ec01b44fea32fb1de94aa862cbf3adba40778b0b",
+          "journal_verified": true,
+          "init_ms": 23.8243,
+          "wall_ms": 37.948,
+          "events_ns": {
+            "open": [
+              3330700
+            ],
+            "diagnostic": [
+              2500
+            ],
+            "check": [
+              109700
+            ],
+            "preflight": [
+              14000
+            ],
+            "reserve_sync": [
+              655600
+            ],
+            "admit": [
+              11035500
+            ],
+            "journal_sync": [
+              612600,
+              572100,
+              567400
+            ],
+            "read": [
+              11412800
+            ],
+            "evaluate": [
+              12764200
+            ],
+            "seal": [
+              1910500
+            ],
+            "run": [
+              26996700
+            ]
+          },
+          "totals_ns": {
+            "open": 3330700,
+            "diagnostic": 2500,
+            "check": 109700,
+            "preflight": 14000,
+            "reserve_sync": 655600,
+            "admit": 11035500,
+            "journal_sync": 1752100,
+            "read": 11412800,
+            "evaluate": 12764200,
+            "seal": 1910500,
+            "run": 26996700,
+            "evaluate_excluding_file_ports": 1351400,
+            "run_unattributed": 1162800,
+            "sync_total": 2407700
+          }
+        },
+        {
+          "rows": 100,
+          "preview_sha256": "665e16bb10cc71646b6609e6ec01b44fea32fb1de94aa862cbf3adba40778b0b",
+          "journal_verified": true,
+          "init_ms": 23.7044,
+          "wall_ms": 38.7995,
+          "events_ns": {
+            "open": [
+              3469600
+            ],
+            "diagnostic": [
+              2700
+            ],
+            "check": [
+              107200
+            ],
+            "preflight": [
+              13200
+            ],
+            "reserve_sync": [
+              1019600
+            ],
+            "admit": [
+              12303600
+            ],
+            "journal_sync": [
+              724800,
+              560200,
+              563100
+            ],
+            "read": [
+              11043000
+            ],
+            "evaluate": [
+              12385600
+            ],
+            "seal": [
+              1890200
+            ],
+            "run": [
+              27882800
+            ]
+          },
+          "totals_ns": {
+            "open": 3469600,
+            "diagnostic": 2700,
+            "check": 107200,
+            "preflight": 13200,
+            "reserve_sync": 1019600,
+            "admit": 12303600,
+            "journal_sync": 1848100,
+            "read": 11043000,
+            "evaluate": 12385600,
+            "seal": 1890200,
+            "run": 27882800,
+            "evaluate_excluding_file_ports": 1342600,
+            "run_unattributed": 1183000,
+            "sync_total": 2867700
+          }
+        },
+        {
+          "rows": 100,
+          "preview_sha256": "665e16bb10cc71646b6609e6ec01b44fea32fb1de94aa862cbf3adba40778b0b",
+          "journal_verified": true,
+          "init_ms": 23.1724,
+          "wall_ms": 39.8291,
+          "events_ns": {
+            "open": [
+              3719000
+            ],
+            "diagnostic": [
+              1900
+            ],
+            "check": [
+              102000
+            ],
+            "preflight": [
+              13400
+            ],
+            "reserve_sync": [
+              718800
+            ],
+            "admit": [
+              11939700
+            ],
+            "journal_sync": [
+              606900,
+              777200,
+              956100
+            ],
+            "read": [
+              11727200
+            ],
+            "evaluate": [
+              12978300
+            ],
+            "seal": [
+              2358800
+            ],
+            "run": [
+              28584400
+            ]
+          },
+          "totals_ns": {
+            "open": 3719000,
+            "diagnostic": 1900,
+            "check": 102000,
+            "preflight": 13400,
+            "reserve_sync": 718800,
+            "admit": 11939700,
+            "journal_sync": 2340200,
+            "read": 11727200,
+            "evaluate": 12978300,
+            "seal": 2358800,
+            "run": 28584400,
+            "evaluate_excluding_file_ports": 1251100,
+            "run_unattributed": 1192200,
+            "sync_total": 3059000
+          }
+        },
+        {
+          "rows": 100,
+          "preview_sha256": "665e16bb10cc71646b6609e6ec01b44fea32fb1de94aa862cbf3adba40778b0b",
+          "journal_verified": true,
+          "init_ms": 26.9914,
+          "wall_ms": 47.7655,
+          "events_ns": {
+            "open": [
+              4338300
+            ],
+            "diagnostic": [
+              3800
+            ],
+            "check": [
+              160900
+            ],
+            "preflight": [
+              19000
+            ],
+            "reserve_sync": [
+              746600
+            ],
+            "admit": [
+              15179000
+            ],
+            "journal_sync": [
+              707900,
+              646700,
+              590100
+            ],
+            "read": [
+              13881000
+            ],
+            "evaluate": [
+              15393100
+            ],
+            "seal": [
+              2039400
+            ],
+            "run": [
+              34341900
+            ]
+          },
+          "totals_ns": {
+            "open": 4338300,
+            "diagnostic": 3800,
+            "check": 160900,
+            "preflight": 19000,
+            "reserve_sync": 746600,
+            "admit": 15179000,
+            "journal_sync": 1944700,
+            "read": 13881000,
+            "evaluate": 15393100,
+            "seal": 2039400,
+            "run": 34341900,
+            "evaluate_excluding_file_ports": 1512100,
+            "run_unattributed": 1550500,
+            "sync_total": 2691300
+          }
+        },
+        {
+          "rows": 100,
+          "preview_sha256": "665e16bb10cc71646b6609e6ec01b44fea32fb1de94aa862cbf3adba40778b0b",
+          "journal_verified": true,
+          "init_ms": 26.2717,
+          "wall_ms": 41.3421,
+          "events_ns": {
+            "open": [
+              3960400
+            ],
+            "diagnostic": [
+              2700
+            ],
+            "check": [
+              104700
+            ],
+            "preflight": [
+              13400
+            ],
+            "reserve_sync": [
+              886700
+            ],
+            "admit": [
+              12713200
+            ],
+            "journal_sync": [
+              835400,
+              626700,
+              773900
+            ],
+            "read": [
+              11816900
+            ],
+            "evaluate": [
+              13055800
+            ],
+            "seal": [
+              2197400
+            ],
+            "run": [
+              29297300
+            ]
+          },
+          "totals_ns": {
+            "open": 3960400,
+            "diagnostic": 2700,
+            "check": 104700,
+            "preflight": 13400,
+            "reserve_sync": 886700,
+            "admit": 12713200,
+            "journal_sync": 2236000,
+            "read": 11816900,
+            "evaluate": 13055800,
+            "seal": 2197400,
+            "run": 29297300,
+            "evaluate_excluding_file_ports": 1238900,
+            "run_unattributed": 1212800,
+            "sync_total": 3122700
+          }
+        },
+        {
+          "rows": 100,
+          "preview_sha256": "665e16bb10cc71646b6609e6ec01b44fea32fb1de94aa862cbf3adba40778b0b",
+          "journal_verified": true,
+          "init_ms": 25.0397,
+          "wall_ms": 38.2945,
+          "events_ns": {
+            "open": [
+              3410600
+            ],
+            "diagnostic": [
+              2600
+            ],
+            "check": [
+              99800
+            ],
+            "preflight": [
+              13700
+            ],
+            "reserve_sync": [
+              687200
+            ],
+            "admit": [
+              12119300
+            ],
+            "journal_sync": [
+              584600,
+              868300,
+              853700
+            ],
+            "read": [
+              10703500
+            ],
+            "evaluate": [
+              12064400
+            ],
+            "seal": [
+              2132800
+            ],
+            "run": [
+              27558400
+            ]
+          },
+          "totals_ns": {
+            "open": 3410600,
+            "diagnostic": 2600,
+            "check": 99800,
+            "preflight": 13700,
+            "reserve_sync": 687200,
+            "admit": 12119300,
+            "journal_sync": 2306600,
+            "read": 10703500,
+            "evaluate": 12064400,
+            "seal": 2132800,
+            "run": 27558400,
+            "evaluate_excluding_file_ports": 1360900,
+            "run_unattributed": 1128400,
+            "sync_total": 2993800
+          }
+        }
+      ],
+      "summary": {
+        "wall_ms": 38.7995,
+        "wall_range_ms": [
+          37.948,
+          47.7655
+        ],
+        "phase_ms": {
+          "open": 3.6955,
+          "diagnostic": 0.0026,
+          "check": 0.1072,
+          "preflight": 0.0134,
+          "reserve_sync": 0.7466,
+          "admit": 12.1193,
+          "journal_sync": 2.1454,
+          "read": 11.4128,
+          "evaluate": 12.7642,
+          "seal": 2.0939,
+          "run": 27.8828,
+          "evaluate_excluding_file_ports": 1.3426,
+          "run_unattributed": 1.183,
+          "sync_total": 2.9212
+        }
+      }
+    },
+    {
+      "rows": 100,
+      "operation": "filter_to_csv",
+      "input_sha256": "06b85cc8521cdd999f73612f6d0a85440483b765f61a63dd0c237604dec9af24",
+      "samples": [
+        {
+          "rows": 50,
+          "digest": "9946c8c9dc32a3e321aff10515b7af7b84c049ac87ba98fe18afa801b6a9747d",
+          "output_sha256": "2c252e51d4af200e66364262b68c6cc98c151dd0c8c8b2d7a4fe833c6267cbb1",
+          "output_bytes": 1320,
+          "journal_verified": true,
+          "init_ms": 23.6165,
+          "wall_ms": 56.6621,
+          "events_ns": {
+            "open": [
+              3667000
+            ],
+            "diagnostic": [
+              2500
+            ],
+            "check": [
+              119200
+            ],
+            "preflight": [
+              13900
+            ],
+            "reserve_sync": [
+              4450800
+            ],
+            "admit": [
+              16093700
+            ],
+            "journal_sync": [
+              725700,
+              564200,
+              579600,
+              547100,
+              609700,
+              648900
+            ],
+            "read": [
+              10809900
+            ],
+            "stage_sync": [
+              400200
+            ],
+            "write": [
+              13890800
+            ],
+            "evaluate": [
+              26090500
+            ],
+            "seal": [
+              2073600
+            ],
+            "run": [
+              45556300
+            ]
+          },
+          "totals_ns": {
+            "open": 3667000,
+            "diagnostic": 2500,
+            "check": 119200,
+            "preflight": 13900,
+            "reserve_sync": 4450800,
+            "admit": 16093700,
+            "journal_sync": 3675200,
+            "read": 10809900,
+            "stage_sync": 400200,
+            "write": 13890800,
+            "evaluate": 26090500,
+            "seal": 2073600,
+            "run": 45556300,
+            "evaluate_excluding_file_ports": 1389800,
+            "run_unattributed": 1165400,
+            "sync_total": 8526200
+          }
+        },
+        {
+          "rows": 50,
+          "digest": "9946c8c9dc32a3e321aff10515b7af7b84c049ac87ba98fe18afa801b6a9747d",
+          "output_sha256": "2c252e51d4af200e66364262b68c6cc98c151dd0c8c8b2d7a4fe833c6267cbb1",
+          "output_bytes": 1320,
+          "journal_verified": true,
+          "init_ms": 22.709,
+          "wall_ms": 60.0825,
+          "events_ns": {
+            "open": [
+              3411200
+            ],
+            "diagnostic": [
+              1900
+            ],
+            "check": [
+              117300
+            ],
+            "preflight": [
+              14700
+            ],
+            "reserve_sync": [
+              4966900
+            ],
+            "admit": [
+              17311800
+            ],
+            "journal_sync": [
+              693600,
+              606500,
+              761300,
+              598000,
+              697500,
+              872300
+            ],
+            "read": [
+              11900400
+            ],
+            "stage_sync": [
+              382600
+            ],
+            "write": [
+              14790900
+            ],
+            "evaluate": [
+              28180000
+            ],
+            "seal": [
+              2343900
+            ],
+            "run": [
+              49155400
+            ]
+          },
+          "totals_ns": {
+            "open": 3411200,
+            "diagnostic": 1900,
+            "check": 117300,
+            "preflight": 14700,
+            "reserve_sync": 4966900,
+            "admit": 17311800,
+            "journal_sync": 4229200,
+            "read": 11900400,
+            "stage_sync": 382600,
+            "write": 14790900,
+            "evaluate": 28180000,
+            "seal": 2343900,
+            "run": 49155400,
+            "evaluate_excluding_file_ports": 1488700,
+            "run_unattributed": 1187700,
+            "sync_total": 9578700
+          }
+        },
+        {
+          "rows": 50,
+          "digest": "9946c8c9dc32a3e321aff10515b7af7b84c049ac87ba98fe18afa801b6a9747d",
+          "output_sha256": "2c252e51d4af200e66364262b68c6cc98c151dd0c8c8b2d7a4fe833c6267cbb1",
+          "output_bytes": 1320,
+          "journal_verified": true,
+          "init_ms": 24.1377,
+          "wall_ms": 63.0743,
+          "events_ns": {
+            "open": [
+              4165800
+            ],
+            "diagnostic": [
+              2100
+            ],
+            "check": [
+              115600
+            ],
+            "preflight": [
+              14400
+            ],
+            "reserve_sync": [
+              629400
+            ],
+            "admit": [
+              13542500
+            ],
+            "journal_sync": [
+              698600,
+              727300,
+              766400,
+              563800,
+              889800,
+              890300
+            ],
+            "read": [
+              15108000
+            ],
+            "stage_sync": [
+              506300
+            ],
+            "write": [
+              16439700
+            ],
+            "evaluate": [
+              33678900
+            ],
+            "seal": [
+              2465800
+            ],
+            "run": [
+              51052700
+            ]
+          },
+          "totals_ns": {
+            "open": 4165800,
+            "diagnostic": 2100,
+            "check": 115600,
+            "preflight": 14400,
+            "reserve_sync": 629400,
+            "admit": 13542500,
+            "journal_sync": 4536200,
+            "read": 15108000,
+            "stage_sync": 506300,
+            "write": 16439700,
+            "evaluate": 33678900,
+            "seal": 2465800,
+            "run": 51052700,
+            "evaluate_excluding_file_ports": 2131200,
+            "run_unattributed": 1235500,
+            "sync_total": 5671900
+          }
+        },
+        {
+          "rows": 50,
+          "digest": "9946c8c9dc32a3e321aff10515b7af7b84c049ac87ba98fe18afa801b6a9747d",
+          "output_sha256": "2c252e51d4af200e66364262b68c6cc98c151dd0c8c8b2d7a4fe833c6267cbb1",
+          "output_bytes": 1320,
+          "journal_verified": true,
+          "init_ms": 25.2008,
+          "wall_ms": 61.8149,
+          "events_ns": {
+            "open": [
+              4665900
+            ],
+            "diagnostic": [
+              2300
+            ],
+            "check": [
+              151300
+            ],
+            "preflight": [
+              19400
+            ],
+            "reserve_sync": [
+              719800
+            ],
+            "admit": [
+              14904900
+            ],
+            "journal_sync": [
+              690100,
+              734600,
+              672400,
+              692400,
+              932400,
+              767700
+            ],
+            "read": [
+              12788400
+            ],
+            "stage_sync": [
+              418800
+            ],
+            "write": [
+              16048900
+            ],
+            "evaluate": [
+              30122900
+            ],
+            "seal": [
+              2234300
+            ],
+            "run": [
+              48994800
+            ]
+          },
+          "totals_ns": {
+            "open": 4665900,
+            "diagnostic": 2300,
+            "check": 151300,
+            "preflight": 19400,
+            "reserve_sync": 719800,
+            "admit": 14904900,
+            "journal_sync": 4489600,
+            "read": 12788400,
+            "stage_sync": 418800,
+            "write": 16048900,
+            "evaluate": 30122900,
+            "seal": 2234300,
+            "run": 48994800,
+            "evaluate_excluding_file_ports": 1285600,
+            "run_unattributed": 1562000,
+            "sync_total": 5628200
+          }
+        },
+        {
+          "rows": 50,
+          "digest": "9946c8c9dc32a3e321aff10515b7af7b84c049ac87ba98fe18afa801b6a9747d",
+          "output_sha256": "2c252e51d4af200e66364262b68c6cc98c151dd0c8c8b2d7a4fe833c6267cbb1",
+          "output_bytes": 1320,
+          "journal_verified": true,
+          "init_ms": 25.5206,
+          "wall_ms": 57.4588,
+          "events_ns": {
+            "open": [
+              3344900
+            ],
+            "diagnostic": [
+              2000
+            ],
+            "check": [
+              123400
+            ],
+            "preflight": [
+              14700
+            ],
+            "reserve_sync": [
+              690200
+            ],
+            "admit": [
+              12955700
+            ],
+            "journal_sync": [
+              619400,
+              567400,
+              721500,
+              859300,
+              838300,
+              668300
+            ],
+            "read": [
+              12427000
+            ],
+            "stage_sync": [
+              424400
+            ],
+            "write": [
+              15420500
+            ],
+            "evaluate": [
+              29241200
+            ],
+            "seal": [
+              2060700
+            ],
+            "run": [
+              46190100
+            ]
+          },
+          "totals_ns": {
+            "open": 3344900,
+            "diagnostic": 2000,
+            "check": 123400,
+            "preflight": 14700,
+            "reserve_sync": 690200,
+            "admit": 12955700,
+            "journal_sync": 4274200,
+            "read": 12427000,
+            "stage_sync": 424400,
+            "write": 15420500,
+            "evaluate": 29241200,
+            "seal": 2060700,
+            "run": 46190100,
+            "evaluate_excluding_file_ports": 1393700,
+            "run_unattributed": 1794400,
+            "sync_total": 5388800
+          }
+        },
+        {
+          "rows": 50,
+          "digest": "9946c8c9dc32a3e321aff10515b7af7b84c049ac87ba98fe18afa801b6a9747d",
+          "output_sha256": "2c252e51d4af200e66364262b68c6cc98c151dd0c8c8b2d7a4fe833c6267cbb1",
+          "output_bytes": 1320,
+          "journal_verified": true,
+          "init_ms": 25.8242,
+          "wall_ms": 61.7184,
+          "events_ns": {
+            "open": [
+              4520100
+            ],
+            "diagnostic": [
+              2000
+            ],
+            "check": [
+              116700
+            ],
+            "preflight": [
+              14900
+            ],
+            "reserve_sync": [
+              675200
+            ],
+            "admit": [
+              13642600
+            ],
+            "journal_sync": [
+              770400,
+              563000,
+              785900,
+              839900,
+              636200,
+              642500
+            ],
+            "read": [
+              14218000
+            ],
+            "stage_sync": [
+              530900
+            ],
+            "write": [
+              16558800
+            ],
+            "evaluate": [
+              31988000
+            ],
+            "seal": [
+              2208800
+            ],
+            "run": [
+              49177100
+            ]
+          },
+          "totals_ns": {
+            "open": 4520100,
+            "diagnostic": 2000,
+            "check": 116700,
+            "preflight": 14900,
+            "reserve_sync": 675200,
+            "admit": 13642600,
+            "journal_sync": 4237900,
+            "read": 14218000,
+            "stage_sync": 530900,
+            "write": 16558800,
+            "evaluate": 31988000,
+            "seal": 2208800,
+            "run": 49177100,
+            "evaluate_excluding_file_ports": 1211200,
+            "run_unattributed": 1206100,
+            "sync_total": 5444000
+          }
+        },
+        {
+          "rows": 50,
+          "digest": "9946c8c9dc32a3e321aff10515b7af7b84c049ac87ba98fe18afa801b6a9747d",
+          "output_sha256": "2c252e51d4af200e66364262b68c6cc98c151dd0c8c8b2d7a4fe833c6267cbb1",
+          "output_bytes": 1320,
+          "journal_verified": true,
+          "init_ms": 25.7071,
+          "wall_ms": 55.0586,
+          "events_ns": {
+            "open": [
+              3368700
+            ],
+            "diagnostic": [
+              1900
+            ],
+            "check": [
+              131300
+            ],
+            "preflight": [
+              14000
+            ],
+            "reserve_sync": [
+              688200
+            ],
+            "admit": [
+              13694300
+            ],
+            "journal_sync": [
+              695100,
+              695300,
+              936200,
+              589500,
+              620000,
+              562800
+            ],
+            "read": [
+              11891900
+            ],
+            "stage_sync": [
+              422300
+            ],
+            "write": [
+              14092000
+            ],
+            "evaluate": [
+              27301100
+            ],
+            "seal": [
+              2087600
+            ],
+            "run": [
+              44412800
+            ]
+          },
+          "totals_ns": {
+            "open": 3368700,
+            "diagnostic": 1900,
+            "check": 131300,
+            "preflight": 14000,
+            "reserve_sync": 688200,
+            "admit": 13694300,
+            "journal_sync": 4098900,
+            "read": 11891900,
+            "stage_sync": 422300,
+            "write": 14092000,
+            "evaluate": 27301100,
+            "seal": 2087600,
+            "run": 44412800,
+            "evaluate_excluding_file_ports": 1317200,
+            "run_unattributed": 1184500,
+            "sync_total": 5209400
+          }
+        }
+      ],
+      "summary": {
+        "wall_ms": 60.0825,
+        "wall_range_ms": [
+          55.0586,
+          63.0743
+        ],
+        "phase_ms": {
+          "open": 3.667,
+          "diagnostic": 0.002,
+          "check": 0.1192,
+          "preflight": 0.0147,
+          "reserve_sync": 0.6902,
+          "admit": 13.6943,
+          "journal_sync": 4.2379,
+          "read": 12.427,
+          "stage_sync": 0.4223,
+          "write": 15.4205,
+          "evaluate": 29.2412,
+          "seal": 2.2088,
+          "run": 48.9948,
+          "evaluate_excluding_file_ports": 1.3898,
+          "run_unattributed": 1.2061,
+          "sync_total": 5.6282
+        }
+      }
+    },
+    {
+      "rows": 1000,
+      "operation": "inspect",
+      "input_sha256": "6ad797ec788411c47d3fcc59acf0eb6612eac3c5d1740497c54887f9d62f903c",
+      "samples": [
+        {
+          "rows": 1000,
+          "preview_sha256": "9d6097e35d40338e107d0f662b71089011d570fcf92a5ceadaf486c585c585e4",
+          "journal_verified": true,
+          "init_ms": 23.6249,
+          "wall_ms": 49.6143,
+          "events_ns": {
+            "open": [
+              3460900
+            ],
+            "diagnostic": [
+              2400
+            ],
+            "check": [
+              101900
+            ],
+            "preflight": [
+              13200
+            ],
+            "reserve_sync": [
+              723900
+            ],
+            "admit": [
+              12354200
+            ],
+            "journal_sync": [
+              682000,
+              672700,
+              611500
+            ],
+            "read": [
+              16985300
+            ],
+            "evaluate": [
+              22986800
+            ],
+            "seal": [
+              2010400
+            ],
+            "run": [
+              38636800
+            ]
+          },
+          "totals_ns": {
+            "open": 3460900,
+            "diagnostic": 2400,
+            "check": 101900,
+            "preflight": 13200,
+            "reserve_sync": 723900,
+            "admit": 12354200,
+            "journal_sync": 1966200,
+            "read": 16985300,
+            "evaluate": 22986800,
+            "seal": 2010400,
+            "run": 38636800,
+            "evaluate_excluding_file_ports": 6001500,
+            "run_unattributed": 1170300,
+            "sync_total": 2690100
+          }
+        },
+        {
+          "rows": 1000,
+          "preview_sha256": "9d6097e35d40338e107d0f662b71089011d570fcf92a5ceadaf486c585c585e4",
+          "journal_verified": true,
+          "init_ms": 24.1735,
+          "wall_ms": 47.5858,
+          "events_ns": {
+            "open": [
+              3321400
+            ],
+            "diagnostic": [
+              6400
+            ],
+            "check": [
+              103700
+            ],
+            "preflight": [
+              13300
+            ],
+            "reserve_sync": [
+              794400
+            ],
+            "admit": [
+              11813600
+            ],
+            "journal_sync": [
+              656400,
+              675900,
+              624000
+            ],
+            "read": [
+              16616900
+            ],
+            "evaluate": [
+              21882100
+            ],
+            "seal": [
+              2211300
+            ],
+            "run": [
+              37164600
+            ]
+          },
+          "totals_ns": {
+            "open": 3321400,
+            "diagnostic": 6400,
+            "check": 103700,
+            "preflight": 13300,
+            "reserve_sync": 794400,
+            "admit": 11813600,
+            "journal_sync": 1956300,
+            "read": 16616900,
+            "evaluate": 21882100,
+            "seal": 2211300,
+            "run": 37164600,
+            "evaluate_excluding_file_ports": 5265200,
+            "run_unattributed": 1140600,
+            "sync_total": 2750700
+          }
+        },
+        {
+          "rows": 1000,
+          "preview_sha256": "9d6097e35d40338e107d0f662b71089011d570fcf92a5ceadaf486c585c585e4",
+          "journal_verified": true,
+          "init_ms": 23.2264,
+          "wall_ms": 47.8876,
+          "events_ns": {
+            "open": [
+              3301700
+            ],
+            "diagnostic": [
+              2000
+            ],
+            "check": [
+              102400
+            ],
+            "preflight": [
+              13000
+            ],
+            "reserve_sync": [
+              669300
+            ],
+            "admit": [
+              11685000
+            ],
+            "journal_sync": [
+              688100,
+              722900,
+              797500
+            ],
+            "read": [
+              16270900
+            ],
+            "evaluate": [
+              21591000
+            ],
+            "seal": [
+              2529300
+            ],
+            "run": [
+              37140000
+            ]
+          },
+          "totals_ns": {
+            "open": 3301700,
+            "diagnostic": 2000,
+            "check": 102400,
+            "preflight": 13000,
+            "reserve_sync": 669300,
+            "admit": 11685000,
+            "journal_sync": 2208500,
+            "read": 16270900,
+            "evaluate": 21591000,
+            "seal": 2529300,
+            "run": 37140000,
+            "evaluate_excluding_file_ports": 5320100,
+            "run_unattributed": 1219300,
+            "sync_total": 2877800
+          }
+        },
+        {
+          "rows": 1000,
+          "preview_sha256": "9d6097e35d40338e107d0f662b71089011d570fcf92a5ceadaf486c585c585e4",
+          "journal_verified": true,
+          "init_ms": 23.9154,
+          "wall_ms": 50.4372,
+          "events_ns": {
+            "open": [
+              3567500
+            ],
+            "diagnostic": [
+              2300
+            ],
+            "check": [
+              102400
+            ],
+            "preflight": [
+              12900
+            ],
+            "reserve_sync": [
+              691100
+            ],
+            "admit": [
+              12621700
+            ],
+            "journal_sync": [
+              605100,
+              583100,
+              725200
+            ],
+            "read": [
+              17222400
+            ],
+            "evaluate": [
+              22729100
+            ],
+            "seal": [
+              2567600
+            ],
+            "run": [
+              39280000
+            ]
+          },
+          "totals_ns": {
+            "open": 3567500,
+            "diagnostic": 2300,
+            "check": 102400,
+            "preflight": 12900,
+            "reserve_sync": 691100,
+            "admit": 12621700,
+            "journal_sync": 1913400,
+            "read": 17222400,
+            "evaluate": 22729100,
+            "seal": 2567600,
+            "run": 39280000,
+            "evaluate_excluding_file_ports": 5506700,
+            "run_unattributed": 1246300,
+            "sync_total": 2604500
+          }
+        },
+        {
+          "rows": 1000,
+          "preview_sha256": "9d6097e35d40338e107d0f662b71089011d570fcf92a5ceadaf486c585c585e4",
+          "journal_verified": true,
+          "init_ms": 27.4744,
+          "wall_ms": 47.3865,
+          "events_ns": {
+            "open": [
+              3295900
+            ],
+            "diagnostic": [
+              2400
+            ],
+            "check": [
+              100800
+            ],
+            "preflight": [
+              12900
+            ],
+            "reserve_sync": [
+              801400
+            ],
+            "admit": [
+              11178600
+            ],
+            "journal_sync": [
+              683000,
+              587700,
+              601800
+            ],
+            "read": [
+              16709000
+            ],
+            "evaluate": [
+              22065400
+            ],
+            "seal": [
+              2078200
+            ],
+            "run": [
+              36580200
+            ]
+          },
+          "totals_ns": {
+            "open": 3295900,
+            "diagnostic": 2400,
+            "check": 100800,
+            "preflight": 12900,
+            "reserve_sync": 801400,
+            "admit": 11178600,
+            "journal_sync": 1872500,
+            "read": 16709000,
+            "evaluate": 22065400,
+            "seal": 2078200,
+            "run": 36580200,
+            "evaluate_excluding_file_ports": 5356400,
+            "run_unattributed": 1144300,
+            "sync_total": 2673900
+          }
+        },
+        {
+          "rows": 1000,
+          "preview_sha256": "9d6097e35d40338e107d0f662b71089011d570fcf92a5ceadaf486c585c585e4",
+          "journal_verified": true,
+          "init_ms": 23.9237,
+          "wall_ms": 70.4074,
+          "events_ns": {
+            "open": [
+              3708900
+            ],
+            "diagnostic": [
+              3200
+            ],
+            "check": [
+              127400
+            ],
+            "preflight": [
+              16800
+            ],
+            "reserve_sync": [
+              678900
+            ],
+            "admit": [
+              12768100
+            ],
+            "journal_sync": [
+              13536200,
+              5613300,
+              2992000
+            ],
+            "read": [
+              35029500
+            ],
+            "evaluate": [
+              40408600
+            ],
+            "seal": [
+              4529000
+            ],
+            "run": [
+              59335400
+            ]
+          },
+          "totals_ns": {
+            "open": 3708900,
+            "diagnostic": 3200,
+            "check": 127400,
+            "preflight": 16800,
+            "reserve_sync": 678900,
+            "admit": 12768100,
+            "journal_sync": 22141500,
+            "read": 35029500,
+            "evaluate": 40408600,
+            "seal": 4529000,
+            "run": 59335400,
+            "evaluate_excluding_file_ports": 5379100,
+            "run_unattributed": 1485500,
+            "sync_total": 22820400
+          }
+        },
+        {
+          "rows": 1000,
+          "preview_sha256": "9d6097e35d40338e107d0f662b71089011d570fcf92a5ceadaf486c585c585e4",
+          "journal_verified": true,
+          "init_ms": 24.4863,
+          "wall_ms": 53.1118,
+          "events_ns": {
+            "open": [
+              3130100
+            ],
+            "diagnostic": [
+              2000
+            ],
+            "check": [
+              104500
+            ],
+            "preflight": [
+              13200
+            ],
+            "reserve_sync": [
+              1781300
+            ],
+            "admit": [
+              14180400
+            ],
+            "journal_sync": [
+              663100,
+              608600,
+              3143000
+            ],
+            "read": [
+              16843500
+            ],
+            "evaluate": [
+              22307000
+            ],
+            "seal": [
+              4544800
+            ],
+            "run": [
+              42255700
+            ]
+          },
+          "totals_ns": {
+            "open": 3130100,
+            "diagnostic": 2000,
+            "check": 104500,
+            "preflight": 13200,
+            "reserve_sync": 1781300,
+            "admit": 14180400,
+            "journal_sync": 4414700,
+            "read": 16843500,
+            "evaluate": 22307000,
+            "seal": 4544800,
+            "run": 42255700,
+            "evaluate_excluding_file_ports": 5463500,
+            "run_unattributed": 1105800,
+            "sync_total": 6196000
+          }
+        }
+      ],
+      "summary": {
+        "wall_ms": 49.6143,
+        "wall_range_ms": [
+          47.3865,
+          70.4074
+        ],
+        "phase_ms": {
+          "open": 3.3214,
+          "diagnostic": 0.0024,
+          "check": 0.1024,
+          "preflight": 0.0132,
+          "reserve_sync": 0.7239,
+          "admit": 12.3542,
+          "journal_sync": 1.9662,
+          "read": 16.8435,
+          "evaluate": 22.307,
+          "seal": 2.5293,
+          "run": 38.6368,
+          "evaluate_excluding_file_ports": 5.3791,
+          "run_unattributed": 1.1703,
+          "sync_total": 2.7507
+        }
+      }
+    },
+    {
+      "rows": 1000,
+      "operation": "filter_to_csv",
+      "input_sha256": "6ad797ec788411c47d3fcc59acf0eb6612eac3c5d1740497c54887f9d62f903c",
+      "samples": [
+        {
+          "rows": 500,
+          "digest": "8cac1f0fd2c8b07dcc93a2cd7df0a5d7ae59ffb1c2ebb18c487d1aa993bd3118",
+          "output_sha256": "6456ef57bbf72502f2f53ce685645897c468113f4e4719537cb1ede7ea19a52a",
+          "output_bytes": 13020,
+          "journal_verified": true,
+          "init_ms": 24.9918,
+          "wall_ms": 75.4976,
+          "events_ns": {
+            "open": [
+              3411000
+            ],
+            "diagnostic": [
+              2000
+            ],
+            "check": [
+              114700
+            ],
+            "preflight": [
+              14600
+            ],
+            "reserve_sync": [
+              661200
+            ],
+            "admit": [
+              12068600
+            ],
+            "journal_sync": [
+              2238900,
+              1008400,
+              859100,
+              900300,
+              2085100,
+              4003200
+            ],
+            "read": [
+              18420200
+            ],
+            "stage_sync": [
+              1070000
+            ],
+            "write": [
+              21054000
+            ],
+            "evaluate": [
+              45546700
+            ],
+            "seal": [
+              5599700
+            ],
+            "run": [
+              64521400
+            ]
+          },
+          "totals_ns": {
+            "open": 3411000,
+            "diagnostic": 2000,
+            "check": 114700,
+            "preflight": 14600,
+            "reserve_sync": 661200,
+            "admit": 12068600,
+            "journal_sync": 11095000,
+            "read": 18420200,
+            "stage_sync": 1070000,
+            "write": 21054000,
+            "evaluate": 45546700,
+            "seal": 5599700,
+            "run": 64521400,
+            "evaluate_excluding_file_ports": 6072500,
+            "run_unattributed": 1177100,
+            "sync_total": 12826200
+          }
+        },
+        {
+          "rows": 500,
+          "digest": "8cac1f0fd2c8b07dcc93a2cd7df0a5d7ae59ffb1c2ebb18c487d1aa993bd3118",
+          "output_sha256": "6456ef57bbf72502f2f53ce685645897c468113f4e4719537cb1ede7ea19a52a",
+          "output_bytes": 13020,
+          "journal_verified": true,
+          "init_ms": 27.95,
+          "wall_ms": 78.0728,
+          "events_ns": {
+            "open": [
+              3685200
+            ],
+            "diagnostic": [
+              1900
+            ],
+            "check": [
+              117300
+            ],
+            "preflight": [
+              14800
+            ],
+            "reserve_sync": [
+              2646200
+            ],
+            "admit": [
+              13969100
+            ],
+            "journal_sync": [
+              1490700,
+              889500,
+              659600,
+              1238700,
+              1543800,
+              1774900
+            ],
+            "read": [
+              17493500
+            ],
+            "stage_sync": [
+              2301600
+            ],
+            "write": [
+              24981200
+            ],
+            "evaluate": [
+              48466000
+            ],
+            "seal": [
+              3205100
+            ],
+            "run": [
+              67117800
+            ]
+          },
+          "totals_ns": {
+            "open": 3685200,
+            "diagnostic": 1900,
+            "check": 117300,
+            "preflight": 14800,
+            "reserve_sync": 2646200,
+            "admit": 13969100,
+            "journal_sync": 7597200,
+            "read": 17493500,
+            "stage_sync": 2301600,
+            "write": 24981200,
+            "evaluate": 48466000,
+            "seal": 3205100,
+            "run": 67117800,
+            "evaluate_excluding_file_ports": 5991300,
+            "run_unattributed": 1345500,
+            "sync_total": 12545000
+          }
+        },
+        {
+          "rows": 500,
+          "digest": "8cac1f0fd2c8b07dcc93a2cd7df0a5d7ae59ffb1c2ebb18c487d1aa993bd3118",
+          "output_sha256": "6456ef57bbf72502f2f53ce685645897c468113f4e4719537cb1ede7ea19a52a",
+          "output_bytes": 13020,
+          "journal_verified": true,
+          "init_ms": 25.5361,
+          "wall_ms": 70.8534,
+          "events_ns": {
+            "open": [
+              3531600
+            ],
+            "diagnostic": [
+              1900
+            ],
+            "check": [
+              117600
+            ],
+            "preflight": [
+              14400
+            ],
+            "reserve_sync": [
+              1129000
+            ],
+            "admit": [
+              13294400
+            ],
+            "journal_sync": [
+              1318100,
+              1370300,
+              992300,
+              838900,
+              667800,
+              732700
+            ],
+            "read": [
+              17837300
+            ],
+            "stage_sync": [
+              606600
+            ],
+            "write": [
+              19307100
+            ],
+            "evaluate": [
+              43202300
+            ],
+            "seal": [
+              2411500
+            ],
+            "run": [
+              60207300
+            ]
+          },
+          "totals_ns": {
+            "open": 3531600,
+            "diagnostic": 1900,
+            "check": 117600,
+            "preflight": 14400,
+            "reserve_sync": 1129000,
+            "admit": 13294400,
+            "journal_sync": 5920100,
+            "read": 17837300,
+            "stage_sync": 606600,
+            "write": 19307100,
+            "evaluate": 43202300,
+            "seal": 2411500,
+            "run": 60207300,
+            "evaluate_excluding_file_ports": 6057900,
+            "run_unattributed": 1167100,
+            "sync_total": 7655700
+          }
+        },
+        {
+          "rows": 500,
+          "digest": "8cac1f0fd2c8b07dcc93a2cd7df0a5d7ae59ffb1c2ebb18c487d1aa993bd3118",
+          "output_sha256": "6456ef57bbf72502f2f53ce685645897c468113f4e4719537cb1ede7ea19a52a",
+          "output_bytes": 13020,
+          "journal_verified": true,
+          "init_ms": 24.6706,
+          "wall_ms": 68.0706,
+          "events_ns": {
+            "open": [
+              3477300
+            ],
+            "diagnostic": [
+              1900
+            ],
+            "check": [
+              118000
+            ],
+            "preflight": [
+              14700
+            ],
+            "reserve_sync": [
+              1004600
+            ],
+            "admit": [
+              12615800
+            ],
+            "journal_sync": [
+              833800,
+              622500,
+              604700,
+              814800,
+              775000,
+              937500
+            ],
+            "read": [
+              15862800
+            ],
+            "stage_sync": [
+              401400
+            ],
+            "write": [
+              19089000
+            ],
+            "evaluate": [
+              40894900
+            ],
+            "seal": [
+              2501400
+            ],
+            "run": [
+              57358200
+            ]
+          },
+          "totals_ns": {
+            "open": 3477300,
+            "diagnostic": 1900,
+            "check": 118000,
+            "preflight": 14700,
+            "reserve_sync": 1004600,
+            "admit": 12615800,
+            "journal_sync": 4588300,
+            "read": 15862800,
+            "stage_sync": 401400,
+            "write": 19089000,
+            "evaluate": 40894900,
+            "seal": 2501400,
+            "run": 57358200,
+            "evaluate_excluding_file_ports": 5943100,
+            "run_unattributed": 1213400,
+            "sync_total": 5994300
+          }
+        },
+        {
+          "rows": 500,
+          "digest": "8cac1f0fd2c8b07dcc93a2cd7df0a5d7ae59ffb1c2ebb18c487d1aa993bd3118",
+          "output_sha256": "6456ef57bbf72502f2f53ce685645897c468113f4e4719537cb1ede7ea19a52a",
+          "output_bytes": 13020,
+          "journal_verified": true,
+          "init_ms": 22.8234,
+          "wall_ms": 70.1367,
+          "events_ns": {
+            "open": [
+              3508600
+            ],
+            "diagnostic": [
+              1900
+            ],
+            "check": [
+              121000
+            ],
+            "preflight": [
+              14400
+            ],
+            "reserve_sync": [
+              769500
+            ],
+            "admit": [
+              12242900
+            ],
+            "journal_sync": [
+              655800,
+              788600,
+              967900,
+              673800,
+              630300,
+              599500
+            ],
+            "read": [
+              16884700
+            ],
+            "stage_sync": [
+              681200
+            ],
+            "write": [
+              20778000
+            ],
+            "evaluate": [
+              43651100
+            ],
+            "seal": [
+              2048400
+            ],
+            "run": [
+              59320600
+            ]
+          },
+          "totals_ns": {
+            "open": 3508600,
+            "diagnostic": 1900,
+            "check": 121000,
+            "preflight": 14400,
+            "reserve_sync": 769500,
+            "admit": 12242900,
+            "journal_sync": 4315900,
+            "read": 16884700,
+            "stage_sync": 681200,
+            "write": 20778000,
+            "evaluate": 43651100,
+            "seal": 2048400,
+            "run": 59320600,
+            "evaluate_excluding_file_ports": 5988400,
+            "run_unattributed": 1242800,
+            "sync_total": 5766600
+          }
+        },
+        {
+          "rows": 500,
+          "digest": "8cac1f0fd2c8b07dcc93a2cd7df0a5d7ae59ffb1c2ebb18c487d1aa993bd3118",
+          "output_sha256": "6456ef57bbf72502f2f53ce685645897c468113f4e4719537cb1ede7ea19a52a",
+          "output_bytes": 13020,
+          "journal_verified": true,
+          "init_ms": 26.1213,
+          "wall_ms": 80.3996,
+          "events_ns": {
+            "open": [
+              3436300
+            ],
+            "diagnostic": [
+              2100
+            ],
+            "check": [
+              117800
+            ],
+            "preflight": [
+              14500
+            ],
+            "reserve_sync": [
+              1604800
+            ],
+            "admit": [
+              12814200
+            ],
+            "journal_sync": [
+              3439100,
+              714000,
+              1167600,
+              2658100,
+              3421300,
+              943700
+            ],
+            "read": [
+              19993600
+            ],
+            "stage_sync": [
+              519700
+            ],
+            "write": [
+              25557900
+            ],
+            "evaluate": [
+              52702800
+            ],
+            "seal": [
+              2603300
+            ],
+            "run": [
+              69477700
+            ]
+          },
+          "totals_ns": {
+            "open": 3436300,
+            "diagnostic": 2100,
+            "check": 117800,
+            "preflight": 14500,
+            "reserve_sync": 1604800,
+            "admit": 12814200,
+            "journal_sync": 12343800,
+            "read": 19993600,
+            "stage_sync": 519700,
+            "write": 25557900,
+            "evaluate": 52702800,
+            "seal": 2603300,
+            "run": 69477700,
+            "evaluate_excluding_file_ports": 7151300,
+            "run_unattributed": 1225100,
+            "sync_total": 14468300
+          }
+        },
+        {
+          "rows": 500,
+          "digest": "8cac1f0fd2c8b07dcc93a2cd7df0a5d7ae59ffb1c2ebb18c487d1aa993bd3118",
+          "output_sha256": "6456ef57bbf72502f2f53ce685645897c468113f4e4719537cb1ede7ea19a52a",
+          "output_bytes": 13020,
+          "journal_verified": true,
+          "init_ms": 23.2529,
+          "wall_ms": 74.1392,
+          "events_ns": {
+            "open": [
+              3368900
+            ],
+            "diagnostic": [
+              2300
+            ],
+            "check": [
+              116800
+            ],
+            "preflight": [
+              14600
+            ],
+            "reserve_sync": [
+              641200
+            ],
+            "admit": [
+              12454600
+            ],
+            "journal_sync": [
+              1497000,
+              2132900,
+              716100,
+              773400,
+              625900,
+              4027800
+            ],
+            "read": [
+              18944200
+            ],
+            "stage_sync": [
+              532900
+            ],
+            "write": [
+              18906400
+            ],
+            "evaluate": [
+              43854800
+            ],
+            "seal": [
+              5646100
+            ],
+            "run": [
+              63248800
+            ]
+          },
+          "totals_ns": {
+            "open": 3368900,
+            "diagnostic": 2300,
+            "check": 116800,
+            "preflight": 14600,
+            "reserve_sync": 641200,
+            "admit": 12454600,
+            "journal_sync": 9773100,
+            "read": 18944200,
+            "stage_sync": 532900,
+            "write": 18906400,
+            "evaluate": 43854800,
+            "seal": 5646100,
+            "run": 63248800,
+            "evaluate_excluding_file_ports": 6004200,
+            "run_unattributed": 1161900,
+            "sync_total": 10947200
+          }
+        }
+      ],
+      "summary": {
+        "wall_ms": 74.1392,
+        "wall_range_ms": [
+          68.0706,
+          80.3996
+        ],
+        "phase_ms": {
+          "open": 3.4773,
+          "diagnostic": 0.0019,
+          "check": 0.1176,
+          "preflight": 0.0146,
+          "reserve_sync": 1.0046,
+          "admit": 12.6158,
+          "journal_sync": 7.5972,
+          "read": 17.8373,
+          "stage_sync": 0.6066,
+          "write": 20.778,
+          "evaluate": 43.8548,
+          "seal": 2.6033,
+          "run": 63.2488,
+          "evaluate_excluding_file_ports": 6.0042,
+          "run_unattributed": 1.2134,
+          "sync_total": 10.9472
+        }
+      }
+    },
+    {
+      "rows": 10000,
+      "operation": "inspect",
+      "input_sha256": "6fd815849ea5d329c25b0bda39cfa94fee006621fa485af79e19fde732896669",
+      "samples": [
+        {
+          "rows": 10000,
+          "preview_sha256": "885963ee39d84eb0631c3a5b01141f9be10620f41dc3f9d3c512fedd6cc4f1e3",
+          "journal_verified": true,
+          "init_ms": 24.5912,
+          "wall_ms": 96.6521,
+          "events_ns": {
+            "open": [
+              4293600
+            ],
+            "diagnostic": [
+              3400
+            ],
+            "check": [
+              118800
+            ],
+            "preflight": [
+              17300
+            ],
+            "reserve_sync": [
+              604500
+            ],
+            "admit": [
+              11669800
+            ],
+            "journal_sync": [
+              1341400,
+              3739800,
+              1537200
+            ],
+            "read": [
+              21143500
+            ],
+            "evaluate": [
+              68211400
+            ],
+            "seal": [
+              3113200
+            ],
+            "run": [
+              84426600
+            ]
+          },
+          "totals_ns": {
+            "open": 4293600,
+            "diagnostic": 3400,
+            "check": 118800,
+            "preflight": 17300,
+            "reserve_sync": 604500,
+            "admit": 11669800,
+            "journal_sync": 6618400,
+            "read": 21143500,
+            "evaluate": 68211400,
+            "seal": 3113200,
+            "run": 84426600,
+            "evaluate_excluding_file_ports": 47067900,
+            "run_unattributed": 1296100,
+            "sync_total": 7222900
+          }
+        },
+        {
+          "rows": 10000,
+          "preview_sha256": "885963ee39d84eb0631c3a5b01141f9be10620f41dc3f9d3c512fedd6cc4f1e3",
+          "journal_verified": true,
+          "init_ms": 23.2354,
+          "wall_ms": 96.7688,
+          "events_ns": {
+            "open": [
+              4350200
+            ],
+            "diagnostic": [
+              3300
+            ],
+            "check": [
+              131600
+            ],
+            "preflight": [
+              17200
+            ],
+            "reserve_sync": [
+              2183300
+            ],
+            "admit": [
+              13667400
+            ],
+            "journal_sync": [
+              1673400,
+              1018600,
+              3510100
+            ],
+            "read": [
+              17506400
+            ],
+            "evaluate": [
+              64638200
+            ],
+            "seal": [
+              5019700
+            ],
+            "run": [
+              85080100
+            ]
+          },
+          "totals_ns": {
+            "open": 4350200,
+            "diagnostic": 3300,
+            "check": 131600,
+            "preflight": 17200,
+            "reserve_sync": 2183300,
+            "admit": 13667400,
+            "journal_sync": 6202100,
+            "read": 17506400,
+            "evaluate": 64638200,
+            "seal": 5019700,
+            "run": 85080100,
+            "evaluate_excluding_file_ports": 47131800,
+            "run_unattributed": 1606000,
+            "sync_total": 8385400
+          }
+        },
+        {
+          "rows": 10000,
+          "preview_sha256": "885963ee39d84eb0631c3a5b01141f9be10620f41dc3f9d3c512fedd6cc4f1e3",
+          "journal_verified": true,
+          "init_ms": 25.3435,
+          "wall_ms": 97.1342,
+          "events_ns": {
+            "open": [
+              3663800
+            ],
+            "diagnostic": [
+              4700
+            ],
+            "check": [
+              101900
+            ],
+            "preflight": [
+              13100
+            ],
+            "reserve_sync": [
+              914300
+            ],
+            "admit": [
+              12038200
+            ],
+            "journal_sync": [
+              1363600,
+              2685300,
+              3927600
+            ],
+            "read": [
+              19687000
+            ],
+            "evaluate": [
+              67268500
+            ],
+            "seal": [
+              5548000
+            ],
+            "run": [
+              86154100
+            ]
+          },
+          "totals_ns": {
+            "open": 3663800,
+            "diagnostic": 4700,
+            "check": 101900,
+            "preflight": 13100,
+            "reserve_sync": 914300,
+            "admit": 12038200,
+            "journal_sync": 7976500,
+            "read": 19687000,
+            "evaluate": 67268500,
+            "seal": 5548000,
+            "run": 86154100,
+            "evaluate_excluding_file_ports": 47581500,
+            "run_unattributed": 1184400,
+            "sync_total": 8890800
+          }
+        },
+        {
+          "rows": 10000,
+          "preview_sha256": "885963ee39d84eb0631c3a5b01141f9be10620f41dc3f9d3c512fedd6cc4f1e3",
+          "journal_verified": true,
+          "init_ms": 24.4566,
+          "wall_ms": 97.4014,
+          "events_ns": {
+            "open": [
+              3360000
+            ],
+            "diagnostic": [
+              2500
+            ],
+            "check": [
+              101200
+            ],
+            "preflight": [
+              13000
+            ],
+            "reserve_sync": [
+              1430400
+            ],
+            "admit": [
+              12367800
+            ],
+            "journal_sync": [
+              659100,
+              2741600,
+              2308300
+            ],
+            "read": [
+              19613000
+            ],
+            "evaluate": [
+              69066900
+            ],
+            "seal": [
+              3864100
+            ],
+            "run": [
+              86558600
+            ]
+          },
+          "totals_ns": {
+            "open": 3360000,
+            "diagnostic": 2500,
+            "check": 101200,
+            "preflight": 13000,
+            "reserve_sync": 1430400,
+            "admit": 12367800,
+            "journal_sync": 5709000,
+            "read": 19613000,
+            "evaluate": 69066900,
+            "seal": 3864100,
+            "run": 86558600,
+            "evaluate_excluding_file_ports": 49453900,
+            "run_unattributed": 1145600,
+            "sync_total": 7139400
+          }
+        },
+        {
+          "rows": 10000,
+          "preview_sha256": "885963ee39d84eb0631c3a5b01141f9be10620f41dc3f9d3c512fedd6cc4f1e3",
+          "journal_verified": true,
+          "init_ms": 26.3147,
+          "wall_ms": 108.8449,
+          "events_ns": {
+            "open": [
+              3630900
+            ],
+            "diagnostic": [
+              2100
+            ],
+            "check": [
+              102200
+            ],
+            "preflight": [
+              13600
+            ],
+            "reserve_sync": [
+              4814400
+            ],
+            "admit": [
+              16027600
+            ],
+            "journal_sync": [
+              4684700,
+              668700,
+              2837500
+            ],
+            "read": [
+              22298200
+            ],
+            "evaluate": [
+              76240000
+            ],
+            "seal": [
+              4458500
+            ],
+            "run": [
+              98005100
+            ]
+          },
+          "totals_ns": {
+            "open": 3630900,
+            "diagnostic": 2100,
+            "check": 102200,
+            "preflight": 13600,
+            "reserve_sync": 4814400,
+            "admit": 16027600,
+            "journal_sync": 8190900,
+            "read": 22298200,
+            "evaluate": 76240000,
+            "seal": 4458500,
+            "run": 98005100,
+            "evaluate_excluding_file_ports": 53941800,
+            "run_unattributed": 1163200,
+            "sync_total": 13005300
+          }
+        },
+        {
+          "rows": 10000,
+          "preview_sha256": "885963ee39d84eb0631c3a5b01141f9be10620f41dc3f9d3c512fedd6cc4f1e3",
+          "journal_verified": true,
+          "init_ms": 23.2748,
+          "wall_ms": 107.8858,
+          "events_ns": {
+            "open": [
+              3471400
+            ],
+            "diagnostic": [
+              2400
+            ],
+            "check": [
+              109300
+            ],
+            "preflight": [
+              13100
+            ],
+            "reserve_sync": [
+              960000
+            ],
+            "admit": [
+              17769700
+            ],
+            "journal_sync": [
+              779200,
+              2305700,
+              4126700
+            ],
+            "read": [
+              22104400
+            ],
+            "evaluate": [
+              72269200
+            ],
+            "seal": [
+              5816900
+            ],
+            "run": [
+              97116300
+            ]
+          },
+          "totals_ns": {
+            "open": 3471400,
+            "diagnostic": 2400,
+            "check": 109300,
+            "preflight": 13100,
+            "reserve_sync": 960000,
+            "admit": 17769700,
+            "journal_sync": 7211600,
+            "read": 22104400,
+            "evaluate": 72269200,
+            "seal": 5816900,
+            "run": 97116300,
+            "evaluate_excluding_file_ports": 50164800,
+            "run_unattributed": 1138100,
+            "sync_total": 8171600
+          }
+        },
+        {
+          "rows": 10000,
+          "preview_sha256": "885963ee39d84eb0631c3a5b01141f9be10620f41dc3f9d3c512fedd6cc4f1e3",
+          "journal_verified": true,
+          "init_ms": 26.0173,
+          "wall_ms": 101.152,
+          "events_ns": {
+            "open": [
+              3420500
+            ],
+            "diagnostic": [
+              2400
+            ],
+            "check": [
+              130100
+            ],
+            "preflight": [
+              14200
+            ],
+            "reserve_sync": [
+              4275400
+            ],
+            "admit": [
+              16073200
+            ],
+            "journal_sync": [
+              2527500,
+              2501700,
+              2018600
+            ],
+            "read": [
+              21540300
+            ],
+            "evaluate": [
+              68671800
+            ],
+            "seal": [
+              3512500
+            ],
+            "run": [
+              89873400
+            ]
+          },
+          "totals_ns": {
+            "open": 3420500,
+            "diagnostic": 2400,
+            "check": 130100,
+            "preflight": 14200,
+            "reserve_sync": 4275400,
+            "admit": 16073200,
+            "journal_sync": 7047800,
+            "read": 21540300,
+            "evaluate": 68671800,
+            "seal": 3512500,
+            "run": 89873400,
+            "evaluate_excluding_file_ports": 47131500,
+            "run_unattributed": 1471600,
+            "sync_total": 11323200
+          }
+        }
+      ],
+      "summary": {
+        "wall_ms": 97.4014,
+        "wall_range_ms": [
+          96.6521,
+          108.8449
+        ],
+        "phase_ms": {
+          "open": 3.6309,
+          "diagnostic": 0.0025,
+          "check": 0.1093,
+          "preflight": 0.0136,
+          "reserve_sync": 1.4304,
+          "admit": 13.6674,
+          "journal_sync": 7.0478,
+          "read": 21.1435,
+          "evaluate": 68.6718,
+          "seal": 4.4585,
+          "run": 86.5586,
+          "evaluate_excluding_file_ports": 47.5815,
+          "run_unattributed": 1.1844,
+          "sync_total": 8.3854
+        }
+      }
+    },
+    {
+      "rows": 10000,
+      "operation": "filter_to_csv",
+      "input_sha256": "6fd815849ea5d329c25b0bda39cfa94fee006621fa485af79e19fde732896669",
+      "samples": [
+        {
+          "rows": 5000,
+          "digest": "cc3d44db9ad2976f5491a25f9b731214bfef5627ec738cfe097e0327ed4f5a7f",
+          "output_sha256": "5e111f3e07f5a1ce9a46719b21827796a3c197e44b838f7329cf5806e5aaecfa",
+          "output_bytes": 130020,
+          "journal_verified": true,
+          "init_ms": 23.0808,
+          "wall_ms": 149.1193,
+          "events_ns": {
+            "open": [
+              3505800
+            ],
+            "diagnostic": [
+              2300
+            ],
+            "check": [
+              118400
+            ],
+            "preflight": [
+              14300
+            ],
+            "reserve_sync": [
+              2779500
+            ],
+            "admit": [
+              15176100
+            ],
+            "journal_sync": [
+              660000,
+              2727200,
+              15131600,
+              2169200,
+              3049400,
+              3351600
+            ],
+            "read": [
+              19263200
+            ],
+            "stage_sync": [
+              2947600
+            ],
+            "write": [
+              41733800
+            ],
+            "evaluate": [
+              116843600
+            ],
+            "seal": [
+              4656200
+            ],
+            "run": [
+              137955900
+            ]
+          },
+          "totals_ns": {
+            "open": 3505800,
+            "diagnostic": 2300,
+            "check": 118400,
+            "preflight": 14300,
+            "reserve_sync": 2779500,
+            "admit": 15176100,
+            "journal_sync": 27089000,
+            "read": 19263200,
+            "stage_sync": 2947600,
+            "write": 41733800,
+            "evaluate": 116843600,
+            "seal": 4656200,
+            "run": 137955900,
+            "evaluate_excluding_file_ports": 55846600,
+            "run_unattributed": 1147300,
+            "sync_total": 32816100
+          }
+        },
+        {
+          "rows": 5000,
+          "digest": "cc3d44db9ad2976f5491a25f9b731214bfef5627ec738cfe097e0327ed4f5a7f",
+          "output_sha256": "5e111f3e07f5a1ce9a46719b21827796a3c197e44b838f7329cf5806e5aaecfa",
+          "output_bytes": 130020,
+          "journal_verified": true,
+          "init_ms": 24.7756,
+          "wall_ms": 126.2977,
+          "events_ns": {
+            "open": [
+              3312100
+            ],
+            "diagnostic": [
+              2000
+            ],
+            "check": [
+              114000
+            ],
+            "preflight": [
+              14400
+            ],
+            "reserve_sync": [
+              790300
+            ],
+            "admit": [
+              13254700
+            ],
+            "journal_sync": [
+              805100,
+              2839600,
+              3057200,
+              732800,
+              612900,
+              2776600
+            ],
+            "read": [
+              19617300
+            ],
+            "stage_sync": [
+              2663100
+            ],
+            "write": [
+              25167900
+            ],
+            "evaluate": [
+              96811100
+            ],
+            "seal": [
+              4165800
+            ],
+            "run": [
+              115542500
+            ]
+          },
+          "totals_ns": {
+            "open": 3312100,
+            "diagnostic": 2000,
+            "check": 114000,
+            "preflight": 14400,
+            "reserve_sync": 790300,
+            "admit": 13254700,
+            "journal_sync": 10824200,
+            "read": 19617300,
+            "stage_sync": 2663100,
+            "write": 25167900,
+            "evaluate": 96811100,
+            "seal": 4165800,
+            "run": 115542500,
+            "evaluate_excluding_file_ports": 52025900,
+            "run_unattributed": 1182500,
+            "sync_total": 14277600
+          }
+        },
+        {
+          "rows": 5000,
+          "digest": "cc3d44db9ad2976f5491a25f9b731214bfef5627ec738cfe097e0327ed4f5a7f",
+          "output_sha256": "5e111f3e07f5a1ce9a46719b21827796a3c197e44b838f7329cf5806e5aaecfa",
+          "output_bytes": 130020,
+          "journal_verified": true,
+          "init_ms": 27.0878,
+          "wall_ms": 141.9295,
+          "events_ns": {
+            "open": [
+              3417300
+            ],
+            "diagnostic": [
+              1900
+            ],
+            "check": [
+              112300
+            ],
+            "preflight": [
+              14400
+            ],
+            "reserve_sync": [
+              5197000
+            ],
+            "admit": [
+              17137200
+            ],
+            "journal_sync": [
+              1780900,
+              6349800,
+              2865800,
+              3248500,
+              3943200,
+              1817600
+            ],
+            "read": [
+              24201800
+            ],
+            "stage_sync": [
+              3371200
+            ],
+            "write": [
+              32375300
+            ],
+            "evaluate": [
+              108996600
+            ],
+            "seal": [
+              3423800
+            ],
+            "run": [
+              130863800
+            ]
+          },
+          "totals_ns": {
+            "open": 3417300,
+            "diagnostic": 1900,
+            "check": 112300,
+            "preflight": 14400,
+            "reserve_sync": 5197000,
+            "admit": 17137200,
+            "journal_sync": 20005800,
+            "read": 24201800,
+            "stage_sync": 3371200,
+            "write": 32375300,
+            "evaluate": 108996600,
+            "seal": 3423800,
+            "run": 130863800,
+            "evaluate_excluding_file_ports": 52419500,
+            "run_unattributed": 1179500,
+            "sync_total": 28574000
+          }
+        },
+        {
+          "rows": 5000,
+          "digest": "cc3d44db9ad2976f5491a25f9b731214bfef5627ec738cfe097e0327ed4f5a7f",
+          "output_sha256": "5e111f3e07f5a1ce9a46719b21827796a3c197e44b838f7329cf5806e5aaecfa",
+          "output_bytes": 130020,
+          "journal_verified": true,
+          "init_ms": 25.3669,
+          "wall_ms": 143.3847,
+          "events_ns": {
+            "open": [
+              3603400
+            ],
+            "diagnostic": [
+              2300
+            ],
+            "check": [
+              118200
+            ],
+            "preflight": [
+              14800
+            ],
+            "reserve_sync": [
+              3432100
+            ],
+            "admit": [
+              15866300
+            ],
+            "journal_sync": [
+              1016200,
+              5260100,
+              3230900,
+              1949000,
+              976300,
+              3382700
+            ],
+            "read": [
+              22640700
+            ],
+            "stage_sync": [
+              823600
+            ],
+            "write": [
+              31287800
+            ],
+            "evaluate": [
+              109391000
+            ],
+            "seal": [
+              5119200
+            ],
+            "run": [
+              131580500
+            ]
+          },
+          "totals_ns": {
+            "open": 3603400,
+            "diagnostic": 2300,
+            "check": 118200,
+            "preflight": 14800,
+            "reserve_sync": 3432100,
+            "admit": 15866300,
+            "journal_sync": 15815200,
+            "read": 22640700,
+            "stage_sync": 823600,
+            "write": 31287800,
+            "evaluate": 109391000,
+            "seal": 5119200,
+            "run": 131580500,
+            "evaluate_excluding_file_ports": 55462500,
+            "run_unattributed": 1071000,
+            "sync_total": 20070900
+          }
+        },
+        {
+          "rows": 5000,
+          "digest": "cc3d44db9ad2976f5491a25f9b731214bfef5627ec738cfe097e0327ed4f5a7f",
+          "output_sha256": "5e111f3e07f5a1ce9a46719b21827796a3c197e44b838f7329cf5806e5aaecfa",
+          "output_bytes": 130020,
+          "journal_verified": true,
+          "init_ms": 29.0675,
+          "wall_ms": 148.8536,
+          "events_ns": {
+            "open": [
+              3360000
+            ],
+            "diagnostic": [
+              1900
+            ],
+            "check": [
+              122200
+            ],
+            "preflight": [
+              17100
+            ],
+            "reserve_sync": [
+              3903300
+            ],
+            "admit": [
+              16009100
+            ],
+            "journal_sync": [
+              1962700,
+              2286100,
+              1315000,
+              3482300,
+              4065400,
+              4643000
+            ],
+            "read": [
+              21761100
+            ],
+            "stage_sync": [
+              3090000
+            ],
+            "write": [
+              37791800
+            ],
+            "evaluate": [
+              114257900
+            ],
+            "seal": [
+              6122600
+            ],
+            "run": [
+              137699300
+            ]
+          },
+          "totals_ns": {
+            "open": 3360000,
+            "diagnostic": 1900,
+            "check": 122200,
+            "preflight": 17100,
+            "reserve_sync": 3903300,
+            "admit": 16009100,
+            "journal_sync": 17754500,
+            "read": 21761100,
+            "stage_sync": 3090000,
+            "write": 37791800,
+            "evaluate": 114257900,
+            "seal": 6122600,
+            "run": 137699300,
+            "evaluate_excluding_file_ports": 54705000,
+            "run_unattributed": 1170400,
+            "sync_total": 24747800
+          }
+        },
+        {
+          "rows": 5000,
+          "digest": "cc3d44db9ad2976f5491a25f9b731214bfef5627ec738cfe097e0327ed4f5a7f",
+          "output_sha256": "5e111f3e07f5a1ce9a46719b21827796a3c197e44b838f7329cf5806e5aaecfa",
+          "output_bytes": 130020,
+          "journal_verified": true,
+          "init_ms": 28.0499,
+          "wall_ms": 156.672,
+          "events_ns": {
+            "open": [
+              3485700
+            ],
+            "diagnostic": [
+              3200
+            ],
+            "check": [
+              118900
+            ],
+            "preflight": [
+              14600
+            ],
+            "reserve_sync": [
+              3339100
+            ],
+            "admit": [
+              15988400
+            ],
+            "journal_sync": [
+              1844200,
+              21578400,
+              922100,
+              1201000,
+              3481800,
+              1789600
+            ],
+            "read": [
+              40690700
+            ],
+            "stage_sync": [
+              1435900
+            ],
+            "write": [
+              27041100
+            ],
+            "evaluate": [
+              123978200
+            ],
+            "seal": [
+              3796400
+            ],
+            "run": [
+              145282200
+            ]
+          },
+          "totals_ns": {
+            "open": 3485700,
+            "diagnostic": 3200,
+            "check": 118900,
+            "preflight": 14600,
+            "reserve_sync": 3339100,
+            "admit": 15988400,
+            "journal_sync": 30817100,
+            "read": 40690700,
+            "stage_sync": 1435900,
+            "write": 27041100,
+            "evaluate": 123978200,
+            "seal": 3796400,
+            "run": 145282200,
+            "evaluate_excluding_file_ports": 56246400,
+            "run_unattributed": 1385700,
+            "sync_total": 35592100
+          }
+        },
+        {
+          "rows": 5000,
+          "digest": "cc3d44db9ad2976f5491a25f9b731214bfef5627ec738cfe097e0327ed4f5a7f",
+          "output_sha256": "5e111f3e07f5a1ce9a46719b21827796a3c197e44b838f7329cf5806e5aaecfa",
+          "output_bytes": 130020,
+          "journal_verified": true,
+          "init_ms": 25.2956,
+          "wall_ms": 128.5001,
+          "events_ns": {
+            "open": [
+              3650300
+            ],
+            "diagnostic": [
+              2100
+            ],
+            "check": [
+              118100
+            ],
+            "preflight": [
+              14500
+            ],
+            "reserve_sync": [
+              1896300
+            ],
+            "admit": [
+              13639400
+            ],
+            "journal_sync": [
+              1522300,
+              1867200,
+              1460900,
+              1271100,
+              1049900,
+              1540000
+            ],
+            "read": [
+              21200500
+            ],
+            "stage_sync": [
+              923800
+            ],
+            "write": [
+              23823300
+            ],
+            "evaluate": [
+              98840700
+            ],
+            "seal": [
+              2957600
+            ],
+            "run": [
+              117054100
+            ]
+          },
+          "totals_ns": {
+            "open": 3650300,
+            "diagnostic": 2100,
+            "check": 118100,
+            "preflight": 14500,
+            "reserve_sync": 1896300,
+            "admit": 13639400,
+            "journal_sync": 8711400,
+            "read": 21200500,
+            "stage_sync": 923800,
+            "write": 23823300,
+            "evaluate": 98840700,
+            "seal": 2957600,
+            "run": 117054100,
+            "evaluate_excluding_file_ports": 53816900,
+            "run_unattributed": 1483800,
+            "sync_total": 11531500
+          }
+        }
+      ],
+      "summary": {
+        "wall_ms": 143.3847,
+        "wall_range_ms": [
+          126.2977,
+          156.672
+        ],
+        "phase_ms": {
+          "open": 3.4857,
+          "diagnostic": 0.0021,
+          "check": 0.1182,
+          "preflight": 0.0145,
+          "reserve_sync": 3.3391,
+          "admit": 15.8663,
+          "journal_sync": 17.7545,
+          "read": 21.7611,
+          "stage_sync": 2.6631,
+          "write": 31.2878,
+          "evaluate": 109.391,
+          "seal": 4.1658,
+          "run": 131.5805,
+          "evaluate_excluding_file_ports": 54.705,
+          "run_unattributed": 1.1795,
+          "sync_total": 24.7478
+        }
+      }
+    }
+  ],
+  "source_sha256": "042b6fef3464828b1d9a83688d9e712d9395b5dca6b609638ab36541aded6e49",
+  "instrumented_source_sha256": "cab3216247ff8bec365fcda6b39fb11daf957db1517dc05512e9cf9613923993",
+  "binary_sha256": "4634aee85c9e014746ad4dcb4fce5132577f33fac5d7cd1dc6f829cedb172b11"
+}

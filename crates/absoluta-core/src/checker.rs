@@ -19,10 +19,11 @@ pub struct CheckedProgram {
     functions: Vec<CheckedFunction>,
     table_schemas: Vec<Schema>,
     first_table_span: Option<Span>,
+    first_inspection_span: Option<Span>,
     // An explicit checker choice, not a grant. Only the trusted experimental
     // port may consume this mode, and must independently preflight.
     #[cfg(feature = "experimental-files")]
-    table_file_execution: bool,
+    file_data_execution: bool,
 }
 
 impl CheckedProgram {
@@ -42,8 +43,15 @@ impl CheckedProgram {
         self.table_schemas.get(id.index())
     }
 
-    /// The ordinary console-only path never executes table programs.
+    /// The ordinary console-only path never executes table or document programs.
     pub(crate) fn require_non_table_execution(&self) -> Result<(), Diagnostic> {
+        if let Some(span) = self.first_inspection_span {
+            return Err(Diagnostic::error(
+                DiagnosticCode::UnsupportedFeature,
+                "document inspection requires explicit simulation or authorized experimental file execution",
+                Some(span),
+            ));
+        }
         if self.table_schemas.is_empty() {
             Ok(())
         } else {
@@ -55,11 +63,20 @@ impl CheckedProgram {
         }
     }
 
-    /// Simulation-checked tables never authorize a trusted real file port.
-    /// Ordinary non-table programs retain the existing port API.
+    /// Simulation-checked tables and documents never authorize a real file port.
+    /// Ordinary scalar programs retain the existing port API.
     #[cfg(feature = "experimental-files")]
     pub(crate) fn require_file_port_execution(&self) -> Result<(), Diagnostic> {
-        if self.table_schemas.is_empty() || self.table_file_execution {
+        if !self.file_data_execution
+            && let Some(span) = self.first_inspection_span
+        {
+            return Err(Diagnostic::error(
+                DiagnosticCode::UnsupportedFeature,
+                "document inspection requires the explicit experimental checker",
+                Some(span),
+            ));
+        }
+        if self.table_schemas.is_empty() || self.file_data_execution {
             Ok(())
         } else {
             Err(Diagnostic::error(
@@ -88,6 +105,7 @@ pub struct CheckedAnalysis {
     functions: Vec<CheckedFunction>,
     table_schemas: Vec<Schema>,
     first_table_span: Option<Span>,
+    first_inspection_span: Option<Span>,
 }
 
 impl CheckedAnalysis {
@@ -208,9 +226,22 @@ pub struct CheckedExpr {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CheckedExprKind {
+    Inspect {
+        path: Box<CheckedExpr>,
+        spec: Box<crate::table::InspectionSpec>,
+    },
+    ShowDocument {
+        slot: SlotId,
+        view: crate::syntax::DocumentView,
+    },
     TableRead {
         schema: SchemaId,
         separator: Option<Separator>,
+        path: Box<CheckedExpr>,
+    },
+    TableReadXlsx {
+        schema: SchemaId,
+        sheet: Box<str>,
         path: Box<CheckedExpr>,
     },
     Filter {
@@ -263,7 +294,7 @@ pub fn check_program(program: ResolvedProgram) -> Result<CheckedProgram, Diagnos
     Ok(checked)
 }
 
-/// Prepare typed table programs for fixture-backed simulation.
+/// Prepare typed table and document programs for fixture-backed simulation.
 /// This checker does not authorize execution through the real file port.
 pub fn check_program_for_simulation(
     program: ResolvedProgram,
@@ -275,21 +306,22 @@ pub fn check_program_for_simulation(
         functions: analysis.functions,
         table_schemas: analysis.table_schemas,
         first_table_span: analysis.first_table_span,
+        first_inspection_span: analysis.first_inspection_span,
         #[cfg(feature = "experimental-files")]
-        table_file_execution: false,
+        file_data_execution: false,
     })
 }
 
 /// Explicit experimental file execution preparation. This accepts the same
 /// checked operations as simulation; it provides no grants and performs no
 /// I/O. Both port preflight and execution must still validate every effect.
-/// The ordinary console-only entry point continues to reject tables.
+/// The ordinary console-only entry point continues to reject tables and documents.
 #[cfg(feature = "experimental-files")]
 pub fn check_program_for_file_execution(
     program: ResolvedProgram,
 ) -> Result<CheckedProgram, Diagnostic> {
     let mut checked = check_program_for_simulation(program)?;
-    checked.table_file_execution = true;
+    checked.file_data_execution = true;
     Ok(checked)
 }
 
@@ -346,6 +378,7 @@ pub fn analyze_program(program: ResolvedProgram) -> Result<CheckedAnalysis, Diag
         functions,
         table_schemas: program.table_schemas,
         first_table_span: program.first_table_span,
+        first_inspection_span: program.first_inspection_span,
     })
 }
 
@@ -534,7 +567,9 @@ impl TypeChecker<'_> {
 
                 if !matches!(
                     &expression.kind,
-                    CheckedExprKind::Call { .. } | CheckedExprKind::FunctionCall { .. }
+                    CheckedExprKind::Call { .. }
+                        | CheckedExprKind::FunctionCall { .. }
+                        | CheckedExprKind::ShowDocument { .. }
                 ) {
                     return Err(internal_error(
                         "expected call expression",
@@ -646,6 +681,7 @@ impl TypeChecker<'_> {
         &self,
         schema: SchemaId,
         separator: Option<Separator>,
+        sheet: Option<Box<str>>,
         path: ResolvedExpr,
         span: Span,
     ) -> Result<(CheckedExprKind, Type), Diagnostic> {
@@ -657,12 +693,47 @@ impl TypeChecker<'_> {
             return Err(type_error("table read path must be Text", path.span));
         }
         Ok((
-            CheckedExprKind::TableRead {
-                schema,
-                separator,
-                path: Box::new(path),
+            if let Some(sheet) = sheet {
+                CheckedExprKind::TableReadXlsx {
+                    schema,
+                    sheet,
+                    path: Box::new(path),
+                }
+            } else {
+                CheckedExprKind::TableRead {
+                    schema,
+                    separator,
+                    path: Box::new(path),
+                }
             },
             Type::Table(schema),
+        ))
+    }
+
+    #[inline(never)]
+    fn check_inspection(
+        &self,
+        path: ResolvedExpr,
+        spec: crate::table::InspectionSpec,
+    ) -> Result<(CheckedExprKind, Type), Diagnostic> {
+        let path = self.expression(path)?;
+        if path.ty != Type::Text {
+            return Err(type_error("inspect path must be Text", path.span));
+        }
+        if let CheckedExprKind::Text(raw) = &path.kind
+            && !spec.target().accepts(raw)
+        {
+            return Err(type_error(
+                "invalid inspection extension or option",
+                path.span,
+            ));
+        }
+        Ok((
+            CheckedExprKind::Inspect {
+                path: Box::new(path),
+                spec: Box::new(spec),
+            },
+            Type::Document,
         ))
     }
 
@@ -889,11 +960,30 @@ impl TypeChecker<'_> {
         let ResolvedExpr { kind, span } = expression;
 
         let (kind, ty) = match kind {
+            ResolvedExprKind::Inspect { path, spec } => self.check_inspection(*path, *spec)?,
+            ResolvedExprKind::ShowDocument {
+                slot,
+                name_span,
+                view,
+            } => {
+                if self.slot_type(slot, *name_span)? != Type::Document {
+                    return Err(type_error(
+                        "show columns/sheets requires an inspected document",
+                        *name_span,
+                    ));
+                }
+                (CheckedExprKind::ShowDocument { slot, view }, Type::Unit)
+            }
             ResolvedExprKind::TableRead {
                 schema,
                 separator,
                 path,
-            } => self.check_table_read(schema, separator, *path, span)?,
+            } => self.check_table_read(schema, separator, None, *path, span)?,
+            ResolvedExprKind::TableReadXlsx {
+                schema,
+                sheet,
+                path,
+            } => self.check_table_read(schema, None, Some(sheet), *path, span)?,
             ResolvedExprKind::Filter(filter) => self.check_table_filter(*filter)?,
             ResolvedExprKind::Integer(digits) => {
                 let value = digits
@@ -1020,6 +1110,43 @@ impl TypeChecker<'_> {
 
         Ok(CheckedExpr { kind, ty, span })
     }
+}
+
+pub(crate) fn check_inspection_options(
+    separator: Option<&LoweredExpr>,
+    sheet: Option<&LoweredExpr>,
+    span: Span,
+) -> Result<crate::table::InspectionSpec, Diagnostic> {
+    use crate::table::InspectionSpec;
+    match (separator, sheet) {
+        (Some(_), Some(_)) => Err(type_error("sheet and separator cannot be combined", span)),
+        (None, Some(value)) => Ok(InspectionSpec::Sheet(check_sheet_literal(value)?)),
+        (Some(value), None) => {
+            let LoweredExprKind::Text(text) = &value.kind else {
+                return Err(type_error("separator must be a Text literal", value.span));
+            };
+            Ok(InspectionSpec::Csv(Separator::new(text).map_err(|_| {
+                type_error("invalid CSV separator", value.span)
+            })?))
+        }
+        (None, None) => Ok(InspectionSpec::Auto),
+    }
+}
+
+/// Validate the exact static sheet selection without reading a workbook.
+pub(crate) fn check_sheet_literal(value: &LoweredExpr) -> Result<Box<str>, Diagnostic> {
+    let LoweredExprKind::Text(name) = &value.kind else {
+        return Err(type_error("sheet must be a Text literal", value.span));
+    };
+    if name.is_empty()
+        || name.chars().count() > 31
+        || name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '[' | ']' | ':' | '*' | '?' | '/' | '\\'))
+    {
+        return Err(type_error("invalid XLSX sheet name", value.span));
+    }
+    Ok(name.as_str().into())
 }
 
 /// Validate declarations without observing any filesystem state.

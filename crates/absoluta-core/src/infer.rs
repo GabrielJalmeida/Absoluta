@@ -33,6 +33,7 @@ const ALL: Domain = VALUE | UNIT;
 // One kind bit for root-frame table values, not a candidate for inferred
 // function signatures. Exact schema identity is checked sequentially.
 const TABLE: Domain = 1 << 9;
+const DOCUMENT: Domain = 1 << 10;
 
 fn domain(ty: Type) -> Domain {
     match ty {
@@ -43,16 +44,20 @@ fn domain(ty: Type) -> Domain {
         Type::Unit => UNIT,
         Type::List(element) => domain(Type::from_scalar(element)) << LIST_SHIFT,
         Type::Table(_) => TABLE,
+        Type::Document => DOCUMENT,
     }
 }
 
 fn argument_domain(types: ArgumentTypes) -> Domain {
-    Type::ALL
-        .into_iter()
-        .filter(|ty| types.accepts(*ty))
-        .fold(if types.accepts_table() { TABLE } else { 0 }, |mask, ty| {
-            mask | domain(ty)
-        })
+    Type::ALL.into_iter().filter(|ty| types.accepts(*ty)).fold(
+        (if types.accepts_table() { TABLE } else { 0 })
+            | (if types.accepts(Type::Document) {
+                DOCUMENT
+            } else {
+                0
+            }),
+        |mask, ty| mask | domain(ty),
+    )
 }
 
 fn unique_type(mask: Domain) -> Option<Type> {
@@ -144,7 +149,7 @@ impl Graph {
 
     fn frame(&mut self, slot_count: usize, result: Option<Var>) -> Frame {
         let mask = if result.is_none() {
-            VALUE | TABLE
+            VALUE | TABLE | DOCUMENT
         } else {
             VALUE
         };
@@ -348,7 +353,25 @@ impl Graph {
     ) -> Result<Var, Diagnostic> {
         let span = expr.span;
         let id = match &expr.kind {
-            ResolvedExprKind::TableRead { path, .. } => {
+            ResolvedExprKind::Inspect { path, .. } => {
+                let path_id = self.expression(path, frame, functions)?;
+                self.require(path_id, TEXT, path.span, "inspect path must be Text")?;
+                self.variable(DOCUMENT)
+            }
+            ResolvedExprKind::ShowDocument {
+                slot, name_span, ..
+            } => {
+                let value = frame.slot(*slot, **name_span)?;
+                self.require(
+                    value,
+                    DOCUMENT,
+                    **name_span,
+                    "show columns/sheets requires an inspected document",
+                )?;
+                self.variable(UNIT)
+            }
+            ResolvedExprKind::TableRead { path, .. }
+            | ResolvedExprKind::TableReadXlsx { path, .. } => {
                 let path_id = self.expression(path, frame, functions)?;
                 self.require(path_id, TEXT, path.span, "table read path must be Text")?;
                 self.variable(TABLE)

@@ -3,7 +3,7 @@ use crate::float::FiniteFloat;
 use crate::source::Span;
 use crate::syntax::{BinaryOp, ScalarType, UnaryOp};
 use crate::table::SchemaId;
-use crate::table_runtime::TableValue;
+use crate::table_runtime::{DocumentValue, TableValue};
 use crate::types::Type;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -93,6 +93,7 @@ pub enum Value {
     Bool(bool),
     List(ListValue),
     Table(Box<RuntimeTable>),
+    Document(DocumentValue),
     Unit,
 }
 
@@ -106,6 +107,7 @@ impl Value {
             Self::Unit => Type::Unit,
             Self::List(list) => Type::List(list.element_type()),
             Self::Table(table) => Type::Table(table.schema),
+            Self::Document(_) => Type::Document,
         }
     }
 

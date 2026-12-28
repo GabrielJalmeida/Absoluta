@@ -178,6 +178,104 @@ def smoke_json(binary: Path, root: Path) -> None:
     print("PASS: experimental CSV/JSON conversion, grant denial, exact bytes, no-clobber and journal")
 
 
+def smoke_xlsx(binary: Path, root: Path, repository: Path) -> None:
+    anchor = fixture(
+        root,
+        "xlsx-read-write",
+        'read clientes from: "entrada/clientes.xlsx" sheet: "Clientes" columns:\n'
+        '    text id\n'
+        '    text nome\n'
+        '    int idade\n'
+        '    bool ativo\n'
+        'ativos = filter clientes where ativo == true\n'
+        'save ativos to: "saida/ativos.json"\n'
+        'show len(ativos)\n',
+    )
+    original = (repository / "tooling/xlsx-poc/tests/fixtures/physical/writer_1.xlsx").read_bytes()
+    input_path = anchor / "project/entrada/clientes.xlsx"
+    output_path = anchor / "project/saida/ativos.json"
+    expected = '[{"id":"00001","nome":"João & Ana","idade":21,"ativo":true}]'.encode("utf-8")
+    input_path.write_bytes(original)
+    invoke(binary, anchor, "files", "init", SOURCE)
+    for flag, directory in (("-r", "entrada"), ("-w", "saida")):
+        denied = invoke(binary, anchor, SOURCE, flag, directory, expected=4)
+        require("ABS-CAP-001" in denied, "Expected XLSX grant denial")
+        require(not output_path.exists(), "Denied XLSX created output")
+        require("Runs: 0/16" in invoke(binary, anchor, "files", "status", SOURCE),
+                "Denied XLSX reserved a run")
+    output = invoke(binary, anchor, SOURCE, "-r", "entrada", "-w", "saida")
+    require(output == "1\n", "Wrong XLSX active row count")
+    require(output_path.read_bytes() == expected, "Wrong converted XLSX bytes")
+    require(input_path.read_bytes() == original, "Source workbook modified")
+    status = invoke(binary, anchor, "files", "status", SOURCE)
+    for label in ("Run #1: sealed-completed", "#1 fs.read: confirmed",
+                  "#2 fs.write.new: confirmed (metadata evidence)"):
+        require(label in status, f"Missing XLSX journal status: {label}")
+    conflict = invoke(binary, anchor, SOURCE, "-r", "entrada", "-w", "saida", expected=3)
+    require("ABS-RUN-008" in conflict, "Expected XLSX no-clobber conflict")
+    require(output_path.read_bytes() == expected and input_path.read_bytes() == original,
+            "XLSX conflict modified bytes")
+    status = invoke(binary, anchor, "files", "status", SOURCE)
+    require("Run #2: sealed-stopped" in status and "#2 fs.write.new: failed-known" in status,
+            "XLSX conflict not retained")
+
+    # Invalid framing: physical read confirmed, decoder fails, no publish.
+    bad = fixture(root, "xlsx-corrupt", (anchor / SOURCE).read_text(encoding="utf-8"))
+    (bad / "project/entrada/clientes.xlsx").write_bytes(original + b"trailing")
+    invoke(binary, bad, "files", "init", SOURCE)
+    error = invoke(binary, bad, SOURCE, "-r", "entrada", "-w", "saida", expected=3)
+    require("ABS-RUN-008" in error, "Expected invalid workbook failure")
+    require(not (bad / "project/saida/ativos.json").exists(), "Invalid XLSX published")
+    status = invoke(binary, bad, "files", "status", SOURCE)
+    require("Run #1: sealed-stopped" in status and "#1 fs.read: confirmed" in status
+            and "fs.write.new" not in status, "Invalid workbook journal mismatch")
+    print("PASS: experimental XLSX conversion, grant denial, exact bytes, no-clobber and decoder rejection")
+
+
+
+def smoke_inspect(binary: Path, root: Path, repository: Path) -> None:
+    program = (repository / "examples/data/document_inspection.abs").read_text(encoding="utf-8")
+    anchor = fixture(root, "document-inspect", program)
+    inputs = {
+        "clientes.xlsx": (repository / "tooling/xlsx-poc/tests/fixtures/physical/writer_1.xlsx").read_bytes(),
+        "clientes.csv": "id,nome,idade,ativo\n00001,João & Ana,21,true\n".encode("utf-8"),
+        "clientes.json": '[{"id":"00001","nome":"João & Ana","idade":21,"ativo":true}]'.encode("utf-8"),
+    }
+    for name, data in inputs.items():
+        (anchor / "project/entrada" / name).write_bytes(data)
+    invoke(binary, anchor, "files", "init", SOURCE)
+    denied = invoke(binary, anchor, SOURCE, "-w", "saida", expected=4)
+    require("ABS-CAP-001" in denied, "Expected inspection grant denial")
+    require("Runs: 0/16" in invoke(binary, anchor, "files", "status", SOURCE),
+            "Denied inspection reserved journal history")
+    output = invoke(binary, anchor, SOURCE, "-r", "entrada")
+    columns = '["id", "nome", "idade", "ativo"]\n'
+    preview = ('"id"\t"nome"\t"idade"\t"ativo"\n'
+               '"00001"\t"João & Ana"\t21\ttrue\n'
+               'Rows: 1 (showing 1)\n')
+    require(output == '["Clientes", "Outra"]\n' + columns + preview + columns + preview,
+            "Real document preview differs from the simulated contract")
+    for name, data in inputs.items():
+        require((anchor / "project/entrada" / name).read_bytes() == data, "Inspection modified input")
+    require(not any((anchor / "project/saida").iterdir()), "Inspection created output")
+    status = invoke(binary, anchor, "files", "status", SOURCE)
+    require("Run #1: sealed-completed" in status, "Inspection history not sealed")
+    require(status.count("fs.read: confirmed") == 4 and "fs.write.new" not in status,
+            "Inspection must record only its four reads")
+    bad = fixture(root, "inspect-corrupt", 'inspect doc from: "entrada/clientes.xlsx"\nshow doc sheets\n')
+    corrupt = inputs["clientes.xlsx"] + b"trailing"
+    path = bad / "project/entrada/clientes.xlsx"
+    path.write_bytes(corrupt)
+    invoke(binary, bad, "files", "init", SOURCE)
+    error = invoke(binary, bad, SOURCE, "-r", "entrada", expected=3)
+    require("ABS-RUN-008" in error, "Expected malformed document rejection")
+    require(path.read_bytes() == corrupt, "Malformed document modified")
+    status = invoke(binary, bad, "files", "status", SOURCE)
+    require("Run #1: sealed-stopped" in status and "#1 fs.read: confirmed" in status
+            and "fs.write.new" not in status, "Malformed inspection journal mismatch")
+    print("PASS: real document inspection, read-only grant, exact preview, preserved bytes and journal")
+
+
 def smoke_archive(binary: Path, root: Path) -> None:
     anchor = fixture(root, "archive", 'read dados from: "entrada/dados.txt"\n')
     store = anchor / "run-journal"
@@ -228,6 +326,8 @@ def main() -> None:
         smoke_read_write(binary, temp_dir)
         smoke_csv(binary, temp_dir)
         smoke_json(binary, temp_dir)
+        smoke_xlsx(binary, temp_dir, root)
+        smoke_inspect(binary, temp_dir, root)
         smoke_archive(binary, temp_dir)
     except Exception:
         print(f"Smoke test failed; synthetic fixture retained at {temp_dir}", flush=True)
