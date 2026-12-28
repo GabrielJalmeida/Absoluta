@@ -195,7 +195,14 @@ fn parse_base(table: &toml::Table) -> Result<Policy, Diagnostic> {
 #[cfg(all(feature = "experimental-files", any(windows, unix)))]
 pub(crate) fn load_for_files(
     path: &Path,
-) -> Result<(Policy, absoluta_core::file_scope::FileGrants, Vec<absoluta_core::ai::profile::Profile>), Diagnostic> {
+) -> Result<
+    (
+        Policy,
+        absoluta_core::file_scope::FileGrants,
+        Vec<absoluta_core::ai::profile::Profile>,
+    ),
+    Diagnostic,
+> {
     use absoluta_core::file_scope::{FileGrants, FileOperation, MAX_FILE_GRANTS, RelativePath};
 
     let mut table = parse_table(&load_bytes(path)?)?;
@@ -243,19 +250,31 @@ pub(crate) fn load_for_files(
 }
 
 #[cfg(all(feature = "experimental-files", any(windows, unix)))]
-fn parse_ai(value: Option<toml::Value>) -> Result<Vec<absoluta_core::ai::profile::Profile>, Diagnostic> {
+fn parse_ai(
+    value: Option<toml::Value>,
+) -> Result<Vec<absoluta_core::ai::profile::Profile>, Diagnostic> {
     use absoluta_core::ai::profile::Profile;
-    let Some(value) = value else { return Ok(Vec::new()); };
-    let table = value.as_table().ok_or_else(|| invalid("policy section 'ai' must be a table"))?;
+    let Some(value) = value else {
+        return Ok(Vec::new());
+    };
+    let table = value
+        .as_table()
+        .ok_or_else(|| invalid("policy section 'ai' must be a table"))?;
     require_keys(table, &["providers"], "unknown AI policy key")?;
-    let Some(value) = table.get("providers") else { return Ok(Vec::new()); };
-    let array = value.as_array().ok_or_else(|| invalid("AI providers must be a text array"))?;
+    let Some(value) = table.get("providers") else {
+        return Ok(Vec::new());
+    };
+    let array = value
+        .as_array()
+        .ok_or_else(|| invalid("AI providers must be a text array"))?;
     if array.len() > Profile::ALL.len() {
         return Err(invalid("too many AI policy providers"));
     }
     let mut providers = Vec::new();
     for item in array {
-        let profile = item.as_str().and_then(Profile::parse)
+        let profile = item
+            .as_str()
+            .and_then(Profile::parse)
             .ok_or_else(|| invalid("invalid AI policy provider"))?;
         if providers.contains(&profile) {
             return Err(invalid("duplicate AI policy provider"));
@@ -455,8 +474,13 @@ mod ai_policy_tests {
     #[test]
     fn ai_ceiling_is_explicit_and_rejects_invalid_entries() {
         assert!(parse_ai(None).unwrap().is_empty());
-        let table = "[ai]\nproviders = [\"local\", \"openai\"]".parse::<toml::Table>().unwrap();
-        assert_eq!(parse_ai(table.get("ai").cloned()).unwrap(), vec![Profile::Local, Profile::OpenAi]);
+        let table = "[ai]\nproviders = [\"local\", \"openai\"]"
+            .parse::<toml::Table>()
+            .unwrap();
+        assert_eq!(
+            parse_ai(table.get("ai").cloned()).unwrap(),
+            vec![Profile::Local, Profile::OpenAi]
+        );
         for text in [
             "[ai]\nproviders = [\"local\", \"local\"]",
             "[ai]\nproviders = [\"unknown\"]",

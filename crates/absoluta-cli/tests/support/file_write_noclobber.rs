@@ -1565,7 +1565,10 @@ fn bound_live_ai_invocation_is_preflighted_and_seals_file_effects() {
     use absoluta_core::ai::runtime::{Limits, LiveSession, LiveTransport, ProviderFailure};
     struct Fake;
     impl LiveTransport for Fake {
-        fn exchange(&mut self, request: &PreparedRequest) -> Result<ProviderReply, ProviderFailure> {
+        fn exchange(
+            &mut self,
+            request: &PreparedRequest,
+        ) -> Result<ProviderReply, ProviderFailure> {
             request
                 .decode_response(br#"{"model":"qwen3:4b-instruct","done":true,"done_reason":"stop","message":{"role":"assistant","content":"{\"category\":\"A\"}"}}"#)
                 .map_err(|_| ProviderFailure::Unavailable)

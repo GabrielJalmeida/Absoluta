@@ -227,16 +227,19 @@ impl PreparedRequest {
             .filter(|model| Profile::OpenAi.valid_model(model))
             .ok_or(CodecError::UnexpectedModel)?;
         if version != self.model
-            && !version.strip_prefix(self.model.as_str()).is_some_and(|suffix| {
-                let bytes = suffix.as_bytes();
-                bytes.len() == 11
-                    && bytes[0] == b'-'
-                    && bytes[5] == b'-'
-                    && bytes[8] == b'-'
-                    && bytes.iter().enumerate().all(|(i, byte)| {
-                        matches!(i, 0 | 5 | 8) || byte.is_ascii_digit()
-                    })
-            })
+            && !version
+                .strip_prefix(self.model.as_str())
+                .is_some_and(|suffix| {
+                    let bytes = suffix.as_bytes();
+                    bytes.len() == 11
+                        && bytes[0] == b'-'
+                        && bytes[5] == b'-'
+                        && bytes[8] == b'-'
+                        && bytes
+                            .iter()
+                            .enumerate()
+                            .all(|(i, byte)| matches!(i, 0 | 5 | 8) || byte.is_ascii_digit())
+                })
         {
             return Err(CodecError::UnexpectedModel);
         }

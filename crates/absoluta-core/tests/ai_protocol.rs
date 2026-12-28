@@ -342,13 +342,19 @@ fn openai_json_mode_uses_fixed_origin_and_preserves_contract() {
         Profile::OpenAi,
         Profile::OpenAi.default_model(),
         request("synthetic", &categories, 64),
-    ).unwrap();
+    )
+    .unwrap();
     assert_eq!(p.origin(), "https://api.openai.com");
     assert_eq!(p.path(), "/v1/chat/completions");
     assert_eq!(p.credential_env(), Some("OPENAI_API_KEY"));
     let body: Value = serde_json::from_slice(p.body()).unwrap();
     assert_eq!(body["messages"][1]["content"], "synthetic");
-    assert!(body["messages"][0]["content"].as_str().unwrap().contains("Pago"));
+    assert!(
+        body["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("Pago")
+    );
     assert_eq!(body["response_format"]["type"], "json_object");
     assert!(body.get("tools").is_none());
     let good = json!({
@@ -360,14 +366,26 @@ fn openai_json_mode_uses_fixed_origin_and_preserves_contract() {
         }],
         "usage": {"prompt_tokens": 100, "completion_tokens": 7, "total_tokens": 107}
     });
-    assert_eq!(p.decode_response(&bytes(&good)).unwrap().content(), br#"{"category":"Pago"}"#);
+    assert_eq!(
+        p.decode_response(&bytes(&good)).unwrap().content(),
+        br#"{"category":"Pago"}"#
+    );
     let mut invalid = good.clone();
     invalid["choices"][0]["message"]["tool_calls"] = json!([{"id":"unexpected"}]);
-    assert_eq!(p.decode_response(&bytes(&invalid)).err(), Some(CodecError::UnexpectedChannel));
+    assert_eq!(
+        p.decode_response(&bytes(&invalid)).err(),
+        Some(CodecError::UnexpectedChannel)
+    );
     let mut invalid = good.clone();
     invalid["choices"][0]["finish_reason"] = json!("length");
-    assert_eq!(p.decode_response(&bytes(&invalid)).err(), Some(CodecError::Incomplete));
+    assert_eq!(
+        p.decode_response(&bytes(&invalid)).err(),
+        Some(CodecError::Incomplete)
+    );
     let mut invalid = good;
     invalid["model"] = json!("other-model");
-    assert_eq!(p.decode_response(&bytes(&invalid)).err(), Some(CodecError::UnexpectedModel));
+    assert_eq!(
+        p.decode_response(&bytes(&invalid)).err(),
+        Some(CodecError::UnexpectedModel)
+    );
 }

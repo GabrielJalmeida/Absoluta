@@ -41,7 +41,9 @@ pub(crate) fn execute(
 
     // An explicitly selected policy can only narrow the explicit grant.
     if ai_profile.is_some_and(|selected| {
-        providers.as_ref().is_some_and(|allowed| !allowed.contains(&selected))
+        providers
+            .as_ref()
+            .is_some_and(|allowed| !allowed.contains(&selected))
     }) {
         return failure(
             path,
