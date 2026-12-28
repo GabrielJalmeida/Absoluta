@@ -54,8 +54,19 @@ fn custom_transport_rejects_a_different_endpoint_before_contact() {
     let mut transport = HttpTransport::new_custom(Profile::Custom, a, Some("synthetic-key"))
         .unwrap_or_else(|_| panic!("test transport denied"));
     let categories = ["A".into()];
-    let request = prepare_custom(&b, "author/model", Request {
-        intent: "classify@1", text: "synthetic", categories: &categories, response_limit: 64,
-    }).unwrap();
-    assert!(matches!(transport.exchange(&request), Err(TransportError::Denied)));
+    let request = prepare_custom(
+        &b,
+        "author/model",
+        Request {
+            intent: "classify@1",
+            text: "synthetic",
+            categories: &categories,
+            response_limit: 64,
+        },
+    )
+    .unwrap();
+    assert!(matches!(
+        transport.exchange(&request),
+        Err(TransportError::Denied)
+    ));
 }

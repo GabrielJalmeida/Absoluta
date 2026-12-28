@@ -201,9 +201,10 @@ fn symlink_preference_is_not_read_or_replaced() {
 #[test]
 fn live_authorization_denial_never_invokes_provider() {
     let dir = TestDir::new();
-    fs::write(dir.0.join("example.abs"), b"").unwrap();
+    fs::create_dir(dir.0.join("project")).unwrap();
+    fs::write(dir.0.join("project/example.abs"), b"").unwrap();
     success(dir.run(&["set", "ai", "local"]));
-    let mismatch = dir.run(&["example.abs", "--ai", "gemini"]);
+    let mismatch = dir.run(&["project/example.abs", "--ai", "gemini"]);
     assert!(!mismatch.status.success());
     assert!(String::from_utf8_lossy(&mismatch.stderr).contains("ABS-CAP-001"));
     assert!(mismatch.stdout.is_empty());
@@ -214,14 +215,14 @@ fn live_authorization_denial_never_invokes_provider() {
         .env("XDG_CONFIG_HOME", &dir.0)
         .env("HOME", &dir.0)
         .env_remove("GEMINI_API_KEY")
-        .args(["example.abs", "--ai", "gemini"])
+        .args(["project/example.abs", "--ai", "gemini"])
         .output()
         .unwrap();
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("ABS-CAP-001"));
     assert!(missing.stdout.is_empty());
-    usage_error(dir.run(&["check", "example.abs", "--ai", "gemini"]));
-    usage_error(dir.run(&["example.abs", "--ai", "gemini", "--ai", "gemini"]));
+    usage_error(dir.run(&["check", "project/example.abs", "--ai", "gemini"]));
+    usage_error(dir.run(&["project/example.abs", "--ai", "gemini", "--ai", "gemini"]));
 }
 
 #[test]
@@ -237,8 +238,15 @@ fn openai_catalog_selection_uses_credential_name_without_reading_it() {
 fn custom_requires_all_options_and_keeps_only_the_credential_name() {
     let dir = TestDir::new();
     let stdout = success(dir.run(&[
-        "set", "ai", "custom", "--model", "author/model",
-        "--url", "https://api.example.invalid/v1", "--key-env", "OTHER_API_KEY",
+        "set",
+        "ai",
+        "custom",
+        "--model",
+        "author/model",
+        "--url",
+        "https://api.example.invalid/v1",
+        "--key-env",
+        "OTHER_API_KEY",
     ]));
     assert!(stdout.contains("URL: https://api.example.invalid/v1"));
     assert!(stdout.contains("Credential variable: OTHER_API_KEY (not read)"));
@@ -247,9 +255,35 @@ fn custom_requires_all_options_and_keeps_only_the_credential_name() {
     assert!(success(dir.run(&["show", "ai"])).contains("Profile: custom"));
     for args in [
         &["set", "ai", "custom", "--model", "author/model"][..],
-        &["set", "ai", "gemini", "--url", "https://api.example.invalid/v1"],
-        &["set", "ai", "custom", "--model", "author/model", "--url", "https://user@api.example.invalid/v1", "--key-env", "OTHER_API_KEY"],
-        &["set", "ai", "custom", "--model", "author/model", "--url", "https://api.example.invalid/v1", "--key-env", "actual-secret"],
+        &[
+            "set",
+            "ai",
+            "gemini",
+            "--url",
+            "https://api.example.invalid/v1",
+        ],
+        &[
+            "set",
+            "ai",
+            "custom",
+            "--model",
+            "author/model",
+            "--url",
+            "https://user@api.example.invalid/v1",
+            "--key-env",
+            "OTHER_API_KEY",
+        ],
+        &[
+            "set",
+            "ai",
+            "custom",
+            "--model",
+            "author/model",
+            "--url",
+            "https://api.example.invalid/v1",
+            "--key-env",
+            "actual-secret",
+        ],
     ] {
         usage_error(dir.run(args));
         assert_eq!(fs::read(dir.config()).unwrap(), original);

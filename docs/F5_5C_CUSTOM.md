@@ -4,7 +4,7 @@ Sintaxe aprovada:
 
 ```powershell
 absoluta set ai custom --model MODELO --url URL --key-env NOME_DA_VARIAVEL
-absoluta programa.abs -r entrada -w saida --ai custom
+absoluta projeto/programa.abs -r entrada -w saida --ai custom
 ```
 
 URL é a base da API (por exemplo https://api.example.invalid/v1), não a

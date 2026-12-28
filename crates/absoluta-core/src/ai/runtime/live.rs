@@ -31,7 +31,8 @@ impl ProtocolProvider {
         let prepared = match self.custom.as_ref() {
             Some(endpoint) => prepare_custom(endpoint, &self.model, request),
             None => prepare(self.profile, &self.model, request),
-        }.map_err(|_| ProviderFailure::Denied)?;
+        }
+        .map_err(|_| ProviderFailure::Denied)?;
         // Conservative initial local envelope ceiling, with headroom for
         // template and generation in the 2048-context configuration.
         // Model-specific context qualification remains a host obligation.
@@ -75,7 +76,10 @@ impl LiveSession {
         transport: Box<dyn LiveTransport>,
         limits: Limits,
     ) -> Result<Self, Failure> {
-        if selected == Profile::Custom || selected != explicitly_authorized || !selected.valid_model(model) {
+        if selected == Profile::Custom
+            || selected != explicitly_authorized
+            || !selected.valid_model(model)
+        {
             return Err(Failure::global(FailureKind::Denied));
         }
         if !limits.within_ceiling() {

@@ -52,24 +52,39 @@ impl Preference {
             if table.len() != 5 || version.and_then(toml::Value::as_integer) != Some(2) {
                 return Err("invalid custom AI preference version or fields");
             }
-            Some(CustomEndpoint::parse(
-                table.get("url").and_then(toml::Value::as_str).ok_or("invalid saved AI URL")?,
-                table.get("key_env").and_then(toml::Value::as_str).ok_or("invalid saved key variable")?,
-            ).ok_or("invalid custom AI configuration")?)
+            Some(
+                CustomEndpoint::parse(
+                    table
+                        .get("url")
+                        .and_then(toml::Value::as_str)
+                        .ok_or("invalid saved AI URL")?,
+                    table
+                        .get("key_env")
+                        .and_then(toml::Value::as_str)
+                        .ok_or("invalid saved key variable")?,
+                )
+                .ok_or("invalid custom AI configuration")?,
+            )
         } else {
             if table.len() != 3 || version.and_then(toml::Value::as_integer) != Some(1) {
                 return Err("invalid AI preference version or fields");
             }
             None
         };
-        Ok(Self { profile, model: model.to_owned(), custom })
+        Ok(Self {
+            profile,
+            model: model.to_owned(),
+            custom,
+        })
     }
 
     fn encode(&self) -> String {
         if let Some(endpoint) = &self.custom {
             return format!(
                 "version = 2\nprofile = \"custom\"\nmodel = \"{}\"\nurl = \"{}\"\nkey_env = \"{}\"\n",
-                self.model, endpoint.url(), endpoint.key_env()
+                self.model,
+                endpoint.url(),
+                endpoint.key_env()
             );
         }
         // Model identifiers are validated before constructing a preference.
@@ -207,7 +222,12 @@ fn show_preference(preference: &Preference) {
     } else {
         println!("Origin: {}", profile.origin());
     }
-    if let Some(variable) = preference.custom.as_ref().map(CustomEndpoint::key_env).or_else(|| profile.credential_env()) {
+    if let Some(variable) = preference
+        .custom
+        .as_ref()
+        .map(CustomEndpoint::key_env)
+        .or_else(|| profile.credential_env())
+    {
         println!("Credential variable: {variable} (not read)");
         println!("Remote consent required for each real execution.");
     } else {
@@ -232,13 +252,21 @@ fn set_preference(mut args: impl Iterator<Item = OsString>) -> Result<Preference
             Some("--key-env") if profile == Profile::Custom && key_env.is_none() => &mut key_env,
             _ => return Err("unexpected or duplicate AI profile option"),
         };
-        *slot = Some(args.next().ok_or("missing AI profile option value")?.into_string().map_err(|_| "expected UTF-8 AI profile option")?);
+        *slot = Some(
+            args.next()
+                .ok_or("missing AI profile option value")?
+                .into_string()
+                .map_err(|_| "expected UTF-8 AI profile option")?,
+        );
     }
     let custom = if profile == Profile::Custom {
-        Some(CustomEndpoint::parse(
-            url.as_deref().ok_or("missing custom AI URL")?,
-            key_env.as_deref().ok_or("missing custom AI key variable")?,
-        ).ok_or("invalid custom AI configuration")?)
+        Some(
+            CustomEndpoint::parse(
+                url.as_deref().ok_or("missing custom AI URL")?,
+                key_env.as_deref().ok_or("missing custom AI key variable")?,
+            )
+            .ok_or("invalid custom AI configuration")?,
+        )
     } else {
         None
     };

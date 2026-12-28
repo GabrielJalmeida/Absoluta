@@ -85,7 +85,9 @@ impl Profile {
         }
         match self {
             Self::Gemini | Self::OpenAi => identifier_part(model),
-            Self::Custom => model.split('/').all(|part| part.split(':').all(identifier_part)),
+            Self::Custom => model
+                .split('/')
+                .all(|part| part.split(':').all(identifier_part)),
             Self::Local => {
                 let (name, tag) = match model.split_once(':') {
                     Some((name, tag)) => (name, Some(tag)),
@@ -122,9 +124,13 @@ pub struct CustomEndpoint {
 
 impl CustomEndpoint {
     pub fn parse(url: &str, key_env: &str) -> Option<Self> {
-        if url.len() > 384 || key_env.is_empty() || key_env.len() > 128
+        if url.len() > 384
+            || key_env.is_empty()
+            || key_env.len() > 128
             || !key_env.as_bytes()[0].is_ascii_uppercase()
-            || !key_env.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+            || !key_env
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
         {
             return None;
         }
@@ -132,16 +138,21 @@ impl CustomEndpoint {
         let (scheme, rest) = url.split_once("://")?;
         let (authority, path) = rest.split_once('/')?;
         if path.is_empty()
-            || path == "chat/completions" || path.ends_with("/chat/completions")
+            || path == "chat/completions"
+            || path.ends_with("/chat/completions")
             || !path.split('/').all(identifier_part)
         {
             return None;
         }
-        let (host, port) = authority.split_once(':').map_or((authority, None), |(host, port)| (host, Some(port)));
+        let (host, port) = authority
+            .split_once(':')
+            .map_or((authority, None), |(host, port)| (host, Some(port)));
         match scheme {
             "http" => {
                 if host != "127.0.0.1"
-                    || !port.is_some_and(|p| p.parse::<u16>().is_ok_and(|n| n > 0 && n.to_string() == p))
+                    || !port.is_some_and(|p| {
+                        p.parse::<u16>().is_ok_and(|n| n > 0 && n.to_string() == p)
+                    })
                 {
                     return None;
                 }
@@ -182,16 +193,20 @@ impl CustomEndpoint {
 }
 
 fn valid_host(host: &str) -> bool {
-    host.len() <= 253 && host.contains('.') &&
-        host.rsplit_once('.').is_some_and(|(_, suffix)| {
+    host.len() <= 253
+        && host.contains('.')
+        && host.rsplit_once('.').is_some_and(|(_, suffix)| {
             suffix.bytes().all(|b| b.is_ascii_lowercase())
                 && !matches!(suffix, "local" | "localhost" | "internal" | "lan" | "home")
-        }) &&
-        host.split('.').all(|label| {
-            !label.is_empty() && label.len() <= 63
+        })
+        && host.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
                 && label.as_bytes()[0].is_ascii_alphanumeric()
                 && label.as_bytes()[label.len() - 1].is_ascii_alphanumeric()
-                && label.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         })
 }
 
@@ -266,21 +281,32 @@ mod custom_tests {
 
     #[test]
     fn custom_endpoint_has_one_canonical_origin_and_fixed_completion_path() {
-        let endpoint = CustomEndpoint::parse("https://api.example.invalid/api/v1/", "OTHER_API_KEY").unwrap();
+        let endpoint =
+            CustomEndpoint::parse("https://api.example.invalid/api/v1/", "OTHER_API_KEY").unwrap();
         assert_eq!(endpoint.origin(), "https://api.example.invalid");
         assert_eq!(endpoint.path(), "/api/v1/chat/completions");
         assert_eq!(endpoint.key_env(), "OTHER_API_KEY");
         assert!(endpoint.https());
         assert!(CustomEndpoint::parse("http://127.0.0.1:1234/v1", "LOCAL_KEY").is_some());
         for url in [
-            "http://example.invalid/v1", "http://localhost:1234/v1",
-            "https://127.0.0.1/v1", "https://api.local/v1", "https://api.example.invalid:444/v1",
-            "https://user@api.example.invalid/v1", "https://api.example.invalid/v1?secret=x",
-            "https://api.example.invalid/v1#fragment", "https://api.example.invalid/a/../v1",
-            "https://api.example.invalid/%2e/v1", "https://api.example.invalid/v1/chat/completions",
-            "http://127.0.0.1:0001/v1", "http://127.0.0.1:0/v1",
+            "http://example.invalid/v1",
+            "http://localhost:1234/v1",
+            "https://127.0.0.1/v1",
+            "https://api.local/v1",
+            "https://api.example.invalid:444/v1",
+            "https://user@api.example.invalid/v1",
+            "https://api.example.invalid/v1?secret=x",
+            "https://api.example.invalid/v1#fragment",
+            "https://api.example.invalid/a/../v1",
+            "https://api.example.invalid/%2e/v1",
+            "https://api.example.invalid/v1/chat/completions",
+            "http://127.0.0.1:0001/v1",
+            "http://127.0.0.1:0/v1",
         ] {
-            assert!(CustomEndpoint::parse(url, "OTHER_API_KEY").is_none(), "{url}");
+            assert!(
+                CustomEndpoint::parse(url, "OTHER_API_KEY").is_none(),
+                "{url}"
+            );
         }
         assert!(CustomEndpoint::parse(endpoint.url(), "actual-key").is_none());
         assert!(Profile::Custom.valid_model("author/model:tag"));

@@ -114,7 +114,10 @@ fn ai_denied(message: &str) -> Diagnostic {
 
 fn prepare_ai(profile: Profile) -> Result<LiveSession, Diagnostic> {
     let preference = crate::ai_profiles::authorized_preference(profile).map_err(ai_denied)?;
-    let variable = preference.custom.as_ref().map(absoluta_core::ai::profile::CustomEndpoint::key_env)
+    let variable = preference
+        .custom
+        .as_ref()
+        .map(absoluta_core::ai::profile::CustomEndpoint::key_env)
         .or_else(|| profile.credential_env());
     // Read only the selected credential, never include it in diagnostics or argv.
     let key = variable
@@ -123,12 +126,24 @@ fn prepare_ai(profile: Profile) -> Result<LiveSession, Diagnostic> {
     if let Some(endpoint) = preference.custom {
         let transport = HttpTransport::new_custom(profile, endpoint.clone(), key.as_deref())
             .map_err(|_| ai_denied("AI transport configuration denied"))?;
-        LiveSession::new_custom(profile, endpoint, &preference.model, Box::new(transport), Limits::default())
-            .map_err(|_| ai_denied("AI session unavailable"))
+        LiveSession::new_custom(
+            profile,
+            endpoint,
+            &preference.model,
+            Box::new(transport),
+            Limits::default(),
+        )
+        .map_err(|_| ai_denied("AI session unavailable"))
     } else {
         let transport = HttpTransport::new(profile, profile, key.as_deref())
             .map_err(|_| ai_denied("AI transport configuration denied"))?;
-        LiveSession::new(profile, profile, &preference.model, Box::new(transport), Limits::default())
-            .map_err(|_| ai_denied("AI session unavailable"))
+        LiveSession::new(
+            profile,
+            profile,
+            &preference.model,
+            Box::new(transport),
+            Limits::default(),
+        )
+        .map_err(|_| ai_denied("AI session unavailable"))
     }
 }

@@ -61,7 +61,9 @@ impl ProviderReply {
 
 impl PreparedRequest {
     pub fn origin(&self) -> &str {
-        self.custom.as_ref().map_or(self.profile.origin(), CustomEndpoint::origin)
+        self.custom
+            .as_ref()
+            .map_or(self.profile.origin(), CustomEndpoint::origin)
     }
 
     pub fn profile(&self) -> Profile {
@@ -81,7 +83,10 @@ impl PreparedRequest {
     }
 
     pub fn credential_env(&self) -> Option<&str> {
-        self.custom.as_ref().map(CustomEndpoint::key_env).or_else(|| self.profile.credential_env())
+        self.custom
+            .as_ref()
+            .map(CustomEndpoint::key_env)
+            .or_else(|| self.profile.credential_env())
     }
 
     pub fn decode_response(&self, bytes: &[u8]) -> Result<ProviderReply, CodecError> {

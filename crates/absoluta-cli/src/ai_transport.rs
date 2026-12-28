@@ -6,9 +6,9 @@ use absoluta_core::ai::protocol::{CodecError, PreparedRequest, ProviderReply, lo
 use absoluta_core::ai::runtime::{LiveTransport, ProviderFailure};
 use std::net::IpAddr;
 use std::time::{Duration, Instant};
+use ureq::http::HeaderValue;
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
 use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
-use ureq::http::HeaderValue;
 
 const MAX_ENVELOPE: u64 = 256 * 1024;
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
@@ -81,7 +81,8 @@ fn public_ip(ip: IpAddr) -> bool {
                 && !(a == 100 && (64..=127).contains(&b))
                 && !(a == 169 && b == 254)
                 && !(a == 172 && (16..=31).contains(&b))
-                && !(a == 192 && (b == 168 || (b == 0 && (c == 0 || c == 2)) || (b == 88 && c == 99)))
+                && !(a == 192
+                    && (b == 168 || (b == 0 && (c == 0 || c == 2)) || (b == 88 && c == 99)))
                 && !(a == 198 && (matches!(b, 18 | 19) || (b == 51 && c == 100)))
                 && !(a == 203 && b == 0 && c == 113)
         }
@@ -160,7 +161,11 @@ impl HttpTransport {
         }
         let credential = materialize_credential(Profile::Custom, key)?;
         let agent = if endpoint.https() {
-            ureq::Agent::with_parts(agent_config(true), DefaultConnector::default(), PublicResolver)
+            ureq::Agent::with_parts(
+                agent_config(true),
+                DefaultConnector::default(),
+                PublicResolver,
+            )
         } else {
             build_agent(false)
         };
@@ -306,7 +311,20 @@ mod wire_tests {
 
     #[test]
     fn remote_resolution_rejects_private_and_special_ranges() {
-        for value in ["127.0.0.1", "10.1.2.3", "169.254.169.254", "100.64.1.1", "192.168.1.2", "198.18.0.1", "192.0.2.1", "::1", "::ffff:127.0.0.1", "fc00::1", "fe80::1", "2001:db8::1"] {
+        for value in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "169.254.169.254",
+            "100.64.1.1",
+            "192.168.1.2",
+            "198.18.0.1",
+            "192.0.2.1",
+            "::1",
+            "::ffff:127.0.0.1",
+            "fc00::1",
+            "fe80::1",
+            "2001:db8::1",
+        ] {
             assert!(!public_ip(value.parse().unwrap()), "{value}");
         }
         for value in ["8.8.8.8", "2606:4700::1111"] {
