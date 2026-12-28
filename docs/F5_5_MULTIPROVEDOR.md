@@ -1,4 +1,4 @@
-# F5.5 — Integração de IA multiprovedor (decisão de direção, implementação pendente)
+# F5.5 — Integração de IA multiprovedor (F5.5a.1 — seleção local de perfil, candidata)
 
 ## Objetivo
 
@@ -23,7 +23,7 @@ model = "gemini-3.1-flash-lite"
 credential_env = "GEMINI_API_KEY"
 ```
 
-Um programa que classifica chamados não contém a chave, o host ou o modelo. Seleção fora do script; exemplos de flags possíveis (a validar no CLI real): --ai local ou --ai gemini. Seleção não equivale a permissão: execução real exige grant ai.invoke e autorização de destino remoto explícita do operador, respeitando política restritiva. Sem troca automática de provedor.
+Um programa que classifica chamados não contém a chave, o host ou o modelo. A seleção ocorre fora do script, por comandos do operador. Seleção não equivale a permissão: execução real exige grant ai.invoke e autorização de destino remoto explícita do operador, respeitando política restritiva. Sem troca automática de provedor.
 
 Famílias de protocolo, sem promessa de compatibilidade irrestrita de todas as extensões:
 
@@ -36,6 +36,32 @@ Famílias de protocolo, sem promessa de compatibilidade irrestrita de todas as e
 | Novos protocolos | Adicionar adapter com manifest/capabilities, testes e revisão de origem/credenciais/limites. |
 
 A seleção de modelo é parâmetro de configuração validado pelo adapter. Não limitar a lista de modelos ao Qwen 4B ou Flash-Lite quando o adapter oferecer suporte verificável. Sem descoberta remota ou chamadas de teste automáticas ao iniciar. Um modelo pode não suportar JSON estruturado ou a operação solicitada; nesses casos erro tipado antes de tentar executar operação incompatível, quando a capacidade for conhecida. Caso suporte não esteja comprovado, exigir avaliação explícita; jamais fabricar resultado estruturalmente válido ou rotular fallback como sucesso.
+
+
+## F5.5a.1 — catálogo e seleção nativa offline
+
+Após CI #9 (commit 3f55d12), inicia-se a configuração pessoal de IA no host CLI. O autor aprovou a ordem verbo → recurso → valor em 28/12/2026. Os comandos abaixo substituem as prévias não integradas de `ai models`, `ai profile`, `ai list`, `ai set` e `ai status`. As formas anteriores não são aliases; os comandos existentes de outras áreas não são alterados.
+
+```powershell
+absoluta list ai
+absoluta set ai local
+absoluta set ai gemini
+absoluta set ai local --model llama3.2:3b
+absoluta set ai gemini --model gemini-3.1-flash-lite
+absoluta show ai
+```
+
+- `list ai`: lista os perfis de fábrica, sem ler a configuração, instalar modelos ou acessar a rede.
+- `set ai`: grava a escolha pessoal de perfil e modelo. Se o modelo for omitido, restaura o modelo de fábrica daquele perfil.
+- `show ai`: mostra a preferência atual, ou o padrão local se ainda não houver arquivo. Uma configuração inválida é erro, não seleção implícita de outro provedor.
+
+O catálogo tem dois perfis: local (Qwen3 4B Instruct via Ollama, padrão quando não houver preferência salva) e Gemini (Gemini Flash-Lite). O operador pode selecionar um identificador de modelo personalizado da família de protocolo correspondente. Não há garantia de que o identificador seja instalado, disponível, compatível ou autorizado. A seleção não autoriza inferência.
+
+A preferência pessoal consiste exclusivamente em três campos TOML (`version`, `profile`, `model`) em `%APPDATA%/absoluta/ai-profile.toml` no Windows ou em `$XDG_CONFIG_HOME/absoluta/ai-profile.toml` (fallback `$HOME/.config/absoluta/ai-profile.toml`) nos demais sistemas. Ela é independente do projeto e sobrevive a novas execuções da CLI. A leitura é limitada a 1024 bytes, com versão e campos estritos; a escrita prepara um arquivo exclusivo no mesmo diretório, sincroniza e substitui o destino, sem fallback destrutivo. É configuração do próprio operador, não um sandbox para scripts; não há promessa de proteção contra manipulação concorrente maliciosa do diretório.
+
+Não há leitura ou armazenamento de chaves de API, download, inferência, conexão com servidor, alteração da gramática, grants ou sessão do interpretador. Não há opções novas de execução de programas. A variável GEMINI_API_KEY é apenas metadado do perfil; não passe credenciais em nomes de modelos. A integração real futura continua condicionada à autorização explícita de destino, aos limites e à validação do modelo.
+
+Testes candidatos: help com os três comandos aprovados (sem sintaxe antiga), rejeição de recursos desconhecidos, catálogo offline, padrão sem arquivo, persistência entre processos, restauração do modelo de fábrica, seleção personalizada, rejeição de argumentos sem eco, preservação do arquivo em erros, recuperação por `set ai` explícito, rejeição de arquivo especial e symlink (Unix), validação de versão/limites e origem fixa. A CI Windows/Linux deve confirmar a fatia antes da integração na main. OpenAI-compatible e demais famílias seguem planejadas.
 
 ## Segurança, recursos e erro
 
@@ -55,4 +81,4 @@ A seleção de modelo é parâmetro de configuração validado pelo adapter. Nã
 4. F5.6: matriz completa Windows/Linux, lockfile e auditoria, capacidade, egress, provenance, regressões de arquivo, avaliação S4. Resultados de qualidade específicos por modelo; gate de integração independente de conta paga.
 5. F5.7: perfil cumulativo de startup, interpretação, tabela, codecs, I/O e IA. Contrastar inferência a quente/frio e overhead do host em workloads pareados; não ajustar com E07 TEST já exposto. Só depois F6.
 
-A ordem é proposta de engenharia para implementação, não afirmação de código funcionando. A escolha de modelos/provedores foi solicitada pelo autor; detalhes de flags e configuração ainda não consolidados. A base atual disponível ao assistente contém apenas overlays parciais; obter snapshot atual completo do Rust antes de integrar e validar. Nenhum modelo ou provedor específico é dependência obrigatória de uso da linguagem.
+A ordem é proposta de engenharia para implementação, não afirmação de código funcionando. A escolha de modelos/provedores e os três comandos de F5.5a.1 foram aprovados pelo autor; comandos adicionais e configuração de transporte ainda precisam de aprovação. A validação da candidata depende da CI do repositório. Nenhum modelo ou provedor específico é dependência obrigatória de uso da linguagem.

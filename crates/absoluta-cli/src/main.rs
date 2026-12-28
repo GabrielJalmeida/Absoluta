@@ -1,3 +1,4 @@
+mod ai_profiles;
 #[cfg(all(feature = "experimental-files", any(windows, unix)))]
 mod files_admin;
 #[cfg(all(feature = "experimental-files", any(windows, unix)))]
@@ -46,6 +47,10 @@ fn main() -> ExitCode {
         print_help();
         return ExitCode::SUCCESS;
     };
+
+    if let Some(verb @ ("list" | "set" | "show")) = argument.to_str() {
+        return ai_profiles::command(verb, args);
+    }
 
     if argument == "files" {
         #[cfg(all(feature = "experimental-files", any(windows, unix)))]
@@ -769,6 +774,9 @@ fn print_help() {
     println!("Options:");
     println!("  --help      Show help");
     println!("  --version   Show version");
+    println!("  list ai     List built-in AI profiles");
+    println!("  set ai NAME [--model MODEL]   Save AI preference (no execution)");
+    println!("  show ai     Show current AI preference");
     println!("  source FILE Read source (development only)");
     println!("  tokens FILE Dump tokens (development only)");
     println!("  ast FILE     Inspect AST (development only)");
