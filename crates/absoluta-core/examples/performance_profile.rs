@@ -1,14 +1,15 @@
 //! Reproducible, in-process phase baseline. Synthetic data only, no I/O.
 //! Separate compiler phases from execution of an already checked program.
 use absoluta_core::{
-    CheckedProgram, FileId, RuntimeHost, RuntimeLimits, ScalarType, SourceFile, analyze_effects,
-    check_program, lex, lower_program, parse_program, resolve_program, run_program,
+    CheckedProgram, FileId, RuntimeHost, RuntimeLimits, ScalarType, SourceFile,
     ai::{
         CLASSIFY, ClassifyOptions,
         profile::Profile,
         protocol::prepare,
         runtime::{Authorization, FixtureProvider, FixtureStep, Limits, Request, Session},
     },
+    analyze_effects, check_program, lex, lower_program, parse_program, resolve_program,
+    run_program,
     table::{Cell, ColumnSpec, Schema, Separator, Table, read_csv},
 };
 use std::{hint::black_box, time::Instant};
@@ -46,11 +47,15 @@ impl RuntimeHost for Console {
 }
 
 fn language(size: usize) {
-    let numbers = (1..=size).map(|n| n.to_string()).collect::<Vec<_>>().join(", ");
+    let numbers = (1..=size)
+        .map(|n| n.to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
     let text = format!(
         "fn double(int number) -> int:\n    return number * 2\nnumbers = [{numbers}]\ntotal = 0\nfor number in numbers:\n    total = total + double(number)\nshow total\n"
     );
-    let source = SourceFile::from_bytes(FileId::new(1), "profile.abs".into(), text.into_bytes()).unwrap();
+    let source =
+        SourceFile::from_bytes(FileId::new(1), "profile.abs".into(), text.into_bytes()).unwrap();
     let program = checked(&source);
     let expected = format!("{}\n", size * (size + 1));
     let expected_tokens = lex(&source).unwrap().len();
@@ -121,9 +126,16 @@ fn language(size: usize) {
 
 fn ai_table(size: usize) -> Table {
     let schema = Schema::new(vec![
-        ColumnSpec { name: "id".into(), kind: ScalarType::Text },
-        ColumnSpec { name: "message".into(), kind: ScalarType::Text },
-    ]).unwrap();
+        ColumnSpec {
+            name: "id".into(),
+            kind: ScalarType::Text,
+        },
+        ColumnSpec {
+            name: "message".into(),
+            kind: ScalarType::Text,
+        },
+    ])
+    .unwrap();
     let mut csv = String::from("id,message\n");
     for i in 0..size {
         use std::fmt::Write as _;
@@ -143,9 +155,13 @@ fn ai_fixture(size: usize) {
     let reply = br#"{"category":"Billing"}"#;
     measure("ai_fixture_classify", size, || {
         let provider = FixtureProvider::new(
-            (0..size).map(|_| FixtureStep::Reply(reply.to_vec())).collect()
-        ).unwrap();
-        let mut session = Session::new(provider, Authorization::FixtureOnly, Limits::default()).unwrap();
+            (0..size)
+                .map(|_| FixtureStep::Reply(reply.to_vec()))
+                .collect(),
+        )
+        .unwrap();
+        let mut session =
+            Session::new(provider, Authorization::FixtureOnly, Limits::default()).unwrap();
         let start = Instant::now();
         let output = session.classify(&input, &options).unwrap();
         let elapsed = start.elapsed().as_nanos();
@@ -168,9 +184,19 @@ fn codecs() {
     let input = "Synthetic invoice with accents é and \"quotes\".";
     for profile in Profile::ALL {
         let name = format!("codec_{}_prepare", profile.name());
-        let make = || prepare(profile, profile.default_model(), Request {
-            intent: CLASSIFY.id, text: input, categories: &categories, response_limit: 128,
-        }).unwrap();
+        let make = || {
+            prepare(
+                profile,
+                profile.default_model(),
+                Request {
+                    intent: CLASSIFY.id,
+                    text: input,
+                    categories: &categories,
+                    response_limit: 128,
+                },
+            )
+            .unwrap()
+        };
         let expected = make();
         measure(&name, input.len(), || {
             let start = Instant::now();
