@@ -81,7 +81,7 @@ impl LiveTransport for Fake {
             })
         } else {
             let version = if self.change_version && count == 2 {
-                "different-version"
+                "gemini-3.1-flash-lite-002"
             } else {
                 Profile::Gemini.default_model()
             };

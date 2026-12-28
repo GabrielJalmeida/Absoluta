@@ -25,7 +25,7 @@ fn authority_and_credentials_are_checked_before_contact() {
         HttpTransport::new(Profile::Local, Profile::Local, Some("test-only")),
         Err(TransportError::InvalidCredential)
     ));
-    let local = HttpTransport::new(Profile::Local, Profile::Local, None)
+    let mut local = HttpTransport::new(Profile::Local, Profile::Local, None)
         .unwrap_or_else(|_| panic!("local transport construction failed"));
     let categories = ["A".into()];
     let remote_request = prepare(

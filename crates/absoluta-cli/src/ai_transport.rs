@@ -1,8 +1,9 @@
 //! Bounded HTTP client for fixed AI origins. No general script HTTP API.
-//! This slice is not installed in the runtime or the CLI execution route.
+//! Installed only through an explicitly authorized experimental execution.
 
 use absoluta_core::ai::profile::{Profile, Scope};
-use absoluta_core::ai::protocol::{CodecError, PreparedRequest, ProviderReply};
+use absoluta_core::ai::protocol::{CodecError, PreparedRequest, ProviderReply, local_model_digest};
+use absoluta_core::ai::runtime::{LiveTransport, ProviderFailure};
 use std::time::{Duration, Instant};
 use ureq::http::HeaderValue;
 
@@ -28,6 +29,7 @@ pub struct HttpTransport {
     agent: ureq::Agent,
     credential: Option<HeaderValue>,
     deadline: Instant,
+    local_digest: Option<String>,
 }
 
 fn build_agent(https: bool) -> ureq::Agent {
@@ -89,32 +91,72 @@ impl HttpTransport {
             agent: build_agent(selected.scope() == Scope::Remote),
             credential,
             deadline: Instant::now() + SESSION_TIMEOUT,
+            local_digest: None,
         })
     }
 
     /// Only a request from the pure codec for this exact fixed origin.
     /// Do not retry any failure or expose raw status bodies/headers.
-    pub fn exchange(&self, request: &PreparedRequest) -> Result<ProviderReply, TransportError> {
+    pub fn exchange(&mut self, request: &PreparedRequest) -> Result<ProviderReply, TransportError> {
         if request.origin() != self.profile.origin()
             || request.credential_env() != self.profile.credential_env()
         {
             return Err(TransportError::Denied);
         }
-        let remaining = self.deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return Err(TransportError::Timeout);
+        if self.profile == Profile::Local {
+            let timeout = self.remaining()?;
+            let response = self
+                .agent
+                .get("http://127.0.0.1:11434/api/tags")
+                .config()
+                .timeout_global(Some(timeout))
+                .build()
+                .header("accept", "application/json")
+                .header("accept-encoding", "identity")
+                .call()
+                .map_err(map_error)?;
+            let bytes = bounded_response(response)?;
+            let digest =
+                local_model_digest(&bytes, request.model()).map_err(TransportError::Codec)?;
+            if self
+                .local_digest
+                .as_ref()
+                .is_some_and(|previous| previous != &digest)
+            {
+                return Err(TransportError::Denied);
+            }
+            self.local_digest = Some(digest);
         }
+        let remaining = self.remaining()?;
         let url = format!("{}{}", request.origin(), request.path());
         let bytes = post(
             &self.agent,
             &url,
             request.body(),
             self.credential.as_ref(),
-            remaining.min(CALL_TIMEOUT),
+            remaining,
         )?;
         request
             .decode_response(&bytes)
             .map_err(TransportError::Codec)
+    }
+    fn remaining(&self) -> Result<Duration, TransportError> {
+        let remaining = self.deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            Err(TransportError::Timeout)
+        } else {
+            Ok(remaining.min(CALL_TIMEOUT))
+        }
+    }
+}
+
+impl LiveTransport for HttpTransport {
+    fn exchange(&mut self, request: &PreparedRequest) -> Result<ProviderReply, ProviderFailure> {
+        HttpTransport::exchange(self, request).map_err(|error| match error {
+            TransportError::Denied | TransportError::InvalidCredential => ProviderFailure::Denied,
+            TransportError::Timeout => ProviderFailure::Timeout,
+            _ => ProviderFailure::Unavailable,
+        })
     }
 }
 
@@ -136,7 +178,13 @@ fn post(
     if let Some(key) = credential {
         request = request.header("x-goog-api-key", key.clone());
     }
-    let mut response = request.send(body).map_err(map_error)?;
+    let response = request.send(body).map_err(map_error)?;
+    bounded_response(response)
+}
+
+fn bounded_response(
+    mut response: ureq::http::Response<ureq::Body>,
+) -> Result<Vec<u8>, TransportError> {
     let status = response.status().as_u16();
     if status != 200 {
         return Err(TransportError::HttpStatus(status));

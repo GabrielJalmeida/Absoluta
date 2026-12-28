@@ -531,11 +531,13 @@ fn cleanup_stage(
 
 use absoluta_core::file_port::{
     ExperimentalFilePort, FilePortConfig, FilePortError, FilePortReport,
-    preflight_file_access_with_xlsx, run_program_with_file_port,
+    preflight_file_access_with_live_ai, preflight_file_access_with_xlsx,
+    run_program_with_file_port, run_program_with_live_ai,
 };
 use absoluta_core::{
     CapabilitySet, DiagnosticCode, FileId, RuntimeHost, RuntimeLimits, SourceFile,
-    check_program_for_file_execution, lower_program, parse_program, resolve_program,
+    check_program_for_ai_execution, check_program_for_file_execution, lower_program, parse_program,
+    resolve_program,
 };
 
 struct FilePort {
@@ -1045,10 +1047,18 @@ impl SourceRoot {
             .map_err(Into::into)
     }
 
-    fn checked(&self) -> Result<absoluta_core::CheckedProgram, absoluta_core::Diagnostic> {
+    fn checked(
+        &self,
+        live_ai: bool,
+    ) -> Result<absoluta_core::CheckedProgram, absoluta_core::Diagnostic> {
         let source = self.diagnostic_source()?;
         let parsed = parse_program(&source)?;
-        check_program_for_file_execution(resolve_program(lower_program(parsed))?)
+        let resolved = resolve_program(lower_program(parsed))?;
+        if live_ai {
+            check_program_for_ai_execution(resolved)
+        } else {
+            check_program_for_file_execution(resolved)
+        }
     }
 }
 
@@ -1446,7 +1456,16 @@ impl BoundProject {
         config: ExecutionConfig<'_>,
         host: &mut impl RuntimeHost,
     ) -> Result<FilePortReport, WriteFailure> {
-        execute_bound_source(self, config, host)
+        execute_bound_source(self, config, host, None)
+    }
+
+    pub fn run_with_ai(
+        &self,
+        config: ExecutionConfig<'_>,
+        host: &mut impl RuntimeHost,
+        ai: &mut absoluta_core::ai::runtime::LiveSession,
+    ) -> Result<FilePortReport, WriteFailure> {
+        execute_bound_source(self, config, host, Some(ai))
     }
 }
 
@@ -1454,6 +1473,7 @@ fn execute_bound_source(
     project: &BoundProject,
     config: ExecutionConfig<'_>,
     host: &mut impl RuntimeHost,
+    ai: Option<&mut absoluta_core::ai::runtime::LiveSession>,
 ) -> Result<FilePortReport, WriteFailure> {
     let ExecutionConfig {
         grants,
@@ -1462,7 +1482,7 @@ fn execute_bound_source(
         limits,
     } = config;
     project.verify()?;
-    let checked = match project.source.checked() {
+    let checked = match project.source.checked(ai.is_some()) {
         Ok(checked) => checked,
         Err(error) => {
             return Ok(FilePortReport {
@@ -1473,24 +1493,30 @@ fn execute_bound_source(
     };
     // Refuse disallowed potential effects before pinning grant roots or
     // reserving a journal. Core repeats preflight immediately at execution.
-    if let Err(error) = preflight_file_access_with_xlsx(&checked, capabilities, grants, ceiling) {
+    let preflight = match ai.as_ref() {
+        Some(session) => {
+            preflight_file_access_with_live_ai(&checked, capabilities, grants, ceiling, session)
+        }
+        None => preflight_file_access_with_xlsx(&checked, capabilities, grants, ceiling),
+    };
+    if let Err(error) = preflight {
         return Ok(FilePortReport {
             result: Err(error),
             records: Vec::new(),
         });
     }
     let mut port = project.port(grants, ceiling)?;
-    let mut report = run_program_with_file_port(
-        &checked,
-        host,
-        limits,
-        capabilities,
-        FilePortConfig {
-            port: &mut port,
-            grants,
-            ceiling,
-        },
-    );
+    let port_config = FilePortConfig {
+        port: &mut port,
+        grants,
+        ceiling,
+    };
+    let mut report = match ai {
+        Some(session) => {
+            run_program_with_live_ai(&checked, host, limits, capabilities, port_config, session)
+        }
+        None => run_program_with_file_port(&checked, host, limits, capabilities, port_config),
+    };
     let end = match &report.result {
         Ok(()) => RunEnd::Completed,
         Err(error)

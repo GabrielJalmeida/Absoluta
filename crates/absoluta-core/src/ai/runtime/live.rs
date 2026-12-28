@@ -82,7 +82,11 @@ impl LiveSession {
             session: Session {
                 provider: ProtocolProvider {
                     profile: selected,
-                    model: model.to_owned(),
+                    model: if selected == Profile::Local && !model.contains(':') {
+                        format!("{model}:latest")
+                    } else {
+                        model.to_owned()
+                    },
                     version: None,
                     transport,
                 },
