@@ -32,7 +32,7 @@ pub mod types;
 pub mod value;
 
 #[cfg(feature = "experimental-files")]
-pub use checker::check_program_for_file_execution;
+pub use checker::{check_program_for_ai_execution, check_program_for_file_execution};
 pub use checker::{
     CheckedAnalysis, CheckedExpr, CheckedExprKind, CheckedFunction, CheckedProgram, CheckedStmt,
     CheckedStmtKind, CheckedTableEquality, analyze_program, check_program,

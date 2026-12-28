@@ -9,7 +9,7 @@ use crate::file_scope::{FileGrants, FileOperation, RelativePath};
 use crate::host::{CapabilitySet, FileAccess};
 use crate::source::Span;
 
-pub use crate::interpreter::run_program_with_file_port;
+pub use crate::interpreter::{run_program_with_file_port, run_program_with_live_ai};
 
 /// Pure preflight for the trusted host before reserving a durable run.
 /// Legacy text-only preflight. Use preflight_file_access_with_xlsx for a
@@ -38,6 +38,20 @@ pub fn preflight_file_access_with_xlsx(
 ) -> Result<(), Diagnostic> {
     program.require_file_port_execution()?;
     crate::file_sim::preflight_file_targets(program, capabilities, grants, ceiling, true)
+        .map(|_| ())
+}
+
+/// Explicit live session is necessary even for pure preflight; the ordinary
+/// file preflight continues to reject AI regardless of console or file grants.
+pub fn preflight_file_access_with_live_ai(
+    program: &CheckedProgram,
+    capabilities: CapabilitySet,
+    grants: &FileGrants,
+    ceiling: Option<&FileGrants>,
+    _ai: &crate::ai::runtime::LiveSession,
+) -> Result<(), Diagnostic> {
+    program.require_live_file_execution()?;
+    crate::file_sim::preflight_file_targets_inner(program, capabilities, grants, ceiling, true, true)
         .map(|_| ())
 }
 

@@ -325,7 +325,7 @@ pub(crate) fn preflight_file_targets(
     preflight_file_targets_inner(program, capabilities, grants, ceiling, allow_xlsx, false)
 }
 
-fn preflight_file_targets_inner(
+pub(crate) fn preflight_file_targets_inner(
     program: &CheckedProgram,
     capabilities: CapabilitySet,
     grants: &FileGrants,

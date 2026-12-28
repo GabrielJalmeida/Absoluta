@@ -85,6 +85,23 @@ impl CheckedProgram {
     #[cfg(feature = "experimental-files")]
     pub(crate) fn require_file_port_execution(&self) -> Result<(), Diagnostic> {
         self.require_no_ai()?;
+        self.require_file_data_execution()
+    }
+
+    #[cfg(feature = "experimental-files")]
+    pub(crate) fn require_live_file_execution(&self) -> Result<(), Diagnostic> {
+        if !self.file_data_execution {
+            return Err(Diagnostic::error(
+                DiagnosticCode::UnsupportedFeature,
+                "live AI requires explicit experimental execution checking",
+                self.first_ai_span,
+            ));
+        }
+        self.require_file_data_execution()
+    }
+
+    #[cfg(feature = "experimental-files")]
+    fn require_file_data_execution(&self) -> Result<(), Diagnostic> {
         if !self.file_data_execution
             && let Some(span) = self.first_inspection_span
         {
@@ -373,6 +390,17 @@ pub fn check_program_for_file_execution(
     program: ResolvedProgram,
 ) -> Result<CheckedProgram, Diagnostic> {
     let mut checked = check_program_for_simulation(program)?;
+    checked.file_data_execution = true;
+    Ok(checked)
+}
+
+/// Explicit experimental AI/file checker. Only a separate authorized live
+/// host can execute this checked program; analysis conveys no authority.
+#[cfg(feature = "experimental-files")]
+pub fn check_program_for_ai_execution(
+    program: ResolvedProgram,
+) -> Result<CheckedProgram, Diagnostic> {
+    let mut checked = simulation_program(analyze_program(program)?);
     checked.file_data_execution = true;
     Ok(checked)
 }

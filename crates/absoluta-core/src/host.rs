@@ -207,6 +207,15 @@ impl<'a, H: RuntimeHost> AuthorizedHost<'a, H> {
         self
     }
 
+    #[cfg(feature = "experimental-files")]
+    pub(crate) fn with_ai_live(
+        mut self,
+        ai: Option<&'a mut crate::ai::runtime::LiveSession>,
+    ) -> Self {
+        self.ai = ai.map(|session| session as &mut dyn ClassificationSession);
+        self
+    }
+
     pub(crate) fn ai_session(
         &mut self,
         origin: Span,
