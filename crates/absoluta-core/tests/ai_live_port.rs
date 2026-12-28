@@ -38,7 +38,10 @@ impl ExperimentalFilePort for Port {
     fn read_text(&mut self, _: &RelativePath, _: usize) -> Result<String, FilePortError> {
         self.reads += 1;
         if self.long {
-            Ok(format!("id,texto\nsecret-1,first\nsecret-2,{}\n", "x".repeat(1800)))
+            Ok(format!(
+                "id,texto\nsecret-1,first\nsecret-2,{}\n",
+                "x".repeat(1800)
+            ))
         } else {
             Ok("id,texto\nsecret-1,first\nsecret-2,second\n".into())
         }
@@ -66,7 +69,11 @@ impl LiveTransport for Fake {
     fn exchange(&mut self, request: &PreparedRequest) -> Result<ProviderReply, ProviderFailure> {
         let count = self.calls.get() + 1;
         self.calls.set(count);
-        assert!(!std::str::from_utf8(request.body()).unwrap().contains("secret-"));
+        assert!(
+            !std::str::from_utf8(request.body())
+                .unwrap()
+                .contains("secret-")
+        );
         let envelope = if request.origin() == Profile::Local.origin() {
             serde_json::json!({
                 "model": Profile::Local.default_model(), "done": true, "done_reason": "stop",
@@ -98,7 +105,10 @@ fn grants(write: bool) -> FileGrants {
         .unwrap();
     if write {
         grants
-            .grant_directory(FileOperation::WriteNew, RelativePath::parse("saida").unwrap())
+            .grant_directory(
+                FileOperation::WriteNew,
+                RelativePath::parse("saida").unwrap(),
+            )
             .unwrap();
     }
     grants
@@ -146,7 +156,10 @@ fn live_check_and_authority_are_distinct_from_simulation_and_ordinary_files() {
     let mut port = Port::default();
     let simulated = check_program_for_ai_simulation(resolved()).unwrap();
     assert_eq!(
-        run(&simulated, &mut port, &mut ai, true).result.unwrap_err().code,
+        run(&simulated, &mut port, &mut ai, true)
+            .result
+            .unwrap_err()
+            .code,
         DiagnosticCode::UnsupportedFeature
     );
     let live = check_program_for_ai_execution(resolved()).unwrap();
@@ -166,7 +179,10 @@ fn live_check_and_authority_are_distinct_from_simulation_and_ordinary_files() {
     assert_eq!(port.reads, 0);
 
     let denied = run(&live, &mut port, &mut ai, false);
-    assert_eq!(denied.result.unwrap_err().code, DiagnosticCode::CapabilityDenied);
+    assert_eq!(
+        denied.result.unwrap_err().code,
+        DiagnosticCode::CapabilityDenied
+    );
     assert_eq!(calls.get(), 0);
     assert_eq!(port.reads, 0);
 }
@@ -175,9 +191,14 @@ fn live_check_and_authority_are_distinct_from_simulation_and_ordinary_files() {
 fn authorized_explicit_live_session_classifies_and_writes_with_typed_fake() {
     let (mut ai, calls) = session(Profile::Local, false);
     let mut port = Port::default();
-    run(&check_program_for_ai_execution(resolved()).unwrap(), &mut port, &mut ai, true)
-        .result
-        .unwrap();
+    run(
+        &check_program_for_ai_execution(resolved()).unwrap(),
+        &mut port,
+        &mut ai,
+        true,
+    )
+    .result
+    .unwrap();
     assert_eq!(calls.get(), 2);
     assert_eq!(ai.usage().calls, 2);
     assert_eq!(ai.observed_version(), Some(Profile::Local.default_model()));
@@ -189,7 +210,10 @@ fn authorized_explicit_live_session_classifies_and_writes_with_typed_fake() {
 fn provider_specific_preflight_and_version_change_do_not_publish_output() {
     let live = check_program_for_ai_execution(resolved()).unwrap();
     let (mut local, calls) = session(Profile::Local, false);
-    let mut port = Port { long: true, ..Port::default() };
+    let mut port = Port {
+        long: true,
+        ..Port::default()
+    };
     assert!(run(&live, &mut port, &mut local, true).result.is_err());
     assert_eq!(calls.get(), 0);
     assert!(port.saved.is_empty());

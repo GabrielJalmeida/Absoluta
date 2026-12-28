@@ -336,7 +336,10 @@ impl<P: AiProvider> Session<P> {
             if !fits(self.usage.input_bytes, bytes, self.limits.input_bytes) {
                 return Err(Failure::at(FailureKind::InputBudget, row));
             }
-            let remaining = self.limits.response_bytes.saturating_sub(self.usage.response_bytes);
+            let remaining = self
+                .limits
+                .response_bytes
+                .saturating_sub(self.usage.response_bytes);
             let response_limit = remaining.min(self.limits.max_response_bytes);
             if response_limit != 0 {
                 self.provider

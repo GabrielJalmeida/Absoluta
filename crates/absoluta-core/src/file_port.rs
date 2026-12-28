@@ -51,8 +51,15 @@ pub fn preflight_file_access_with_live_ai(
     _ai: &crate::ai::runtime::LiveSession,
 ) -> Result<(), Diagnostic> {
     program.require_live_file_execution()?;
-    crate::file_sim::preflight_file_targets_inner(program, capabilities, grants, ceiling, true, true)
-        .map(|_| ())
+    crate::file_sim::preflight_file_targets_inner(
+        program,
+        capabilities,
+        grants,
+        ceiling,
+        true,
+        true,
+    )
+    .map(|_| ())
 }
 
 const MAX_WRITE_BYTES: usize = 1024 * 1024;
