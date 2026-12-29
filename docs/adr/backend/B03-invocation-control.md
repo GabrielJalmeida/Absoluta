@@ -1,8 +1,9 @@
 # B03 — Controle e execução limitada
 
-**Status: F6c.3a / E4 PoC implementada para validação.** 29/12/2026.
+**Status: F6c.3a / E4 integrada no PR #27; F6c.3b em validação.** 29/12/2026.
 Não homologa API pública, scheduler, I/O, quotas globais nem isolamento.
-Base: `8a95c556`. [Relatório de checkpoint](../../backend/F6C_3A_INVOCATION_CONTROL.md).
+Base: `8a95c556`. [Relatório de controle](../../backend/F6C_3A_INVOCATION_CONTROL.md).
+[Ledger lógico e relatório de uso](../../backend/F6C_3B_BUDGET_LEDGER.md).
 
 ## Problema
 
@@ -28,8 +29,12 @@ antes da fila. Timeout de transporte, sozinho, não encerra um worker.
   Não existe abort de thread, garantia de tempo de parede nem limite RSS.
   O deadline não autoriza efeito ou retorno após cancelamento observado.
 - `RuntimeLimit` legado ainda representa limites/erros de alocação;
-  não confundi-lo com deadline/cancelamento. Ledger discriminado,
-  reservas, input/decode e contabilidade de saída serão fatias próprias.
+  não confundi-lo com deadline/cancelamento. F6c.3b centraliza os
+  contadores lógicos existentes em um ledger possuído, snapshots de
+  carga aceita e indicador de cobrança cumulativa negada. Não declara
+  limites físicos, não redefine erros por-value/alocação como falta de
+  orçamento cumulativo. Reservas/release, input/decode e resposta serão
+  fatias próprias.
 
 ## Próximas evidências
 
