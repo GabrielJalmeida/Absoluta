@@ -23,8 +23,7 @@ fn checked(text: &str) -> CheckedProgram {
 }
 
 const MULTIPLY: &str = "fn multiply(int a, int b) -> int:\n    a * b\n";
-const STOCK: &str =
-    "fn remaining(int quantity, int reserved) -> int:\n    local = quantity - reserved\n    return local\nfn available(int quantity, int reserved) -> bool:\n    remaining(quantity, reserved) > 0";
+const STOCK: &str = "fn remaining(int quantity, int reserved) -> int:\n    local = quantity - reserved\n    return local\nfn available(int quantity, int reserved) -> bool:\n    remaining(quantity, reserved) > 0";
 
 fn integer(n: i64) -> ScalarReturn {
     ScalarReturn::Scalar(ScalarValue::Int(n))
@@ -41,7 +40,10 @@ fn invokes_checked_scalar_without_any_top_level() {
     let function = &program.functions()[0];
     let bundle = PureBundle::new(&program, &[function]).unwrap();
     let entry = bundle.entrypoint(function).unwrap();
-    assert_eq!(entry.contract().parameters(), &[ScalarKind::Int, ScalarKind::Int]);
+    assert_eq!(
+        entry.contract().parameters(),
+        &[ScalarKind::Int, ScalarKind::Int]
+    );
     assert_eq!(
         bundle.invoke(&entry, pair(6, 7), RuntimeLimits::default()),
         Ok(integer(42))
@@ -130,7 +132,11 @@ fn rejects_invalid_arguments_before_running_any_code() {
         }))
     );
     assert_eq!(
-        bundle.invoke(&entry, vec![ScalarValue::Int(1), ScalarValue::Bool(true)], limits),
+        bundle.invoke(
+            &entry,
+            vec![ScalarValue::Int(1), ScalarValue::Bool(true)],
+            limits
+        ),
         Err(InvokeError::Contract(ContractError::ArgumentType {
             index: 1,
             expected: ScalarKind::Int,
@@ -245,7 +251,9 @@ fn rejects_table_and_ai_simulation_checked_artifacts() {
     .unwrap();
     assert!(matches!(
         PureBundle::new(&table, &[&table.functions()[0]]),
-        Err(InvokeError::UnsupportedProgram(DiagnosticCode::UnsupportedFeature))
+        Err(InvokeError::UnsupportedProgram(
+            DiagnosticCode::UnsupportedFeature
+        ))
     ));
     let ai = check_program_for_ai_simulation(resolved(&format!(
         "{MULTIPLY}read chamados from: \"entrada/chamados.csv\" columns:\n    text id\n    text texto\nclassificados = ai.classify chamados column: \"texto\" into: [\"Financeiro\", \"Suporte\", \"Outros\"] as: \"categoria\" fallback: \"Outros\""

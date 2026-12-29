@@ -119,7 +119,9 @@ pub(crate) fn analyze_effects_with_calls(
 /// Conservative admission for the E2a local invocation prototype. Include
 /// every declaration (even unreachable from top level) and all top-level
 /// code. This is intentionally stricter than ordinary execution preflight.
-pub(crate) fn analyze_all_effects(program: &CheckedProgram) -> Result<Vec<Requirement>, Diagnostic> {
+pub(crate) fn analyze_all_effects(
+    program: &CheckedProgram,
+) -> Result<Vec<Requirement>, Diagnostic> {
     analyze_effects_inner(program, true, |_, _, _, _, _| Ok(()))
 }
 
