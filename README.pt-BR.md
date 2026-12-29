@@ -1,14 +1,34 @@
-# Absoluta |A|
+<p align="center">
+  <img src="crates/absoluta-cli/assets/absoluta.ico" alt="Absoluta" width="64" height="64">
+</p>
 
-[English](README.md) · **Português (Brasil)**
+<h1 align="center">Absoluta</h1>
 
-**Escreva a intenção. Preserve o controle.**
+<p align="center"><strong>Escreva a intenção. Preserve o controle.</strong></p>
+<p align="center">Uma linguagem de programação em Rust para automação, dados e IA explícita.</p>
 
-Absoluta é uma linguagem de programação de propósito geral, escrita em Rust, criada por Gabriel José de Almeida. Seu objetivo é reunir código legível, tipagem estática forte, automação, dados e inteligência artificial explícita — e, no próximo ciclo, aplicações backend.
+<p align="center">
+  <a href="docs/STATE.md"><img src="https://img.shields.io/badge/desenvolvimento-0.1.0%20pr%C3%A9--alpha-B98A3D?style=flat-square" alt="desenvolvimento | 0.1.0 pré-alpha"></a>
+  <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-414A53?style=flat-square" alt="MIT OR Apache-2.0"></a>
+  <a href="https://github.com/GabrielJalmeida/Absoluta/actions/workflows/ci.yml"><img src="https://github.com/GabrielJalmeida/Absoluta/actions/workflows/ci.yml/badge.svg?branch=main" alt="Status da CI"></a>
+</p>
 
+<p align="center"><a href="README.md">English</a> · <strong>Português (Brasil)</strong></p>
+<p align="center"><a href="#comece-aqui">Comece aqui</a> · <a href="#a-linguagem">Linguagem</a> · <a href="#dados-sem-complicação">Dados</a> · <a href="#ia-como-parte-da-linguagem">IA</a> · <a href="#roadmap">Roadmap</a></p>
+
+Criada por Gabriel José de Almeida, Absoluta é uma linguagem de propósito geral, concebida para reunir código legível, tipagem estática forte e efeitos explícitos. Aplicações backend são o próximo grande marco.
+
+> [!NOTE]
 > **0.1.0 · versão de desenvolvimento (pré-alpha).** Núcleo, dados, simulação e integração de IA já implementados. I/O real de arquivos e IA real são experimentais. Não é um sandbox, um serviço pronto para produção ou uma linguagem backend completa. A especificação ainda pode evoluir.
 
 [Manual HTML](docs/ABSOLUTA_MANUAL.html) · [Estado e histórico](docs/STATE.md) · [Roadmap backend](docs/ROADMAP_BACKEND.md) · [Contribuir](CONTRIBUTING.md) · [Segurança](SECURITY.md)
+
+| Capacidade | Estado atual de desenvolvimento |
+|---|---|
+| Núcleo | Verificação estática, funções, controle de fluxo e execução |
+| Dados e simulação | CSV/JSON tipados, leitura XLSX restrita, inspeção limitada e simulação reproduzível |
+| Efeitos reais | Acesso experimental a arquivos e provedores de IA com autorização explícita |
+| Backend e APIs | Planejado para F6 |
 
 ## Comece aqui
 
@@ -152,7 +172,18 @@ Use apenas dados de teste e projetos confiáveis: execução experimental não �
 
 F5 encerrada na CI #55 (commit `637cbe4`), Windows e Linux. Evidência F5.6: 1.075/1.139 testes ativos padrão/experimental em Windows; 1.076/1.140 em Linux, sem falhas (symlink Windows validado à parte). Auditoria de dependências sem advisories impeditivos naquele gate.
 
-A leitura XLSX passou por otimizações medidas; a F5.7 reduziu a mediana do preparo isolado do codec OpenAI em 39,53% (Windows) e 46,86% (Linux), sem afirmar aceleração da inferência. No comparativo histórico de 10 mil linhas XLSX → CSV, a candidata apresentou 117,816 ms frente a Calamine 99,500 ms, OpenPyXL 606,981 ms e Pandas/OpenPyXL 1.065,076 ms. **Não há alegação de liderança universal.** Tempos dependem do corpus, garantias, versão e máquina; benchmark puro e tempo de CLI não são intercambiáveis.
+A leitura XLSX passou por otimizações medidas; a F5.7 reduziu a mediana do preparo isolado do codec OpenAI em 39,53% (Windows) e 46,86% (Linux), sem afirmar aceleração da inferência.
+
+**Comparativo histórico XLSX → CSV — 10.000 linhas**
+
+| Implementação | Mediana |
+|---|---:|
+| **Absoluta** | **117,816 ms** |
+| Calamine | 99,500 ms |
+| OpenPyXL | 606,981 ms |
+| Pandas/OpenPyXL | 1.065,076 ms |
+
+**Não há alegação de liderança universal.** Tempos dependem do corpus, garantias, versão e máquina; benchmark puro e tempo de CLI não são intercambiáveis.
 
 - [Comparativo histórico e protocolo](docs/F4d_6E_COMPARATIVO.md)
 - [Fechamento de dados](docs/F4d_ACEITE.md)
