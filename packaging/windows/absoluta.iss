@@ -65,6 +65,8 @@ Name: "associate"; Description: "{cm:Associate}"; Flags: unchecked
 [Files]
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+Source: "absoluta-file.ico"; DestDir: "{app}"; Flags: ignoreversion
+
 [Icons]
 Name: "{group}\{cm:Manual}"; Filename: "{app}\ABSOLUTA_MANUAL.html"
 Name: "{group}\Uninstall Absoluta"; Filename: "{uninstallexe}"
@@ -74,7 +76,7 @@ Root: HKCU; Subkey: "Software\Absoluta\Installer"; ValueType: string; ValueName:
 Root: HKCU; Subkey: "Software\Absoluta\Installer"; ValueType: string; ValueName: "Mode"; ValueData: "{#BuildMode}"; Flags: uninsdeletevalue uninsdeletekeyifempty
 ; Do not set the default .abs handler or change the Windows UserChoice.
 Root: HKCU; Subkey: "Software\Classes\Absoluta.Source"; ValueType: string; ValueData: "Absoluta source file"; Flags: uninsdeletekey; Tasks: associate
-Root: HKCU; Subkey: "Software\Classes\Absoluta.Source\DefaultIcon"; ValueType: string; ValueData: "{app}\absoluta.exe,0"; Tasks: associate
+Root: HKCU; Subkey: "Software\Classes\Absoluta.Source\DefaultIcon"; ValueType: string; ValueData: "{app}\absoluta-file.ico,0"; Tasks: associate
 Root: HKCU; Subkey: "Software\Classes\Absoluta.Source\shell\open\command"; ValueType: string; ValueData: """{sys}\notepad.exe"" ""%1"""; Tasks: associate
 Root: HKCU; Subkey: "Software\Classes\.abs\OpenWithProgids"; ValueType: string; ValueName: "Absoluta.Source"; ValueData: ""; Flags: uninsdeletevalue; Tasks: associate
 
