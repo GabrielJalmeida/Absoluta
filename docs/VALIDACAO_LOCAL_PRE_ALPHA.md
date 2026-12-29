@@ -39,9 +39,25 @@ Qwen 3/5 (60%), Gemini 4/5 (80%) contra referência proposta; ambos 5/5 valid, r
 
 Qwen: Vulkan, 37/37 camadas offloaded, estimativa 2742 MiB de VRAM, carga inicial 14,05 s, HTTP chat 15,28 s / 309,35 ms / 232 ms / 244,42 ms / 276,08 ms; soma 16,342 s, média quente 265,46 ms. Cinco HTTP 200. Aviso de driver AMD antigo, Vulkan funcionou. Gemini: Measure-Command total 4,9683946 s, incluindo execução e apresentação; 993,68 ms/registro amortizado. Métodos diferentes, não benchmark comparável. Não afirmar superioridade geral.
 
+## Linux — 29/12/2026
+Kali Linux em ambiente de desenvolvimento, sem instalação da Absoluta no sistema. Commit 31c0a2f0c94316475d781feaef12b8d1340137f1, Rust e Cargo 1.100.1. Pull fast-forward concluído; cargo fetch --locked baixou 64 crates (24,9 MiB). Builds offline com lockfile:
+- cargo build -p absoluta-cli --release --locked --offline: 28,65 s.
+- cargo build -p absoluta-cli --features experimental-files --release --locked --offline: 65 s.
+- CLI/Core 0.1.0 em ambos; examples/core/first_program.abs produziu Hello, World!, Minha primeira linguagem de programação, 20, 30, true. Check Standard OK, exit 0.
+- Experimental: list ai e show ai confirmaram catálogo e perfil local padrão, sem configuração salva ou requisições a provedores.
+- Projeto de teste externo ao repositório: CSV tipado id,nome com três IDs 0001–0003, conversão JSON preservou todos os valores. files init e files status não executaram fonte nem concederam permissões; execução com -r entrada -w saida selou Run #1 como completed, fs.read confirmed e fs.write.new confirmed (metadata evidence).
+- cargo fmt --all -- --check: aprovado.
+- cargo clippy --workspace --all-targets --locked --offline -- -D warnings: aprovado (15,36 s; configuração Standard).
+- cargo test --workspace --locked --offline: 1076 aprovados, zero falhas, zero ignorados.
+- cargo test --workspace --features absoluta-cli/experimental-files --release --locked --offline: 1140 aprovados, zero falhas, zero ignorados.
+- Totais somados de 50 relatórios por configuração, incluindo doctest; 2216 execuções, não casos únicos.
+- git status -sb: main...origin/main, sem alterações locais.
+
+Evidência: logs fornecidos pelo operador. Tempos de compilação não são benchmarks comparáveis de builds limpos. Inferência real Linux e instalação/distribuição local Linux não foram testadas nesta rodada.
+
 ## Pendências e critérios de continuidade
 - [ ] Antes da publicação pública: revisar ABS-SEM-001 em absoluta check projeto/classificacao.abs (ai.classify is analysis-only outside explicit AI replay simulation). Confirmar contrato esperado, documentar comando apropriado e testar regressão; se necessário propor correção sem alterar sintaxe/CLI sem aprovação.
-- [ ] Validar Linux diretamente do código-fonte, sem instalação; registrar commit, comandos e resultados.
+- [x] Validar Linux diretamente do código-fonte, sem instalação; registrar commit, comandos e resultados (acima).
 - [ ] Revisão final de publicação; manter repo privado até autorização explícita.
 - [ ] Futuro: avaliação rotulada de centenas de exemplos, categorias com definições e casos ambíguos, macro-F1, acurácia, abstinência/fallback e validade estrutural separados; comparar modelos e prompts sob mesmos dados e condições, medir tempo total frio/quente, custo e recursos. Não otimizar com base apenas nestes cinco casos.
 - [ ] Futuro: melhorar diagnóstico de indisponibilidade local e instruções de loopback sem relaxar segurança; avaliar aviso de driver separadamente.
