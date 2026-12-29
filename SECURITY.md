@@ -1,15 +1,44 @@
-# Segurança
+# Security / Segurança
 
-Absoluta 0.1.0 é uma versão experimental de desenvolvimento. Não há versões estáveis mantidas nem SLA de correções. Use programas, projetos, dados e serviços locais confiáveis.
+Absoluta 0.1.0 is an experimental development release. No stable version or
+remediation SLA is offered. Use trusted programs, projects, data and services.
 
-## Relatar vulnerabilidades
+## Reporting vulnerabilities
 
-Não publique chaves, dados privados ou detalhes exploráveis em issues abertas. Se a aba Security do repositório disponibilizar **Report a vulnerability**, use o canal privado. Caso ainda não esteja ativado, solicite ao mantenedor um canal privado sem informar detalhes sensíveis publicamente. Inclua commit, plataforma, reprodução mínima sem segredos, impacto e condições necessárias.
+Use GitHub's private **Report a vulnerability** form in the repository's
+Security tab when available. The maintainer has chosen private GitHub reporting
+as the only public reporting channel; no direct email is designated.
+Do not put credentials, private data or exploitable details in public issues,
+pull requests or discussions. If the private form is not enabled yet, do not
+submit sensitive material through another GitHub surface. The maintainer must
+enable private reporting when opening the repository.
 
-## Limites
+Provide the commit, platform, minimal reproduction without secrets, impact,
+and conditions required for the issue.
 
-- Grants de arquivo e IA são explícitos; policy restringe o que o operador autoriza.
-- Simulação não usa os arquivos/serviços reais do script. Execução com efeitos reais é experimental, não isolamento geral do sistema.
-- Provedores remotos recebem os dados selecionados e podem cobrar; não compartilhe dados confidenciais sem autorização. Não coloque chaves em scripts, argumentos, fixtures, logs ou Git.
-- O journal de arquivos não oferece rollback geral, nem rastreabilidade de faturamento de IA.
-- Os testes, auditoria de advisories e varreduras de publicação são evidências limitadas, não uma certificação de segurança.
+## Boundaries
+
+- File and AI grants are explicit; policy restricts the operator's authorization.
+- Simulation does not use the script's real files or services. Real effects
+  are experimental, not general system isolation.
+- Remote providers receive the selected data and may charge. Do not share
+  confidential data without authorization or put keys in scripts, arguments,
+  fixtures, logs or Git.
+- The file journal is not a general rollback or AI billing audit.
+- Tests, advisory audits and publication scans are limited evidence, not a
+  security certification. Candidate installers are unsigned.
+
+## Segurança (PT-BR)
+
+Use exclusivamente o formulário privado **Report a vulnerability** do GitHub,
+na aba Security, quando estiver ativado. O mantenedor não designou e-mail para
+esse fim. Não publique informações sensíveis em issues, PRs ou discussões.
+Enquanto o formulário não estiver disponível, não envie detalhes exploráveis.
+O canal deverá ser ativado assim que o repositório for aberto.
+
+Inclua commit, plataforma, reprodução mínima sem segredos, impacto e condições
+necessárias. A versão 0.1.0 é experimental, não é sandbox e não possui SLA de
+correções. Grants e política restringem efeitos; provedores remotos recebem os
+dados selecionados e podem cobrar. Não coloque chaves no código ou Git. O journal
+não oferece rollback geral. Testes e auditorias são evidências limitadas,
+não certificação de segurança. Os instaladores candidatos não são assinados.

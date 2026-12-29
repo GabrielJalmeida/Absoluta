@@ -32,6 +32,8 @@ Created by Gabriel José de Almeida, Absoluta is a general-purpose language desi
 
 ## Getting started
 
+See the [installation guide](docs/INSTALL.md) for Windows installer, portable ZIP and Linux TAR.GZ candidates. Public downloads will be made available only after the release gate.
+
 Create `hello.abs`:
 
 ```abs

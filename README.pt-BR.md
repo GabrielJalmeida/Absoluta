@@ -32,6 +32,8 @@ Criada por Gabriel José de Almeida, Absoluta é uma linguagem de propósito ger
 
 ## Comece aqui
 
+Veja o [guia de instalação](docs/INSTALL.md#instalação-em-português) para os candidatos de instalador Windows, ZIP portátil e TAR.GZ Linux. Os downloads públicos serão disponibilizados após o gate de lançamento.
+
 Crie `hello.abs`:
 
 ```abs

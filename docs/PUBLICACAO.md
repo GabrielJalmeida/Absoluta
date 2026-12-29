@@ -11,8 +11,8 @@ A F5 foi encerrada em `637cbe43a91e7546ffc1b25070597d3f9996448a`, CI #55 verde. 
 - [x] Benchmark comparativo atual conferido: [parecer](PUBLICACAO_RESULTADOS.md) e [JSON integral](PUBLICACAO_BENCHMARK_WINDOWS.json). Calamine segue mais rápida nesse recorte hospedado; não misturar resultados de máquinas diferentes.
 - [ ] Revisar inventário de licenças/avisos de dependências, de código reaproveitado, assets e dados. Os ZIPs candidatos preservam arquivos de atribuição encontrados e a declaração de todos os crates de metadata, inclusive build/dev/transitivos; inventário não prova compatibilidade nem completude.
 - [ ] Executar varredura do histórico com checkout completo, avaliar todos os candidatos e limitações. Complementar com scanner de segredos adequado e revisão manual de branches, tags, commits (incluindo autor/e-mail), fixtures, ZIPs de baseline, docs de histórico, arquivos não rastreados, issues/PRs, logs e artifacts do Actions. Não tratar ausência de alertas como garantia; rotacionar credenciais expostas e bloquear abertura até solução de eventual histórico sensível.
-- [ ] Confirmar relatório de vulnerabilidades privado disponível ou estabelecer canal privado; nunca solicitar detalhes exploráveis em issue pública.
-- [ ] Testar ZIPs extraídos em ambientes limpos; conferir SHA-256 e origem do commit. Não promover binários não assinados como distribuição estável; explicar requisitos de runtime/plataforma. Não incluir API keys, dados reais, modelos de IA ou configuração pessoal.
+- [ ] Ativar e verificar Report a vulnerability do GitHub imediatamente após a autorização de abrir o repo; o mantenedor escolheu somente esse canal, sem designar e-mail. Ver [revisão técnica](PUBLICACAO_REVISAO.md). Nunca solicitar detalhes exploráveis publicamente.
+- [ ] Validar instaladores Windows (padrão e experimental), instalação por usuário, PATH, atualização, desinstalação e preservação dos arquivos próprios. Validar TAR.GZ Linux e ZIPs extraídos em ambientes limpos; conferir SHA-256 e origem do commit. Não promover binários não assinados como distribuição estável; explicar requisitos de runtime/plataforma. Não incluir API keys, dados reais, modelos de IA ou configuração pessoal.
 - [ ] Autor revisar manual, README, licença, benchmark, dados/identidade e pacotes. Autorizar explicitamente a mudança de visibilidade. Decisão final de publicação permanece manual.
 
 ## Benchmark em máquina do autor
@@ -46,6 +46,8 @@ Se algum passo falhar, não avance nem publique resultados parciais como conclus
 O workflow **Absoluta preview candidate** produz candidatos ZIP Windows e Linux x86_64 padrão/experimental, com hashes, código de origem do build, documentação HTML, exemplos e avisos de terceiros encontrados. Retenção curta dos artifacts. Esses artifacts não são GitHub Releases. Não habilita deploy, publishing ou atualização automática de visibilidade. A build padrão não permite execução real de arquivos/IA. Cargo publish está desabilitado nas crates próprias.
 
 Para hospedar o guia, o mantenedor pode servir `docs/ABSOLUTA_MANUAL.html` como HTML estático (ou copiá-lo para index.html). Os links de contratos apontam para o GitHub; enquanto o repo for privado exigem acesso. Não há chamada de IA na página.
+
+O workflow adicional **Absoluta distribution candidate** prepara instaladores Inno Setup Windows, ZIPs portáteis, TAR.GZ Linux, hashes e smoke tests de instalação. Veja [INSTALL.md](INSTALL.md). O workflow manual **Absoluta private release draft** exige CI e distribuição verdes no mesmo commit da main e confirmação explícita da revisão; prepara uma pré-release em rascunho, não publica nem altera a visibilidade. Os builds Windows usam CRT estático; Windows 10 ainda exige teste local. A publicação continua condicionada às evidências e à revisão.
 
 ## Retomada
 

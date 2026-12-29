@@ -1,0 +1,79 @@
+name: Absoluta private release draft
+
+# Manual after review; no visibility changes, no publish, no crates.io.
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Full SHA of the reviewed main commit"
+        required: true
+        type: string
+      ci_run:
+        description: "Successful main Absoluta CI run ID for that SHA"
+        required: true
+        type: string
+      distribution_run:
+        description: "Successful main distribution candidate run ID for that SHA"
+        required: true
+        type: string
+      review_confirmed:
+        description: "Privacy, licenses, security and local installation reviewed"
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  draft:
+    if: inputs.review_confirmed && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      REVIEWED_SHA: ${{ inputs.commit }}
+      CI_RUN: ${{ inputs.ci_run }}
+      DISTRIBUTION_RUN: ${{ inputs.distribution_run }}
+    steps:
+      - name: Verify provenance, download reviewed distribution and create private draft
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$CI_RUN" =~ ^[0-9]+$ ]]
+          [[ "$DISTRIBUTION_RUN" =~ ^[0-9]+$ ]]
+          [[ "$REVIEWED_SHA" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "repos/$GH_REPO" --jq .private)" == "true" ]]
+          for spec in "$CI_RUN:ci.yml" "$DISTRIBUTION_RUN:distribution.yml"; do
+            id=${spec%%:*}; workflow=${spec#*:}
+            gh api "repos/$GH_REPO/actions/runs/$id" |
+              jq -e --arg sha "$REVIEWED_SHA" --arg workflow ".github/workflows/$workflow" '(.head_sha == $sha and .head_branch == "main" and .status == "completed" and .conclusion == "success" and .path == $workflow and (.event == "push" or .event == "workflow_dispatch"))' >/dev/null
+          done
+          mkdir -p "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/release"
+          gh run download "$DISTRIBUTION_RUN" -n absoluta-windows-x86_64-candidate -D .
+          gh run download "$DISTRIBUTION_RUN" -n absoluta-linux-x86_64-candidate -D .
+          shopt -s nullglob
+          for mode in standard experimental; do
+            for f in "absoluta-0.1.0-windows-x86_64-$mode-setup.exe" "absoluta-0.1.0-windows-x86_64-$mode.zip" "absoluta-0.1.0-linux-x86_64-$mode.tar.gz"; do
+              test -f "$f" && test -f "$f.sha256"
+              tr -d '\r' < "$f.sha256" | sha256sum -c -
+            done
+          done
+          files=(*)
+          [[ ${#files[@]} == 12 ]]
+          cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
+          First pre-alpha release of Absoluta — a statically checked Rust-built programming language for automation, structured data and explicit AI.
+
+          - **Standard**: core language, data processing and simulated effects.
+          - **Experimental**: real file and AI operations with explicit authorization; not a sandbox.
+          - Windows x86-64: per-user installer or portable ZIP. Linux x86-64: TAR.GZ, tested on Ubuntu 24.04. No models or API credentials included.
+          - These binaries are unsigned; compare the SHA-256 sidecars from this release, and use trusted programs and test data.
+          - Backend and HTTP APIs remain planned for F6.
+
+          [Documentation (English / Português)](https://absoluta-manual.vercel.app/)
+          NOTES
+          gh release create v0.1.0-pre-alpha "${files[@]}" --draft --prerelease --target "$REVIEWED_SHA" --title "Absoluta 0.1.0 Pre-alpha" --notes-file "$RUNNER_TEMP/release-notes.md"
