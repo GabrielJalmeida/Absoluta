@@ -98,10 +98,13 @@ def instrument(source):
     # Guard before check and keep scope until execute_bound_source returns.
     source = span_after_signature(
         source, r"fn execute_bound_source\([^{}]*?\)\s*->\s*Result<FilePortReport,\s*WriteFailure>\s*\{", "run", dump=True)
-    source = wrap(source, r"project\.source\.checked\(\)", "check")
+    # F5 passes live-AI eligibility through checked() and constructs port_config
+    # before choosing the live or ordinary evaluator. These workloads use the
+    # ordinary path; do not add spans to the live provider branch.
+    source = wrap(source, r"project\.source\.checked\(\s*ai\.is_some\(\)\s*\)", "check")
     source = wrap(source, r"preflight_file_access_with_xlsx\(\s*&checked\s*,\s*capabilities\s*,\s*grants\s*,\s*ceiling\s*,?\s*\)", "preflight")
     source = wrap(source, r"project\.port\(\s*grants\s*,\s*ceiling\s*\)", "admit")
-    source = wrap(source, r"run_program_with_file_port\(\s*&checked\s*,\s*host\s*,\s*limits\s*,\s*capabilities\s*,\s*FilePortConfig\s*\{[^{}]*\}\s*,?\s*\)", "evaluate")
+    source = wrap(source, r"run_program_with_file_port\(\s*&checked\s*,\s*host\s*,\s*limits\s*,\s*capabilities\s*,\s*port_config\s*,?\s*\)", "evaluate")
     source = wrap(source, r"port\s*\.verify\(\)\s*\.and_then\(\s*\|\(\)\|\s*port\s*\.inner\s*\.writer\s*\.journal\s*\.seal\(end\)\s*\)", "seal")
     return source + RUST_PROFILE
 
