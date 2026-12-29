@@ -5,8 +5,9 @@
 //! Admission analyzes each allowlisted root and its potential callees.
 
 use crate::backend_contract::{ContractError, ScalarContract, ScalarReturn, ScalarValue};
+use crate::backend_control::{ControlExit, InvocationControl};
 use crate::effects::analyze_function_effects;
-use crate::interpreter::execute_scalar_function;
+use crate::interpreter::{ScalarExecutionError, execute_scalar_function};
 use crate::{CheckedFunction, CheckedProgram, DiagnosticCode, Effect, RuntimeLimits};
 
 /// Only codes and contract metadata cross the invocation boundary, not
@@ -21,6 +22,7 @@ pub enum InvokeError {
     NotAllowlisted,
     ForeignEntrypoint,
     Runtime(DiagnosticCode),
+    Control(ControlExit),
 }
 
 impl From<ContractError> for InvokeError {
@@ -114,12 +116,52 @@ impl<'program> PureBundle<'program> {
         arguments: Vec<ScalarValue>,
         limits: RuntimeLimits,
     ) -> Result<ScalarReturn, InvokeError> {
+        self.invoke_inner(entrypoint, arguments, limits, None)
+    }
+
+    /// Controlled local invocation. The operator creates an absolute
+    /// monotonic deadline before scheduling and retains a cancellation
+    /// token clone to signal this call. No thread is killed or detached.
+    /// The context is consumed; no runtime state is shared across calls.
+    pub fn invoke_controlled(
+        &self,
+        entrypoint: &PureEntrypoint<'_>,
+        arguments: Vec<ScalarValue>,
+        limits: RuntimeLimits,
+        control: InvocationControl,
+    ) -> Result<ScalarReturn, InvokeError> {
+        self.invoke_inner(entrypoint, arguments, limits, Some(&|| control.reason()))
+    }
+
+    fn invoke_inner(
+        &self,
+        entrypoint: &PureEntrypoint<'_>,
+        arguments: Vec<ScalarValue>,
+        limits: RuntimeLimits,
+        poll: Option<&dyn Fn() -> Option<ControlExit>>,
+    ) -> Result<ScalarReturn, InvokeError> {
         if !std::ptr::eq(self, entrypoint.bundle) {
             return Err(InvokeError::ForeignEntrypoint);
         }
+        if let Some(reason) = poll.and_then(|poll| poll()) {
+            return Err(InvokeError::Control(reason));
+        }
         let arguments = entrypoint.contract.prepare_arguments(arguments, &limits)?;
-        let value = execute_scalar_function(self.program, entrypoint.function, arguments, limits)
-            .map_err(|error| InvokeError::Runtime(error.code))?;
-        Ok(entrypoint.contract.validate_return(value, &limits)?)
+        let value = execute_scalar_function(
+            self.program,
+            entrypoint.function,
+            arguments,
+            limits,
+            poll,
+        )
+        .map_err(|error| match error {
+            ScalarExecutionError::Runtime(error) => InvokeError::Runtime(error.code),
+            ScalarExecutionError::Control(reason) => InvokeError::Control(reason),
+        })?;
+        let result = entrypoint.contract.validate_return(value, &limits)?;
+        if let Some(reason) = poll.and_then(|poll| poll()) {
+            return Err(InvokeError::Control(reason));
+        }
+        Ok(result)
     }
 }
