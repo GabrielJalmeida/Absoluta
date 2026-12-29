@@ -1,7 +1,10 @@
 # B01 — Descritores de tipos e valores de fronteira
 
-**Status: PROPOSTO para E1a; não homologado.** Data: 29/12/2026.
-Base: a16acfc7. Nenhuma sintaxe ou dependência nova.
+**Status: PoC E1a autorizada para avaliação em ambiente local simulado;
+contrato experimental, não homologado como ABI/linguagem.** Data: 29/12/2026.
+Base: e4712bbe. Nenhuma sintaxe ou dependência nova. Ver
+[relatório E1a](../../backend/F6C_1_SCALAR_CONTRACT.md). E1b e quaisquer
+sintaxes/semânticas públicas novas exigem autorização do responsável.
 
 ## Problema
 
