@@ -1,14 +1,34 @@
-# Absoluta |A|
+<p align="center">
+  <img src="crates/absoluta-cli/assets/absoluta.ico" alt="Absoluta" width="64" height="64">
+</p>
 
-**English** · [Português (Brasil)](README.pt-BR.md)
+<h1 align="center">Absoluta</h1>
 
-**Write your intent. Stay in control.**
+<p align="center"><strong>Write your intent. Stay in control.</strong></p>
+<p align="center">A Rust-built programming language for automation, data processing, and explicit AI.</p>
 
-Absoluta is a general-purpose programming language written in Rust and created by Gabriel José de Almeida. It brings readable code, strong static typing, automation, data processing, and explicit AI integration together. Backend applications are the next major development milestone.
+<p align="center">
+  <a href="docs/STATE.md"><img src="https://img.shields.io/badge/development-0.1.0%20pre--alpha-B98A3D?style=flat-square" alt="development | 0.1.0 pre-alpha"></a>
+  <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-414A53?style=flat-square" alt="MIT OR Apache-2.0"></a>
+  <a href="https://github.com/GabrielJalmeida/Absoluta/actions/workflows/ci.yml"><img src="https://github.com/GabrielJalmeida/Absoluta/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+</p>
 
+<p align="center"><strong>English</strong> · <a href="README.pt-BR.md">Português (Brasil)</a></p>
+<p align="center"><a href="#getting-started">Quickstart</a> · <a href="#the-language">Language</a> · <a href="#data-processing">Data</a> · <a href="#ai-as-part-of-the-language">AI</a> · <a href="#roadmap">Roadmap</a></p>
+
+Created by Gabriel José de Almeida, Absoluta is a general-purpose language designed around readable code, strong static typing, and explicit effects. Backend applications are the next major milestone.
+
+> [!NOTE]
 > **0.1.0 · pre-alpha development release.** The language core, data processing, simulation, and AI integration are implemented. Real filesystem and AI operations are experimental. Absoluta is not a sandbox, a production-ready service, or a complete backend language. Its specification may still evolve.
 
 [HTML manual (Portuguese)](docs/ABSOLUTA_MANUAL.html) · [Project status and history](docs/STATE.md) · [Backend roadmap](docs/ROADMAP_BACKEND.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
+| Capability | Current development status |
+|---|---|
+| Language core | Static checking, functions, control flow and execution |
+| Data and simulation | Typed CSV/JSON, restricted XLSX reading, bounded inspection, reproducible simulation |
+| Real effects | Experimental filesystem and AI provider access with explicit authorization |
+| Backend and APIs | Planned for F6 |
 
 ## Getting started
 
@@ -154,7 +174,18 @@ Use only test data and trusted projects: experimental execution is not a sandbox
 
 F5 passed CI #55 (commit `637cbe4`) on Windows and Linux. F5.6 evidence: 1,075/1,139 active standard/experimental tests on Windows and 1,076/1,140 on Linux, with zero failures (the Windows symlink test was validated separately). The dependency audit reported no blocking advisories at that gate.
 
-XLSX reading has undergone measured optimizations. F5.7 reduced median isolated OpenAI codec preparation time by 39.53% on Windows and 46.86% on Linux, without claiming faster inference. In the historical benchmark of 10,000 XLSX rows converted to CSV, the candidate took 117.816 ms, versus Calamine at 99.500 ms, OpenPyXL at 606.981 ms, and Pandas/OpenPyXL at 1,065.076 ms. **No universal performance leadership is claimed.** Results depend on the corpus, guarantees, versions, and machine; isolated benchmarks and end-to-end CLI timings are not interchangeable.
+XLSX reading has undergone measured optimizations. F5.7 reduced median isolated OpenAI codec preparation time by 39.53% on Windows and 46.86% on Linux, without claiming faster inference.
+
+**Historical XLSX → CSV comparison — 10,000 rows**
+
+| Implementation | Median time |
+|---|---:|
+| **Absoluta** | **117.816 ms** |
+| Calamine | 99.500 ms |
+| OpenPyXL | 606.981 ms |
+| Pandas/OpenPyXL | 1,065.076 ms |
+
+**No universal performance leadership is claimed.** Results depend on the corpus, guarantees, versions, and machine; isolated benchmarks and end-to-end CLI timings are not interchangeable.
 
 - [Historical comparison and protocol](docs/F4d_6E_COMPARATIVO.md)
 - [Data milestone acceptance](docs/F4d_ACEITE.md)
