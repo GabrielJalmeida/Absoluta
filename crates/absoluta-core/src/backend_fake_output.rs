@@ -12,6 +12,9 @@ use crate::{CheckedFunction, CheckedProgram, Effect, RuntimeHost, RuntimeLimits}
 
 /// Hard cap for this synthetic experiment, not a production quota.
 pub const MAX_FAKE_OUTPUT_EFFECTS: usize = 64;
+/// Bounded borrowed synthetic expected outputs; never a production limit.
+pub const MAX_FAKE_REPLAY_BYTES: usize = 256 * 1024;
+pub const FAKE_OUTPUT_REPLAY_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FakeOutputGrant {
@@ -47,6 +50,52 @@ pub enum FakeOutputError {
     MissingFixture,
     FailedKnown,
     UnknownOutcome,
+    Replay(FakeReplayError),
+}
+
+/// Typed divergence and fixture errors never include the compared payload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FakeReplayError {
+    UnsupportedVersion,
+    TooManySteps,
+    ByteLimit,
+    InvalidSequence { expected: usize },
+    TerminalNotLast { sequence: usize },
+    ForeignRoot,
+    Mismatch { sequence: usize },
+    Exhausted { sequence: usize },
+    Unconsumed { remaining: usize },
+}
+
+/// Exact expected rendered stdout, including line endings, from a trusted
+/// synthetic fixture. No Debug, serializer, digest or payload in receipts.
+pub struct FakeReplayStep<'fixture> {
+    pub sequence: usize,
+    pub expected_output: &'fixture str,
+    pub outcome: FakeOutputOutcome,
+}
+
+/// Borrowed immutable fixture bound to the *same* admitted root object and
+/// this schema version. Not a portable journal, identity token or wire format.
+pub struct FakeOutputReplay<'root, 'program> {
+    root: &'root FakeOutputRoot<'program>,
+    steps: &'root [FakeReplayStep<'root>],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FakeReplayStatus {
+    NotStarted,
+    /// Effect sequence matched, including any scripted terminal failure;
+    /// not proof of equivalence of the entire invocation or its return.
+    MatchedEffects,
+    Diverged(FakeReplayError),
+    /// Control, budget or evaluator fault prevented complete verification.
+    Interrupted { remaining: usize },
+}
+
+pub struct FakeReplayReport {
+    pub invocation: FakeOutputReport,
+    pub status: FakeReplayStatus,
 }
 
 /// Receipts survive later evaluator, return-validation and control failures.
@@ -125,9 +174,86 @@ impl<'program> FakeOutputRoot<'program> {
             arguments,
             limits,
             &|| control.reason(),
-            fixture,
+            OutputFixture::Outcomes(fixture),
             max_effects,
         )
+    }
+
+    /// Bind a strictly ordered synthetic fixture to this admitted root.
+    /// Length and byte bounds are checked without allocating or copying.
+    pub fn replay_fixture<'root>(
+        &'root self,
+        version: u32,
+        steps: &'root [FakeReplayStep<'root>],
+    ) -> Result<FakeOutputReplay<'root, 'program>, FakeReplayError> {
+        if version != FAKE_OUTPUT_REPLAY_VERSION {
+            return Err(FakeReplayError::UnsupportedVersion);
+        }
+        if steps.len() > MAX_FAKE_OUTPUT_EFFECTS {
+            return Err(FakeReplayError::TooManySteps);
+        }
+        let mut bytes = 0usize;
+        for (index, step) in steps.iter().enumerate() {
+            let sequence = index + 1;
+            if step.sequence != sequence {
+                return Err(FakeReplayError::InvalidSequence { expected: sequence });
+            }
+            bytes = bytes
+                .checked_add(step.expected_output.len())
+                .filter(|total| *total <= MAX_FAKE_REPLAY_BYTES)
+                .ok_or(FakeReplayError::ByteLimit)?;
+            if step.outcome != FakeOutputOutcome::Confirmed && sequence != steps.len() {
+                return Err(FakeReplayError::TerminalNotLast { sequence });
+            }
+        }
+        Ok(FakeOutputReplay { root: self, steps })
+    }
+
+    /// Run a fresh invocation with a strict in-memory replay fixture. No
+    /// fallback to the outcome-only fixture or any real host is available.
+    pub fn invoke_replay(
+        &self,
+        arguments: Vec<ScalarValue>,
+        limits: RuntimeLimits,
+        control: InvocationControl,
+        replay: &FakeOutputReplay<'_, '_>,
+        max_effects: usize,
+    ) -> FakeReplayReport {
+        if !std::ptr::eq(self, replay.root) {
+            return FakeReplayReport {
+                invocation: FakeOutputReport::before_evaluator(FakeOutputError::Replay(
+                    FakeReplayError::ForeignRoot,
+                )),
+                status: FakeReplayStatus::NotStarted,
+            };
+        }
+        let mut invocation = self.invoke_inner(
+            arguments,
+            limits,
+            &|| control.reason(),
+            OutputFixture::Replay(replay.steps),
+            max_effects,
+        );
+        let remaining = replay.steps.len() - invocation.receipts.len();
+        let status = if invocation.usage.is_none() {
+            FakeReplayStatus::NotStarted
+        } else {
+            match &invocation.outcome {
+                Err(FakeOutputError::Replay(error)) => FakeReplayStatus::Diverged(*error),
+                Ok(_) if remaining != 0 => {
+                    let error = FakeReplayError::Unconsumed { remaining };
+                    invocation.outcome = Err(FakeOutputError::Replay(error));
+                    FakeReplayStatus::Diverged(error)
+                }
+                Ok(_) | Err(FakeOutputError::FailedKnown | FakeOutputError::UnknownOutcome)
+                    if remaining == 0 =>
+                {
+                    FakeReplayStatus::MatchedEffects
+                }
+                _ => FakeReplayStatus::Interrupted { remaining },
+            }
+        };
+        FakeReplayReport { invocation, status }
     }
 
     fn invoke_inner(
@@ -135,7 +261,7 @@ impl<'program> FakeOutputRoot<'program> {
         arguments: Vec<ScalarValue>,
         limits: RuntimeLimits,
         poll: &dyn Fn() -> Option<ControlExit>,
-        fixture: &[FakeOutputOutcome],
+        fixture: OutputFixture<'_>,
         max_effects: usize,
     ) -> FakeOutputReport {
         if let Some(reason) = poll() {
@@ -199,10 +325,48 @@ fn control_error(reason: ControlExit) -> FakeOutputError {
     FakeOutputError::Invocation(InvokeError::Control(reason))
 }
 
-/// Concrete private adapter: no payload retention, no files, console,
+/// Separate modes with no fallback. Both are borrowed and immutable.
+#[derive(Clone, Copy)]
+enum OutputFixture<'fixture> {
+    Outcomes(&'fixture [FakeOutputOutcome]),
+    Replay(&'fixture [FakeReplayStep<'fixture>]),
+}
+
+impl OutputFixture<'_> {
+    fn len(self) -> usize {
+        match self {
+            Self::Outcomes(steps) => steps.len(),
+            Self::Replay(steps) => steps.len(),
+        }
+    }
+
+    fn is_replay(self) -> bool {
+        matches!(self, Self::Replay(_))
+    }
+
+    fn outcome_at(self, index: usize, text: &str) -> Result<FakeOutputOutcome, FakeOutputError> {
+        match self {
+            Self::Outcomes(steps) => steps.get(index).copied().ok_or(FakeOutputError::MissingFixture),
+            Self::Replay(steps) => {
+                let sequence = index + 1;
+                let step = steps.get(index).ok_or(FakeOutputError::Replay(
+                    FakeReplayError::Exhausted { sequence },
+                ))?;
+                if step.expected_output != text {
+                    return Err(FakeOutputError::Replay(FakeReplayError::Mismatch {
+                        sequence,
+                    }));
+                }
+                Ok(step.outcome)
+            }
+        }
+    }
+}
+
+/// Concrete private adapter: no actual payload retention, files, console,
 /// network, arbitrary callbacks for dispatch, or alternative real host.
 pub(crate) struct FakeOutputHost<'fixture> {
-    fixture: &'fixture [FakeOutputOutcome],
+    fixture: OutputFixture<'fixture>,
     max_effects: usize,
     poll: &'fixture dyn Fn() -> Option<ControlExit>,
     receipts: Vec<FakeOutputReceipt>,
@@ -211,7 +375,7 @@ pub(crate) struct FakeOutputHost<'fixture> {
 
 impl<'fixture> FakeOutputHost<'fixture> {
     fn new(
-        fixture: &'fixture [FakeOutputOutcome],
+        fixture: OutputFixture<'fixture>,
         max_effects: usize,
         poll: &'fixture dyn Fn() -> Option<ControlExit>,
     ) -> Result<Self, FakeOutputError> {
@@ -240,7 +404,7 @@ impl<'fixture> FakeOutputHost<'fixture> {
 }
 
 impl RuntimeHost for FakeOutputHost<'_> {
-    fn emit_output(&mut self, _text: &str) -> Result<(), String> {
+    fn emit_output(&mut self, text: &str) -> Result<(), String> {
         if self.stop.is_some() {
             return Err("simulated output already stopped".into());
         }
@@ -250,12 +414,27 @@ impl RuntimeHost for FakeOutputHost<'_> {
             return self.stop(control_error(reason));
         }
         let index = self.receipts.len();
+        // An extra strict-replay request is divergence, even if its dispatch
+        // would also exceed the effect quota. Neither case starts an effect.
+        if self.fixture.is_replay() && index >= self.fixture.len() {
+            return self.stop(FakeOutputError::Replay(FakeReplayError::Exhausted {
+                sequence: index + 1,
+            }));
+        }
         if index >= self.max_effects {
             return self.stop(FakeOutputError::EffectBudgetExceeded);
         }
-        let Some(&outcome) = self.fixture.get(index) else {
-            return self.stop(FakeOutputError::MissingFixture);
+        let outcome = match self.fixture.outcome_at(index, text) {
+            Ok(outcome) => outcome,
+            Err(error) => return self.stop(error),
         };
+        // Comparing bounded text may take time. Check again before replay
+        // dispatch; preserve original outcome-only checkpoint behavior.
+        if self.fixture.is_replay()
+            && let Some(reason) = (self.poll)()
+        {
+            return self.stop(control_error(reason));
+        }
 
         // Only this push models dispatch: the script contains outcomes, not
         // real operations. Preserve the receipt before observing control.
@@ -284,7 +463,26 @@ mod tests {
     fn controlled_dispatch_refusal_has_no_receipt() {
         let fixture = [FakeOutputOutcome::Confirmed];
         let poll = || Some(ControlExit::Cancelled);
-        let mut host = FakeOutputHost::new(&fixture, 1, &poll).unwrap();
+        let mut host = FakeOutputHost::new(OutputFixture::Outcomes(&fixture), 1, &poll).unwrap();
+        assert!(host.emit_output("synthetic").is_err());
+        assert!(host.receipts.is_empty());
+        assert_eq!(host.stop, Some(control_error(ControlExit::Cancelled)));
+    }
+
+    #[test]
+    fn replay_checks_control_again_after_matching_before_dispatch() {
+        let steps = [FakeReplayStep {
+            sequence: 1,
+            expected_output: "synthetic",
+            outcome: FakeOutputOutcome::Confirmed,
+        }];
+        let calls = Cell::new(0);
+        let poll = || {
+            let prev = calls.get();
+            calls.set(prev + 1);
+            (prev > 0).then_some(ControlExit::Cancelled)
+        };
+        let mut host = FakeOutputHost::new(OutputFixture::Replay(&steps), 1, &poll).unwrap();
         assert!(host.emit_output("synthetic").is_err());
         assert!(host.receipts.is_empty());
         assert_eq!(host.stop, Some(control_error(ControlExit::Cancelled)));
@@ -303,7 +501,7 @@ mod tests {
                 calls.set(prev + 1);
                 (prev > 0).then_some(ControlExit::Cancelled)
             };
-            let mut host = FakeOutputHost::new(&fixture, 2, &poll).unwrap();
+            let mut host = FakeOutputHost::new(OutputFixture::Outcomes(&fixture), 2, &poll).unwrap();
             assert!(host.emit_output("synthetic").is_err());
             assert_eq!(host.stop, Some(control_error(ControlExit::Cancelled)));
             assert_eq!(
