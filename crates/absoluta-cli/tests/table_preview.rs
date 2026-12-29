@@ -24,7 +24,7 @@ fn inspects_new_table_syntax_without_executing() {
 
 #[test]
 fn table_execution_and_simulation_remain_blocked() {
-    for command in ["check", "run", "simulate"] {
+    for command in ["run", "simulate"] {
         let output = invoke(command, PREVIEW);
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -66,4 +66,12 @@ fn reports_column_errors_before_execution_gate_or_host() {
             assert!(output.stdout.is_empty(), "{command}");
         }
     }
+}
+
+#[test]
+fn table_preview_passes_static_check_without_running() {
+    let output = invoke("check", PREVIEW);
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(output.stdout.as_slice(), b"Check OK\n");
 }

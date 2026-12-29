@@ -295,3 +295,17 @@ fn static_check_reports_ai_without_execution_or_provider_configuration() {
     assert!(!String::from_utf8_lossy(&out.stdout).contains("SYNTHETIC_KEY"));
     d.no_real_effects();
 }
+
+#[test]
+fn static_check_with_policy_still_denies_missing_permissions() {
+    let d = TestDir::new();
+    fs::write(
+        d.0.join("policy.toml"),
+        "policy_version = 1\n[console]\nwrite = true\n",
+    )
+    .unwrap();
+    let out = d.run(&["check", "prog.abs", "--policy", "policy.toml"]);
+    assert_eq!(out.status.code(), Some(4), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("ABS-CAP-001"));
+    d.no_real_effects();
+}
