@@ -121,7 +121,13 @@ impl<'program> FakeOutputRoot<'program> {
         fixture: &[FakeOutputOutcome],
         max_effects: usize,
     ) -> FakeOutputReport {
-        self.invoke_inner(arguments, limits, &|| control.reason(), fixture, max_effects)
+        self.invoke_inner(
+            arguments,
+            limits,
+            &|| control.reason(),
+            fixture,
+            max_effects,
+        )
     }
 
     fn invoke_inner(
@@ -286,7 +292,10 @@ mod tests {
 
     #[test]
     fn cancellation_observed_after_dispatch_preserves_even_unknown_receipt() {
-        for outcome in [FakeOutputOutcome::Confirmed, FakeOutputOutcome::UnknownOutcome] {
+        for outcome in [
+            FakeOutputOutcome::Confirmed,
+            FakeOutputOutcome::UnknownOutcome,
+        ] {
             let fixture = [outcome, FakeOutputOutcome::Confirmed];
             let calls = Cell::new(0);
             let poll = || {
@@ -297,7 +306,13 @@ mod tests {
             let mut host = FakeOutputHost::new(&fixture, 2, &poll).unwrap();
             assert!(host.emit_output("synthetic").is_err());
             assert_eq!(host.stop, Some(control_error(ControlExit::Cancelled)));
-            assert_eq!(host.receipts, [FakeOutputReceipt { sequence: 1, outcome }]);
+            assert_eq!(
+                host.receipts,
+                [FakeOutputReceipt {
+                    sequence: 1,
+                    outcome
+                }]
+            );
             assert!(host.emit_output("never dispatched").is_err());
             assert_eq!(host.receipts.len(), 1);
         }
