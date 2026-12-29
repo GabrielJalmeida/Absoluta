@@ -135,7 +135,8 @@ impl<'program> PureBundle<'program> {
         arguments: Vec<ScalarValue>,
         limits: RuntimeLimits,
     ) -> Result<ScalarReturn, InvokeError> {
-        self.invoke_inner(entrypoint, arguments, limits, None).outcome
+        self.invoke_inner(entrypoint, arguments, limits, None)
+            .outcome
     }
 
     /// Controlled local invocation. The operator creates an absolute
