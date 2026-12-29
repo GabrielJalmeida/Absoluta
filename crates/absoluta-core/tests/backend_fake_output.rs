@@ -60,9 +60,18 @@ fn grants_only_output_and_pure_bundle_remains_deny_all() {
         Err(InvokeError::Contract(ContractError::ForeignFunction))
     ));
     for (source, effect) in [
-        ("fn read_input():\n    ask int n\n    return n", Effect::ConsoleRead),
-        ("fn get_text():\n    return read(\"synthetic.txt\")", Effect::FileRead),
-        ("fn save_text():\n    save \"synthetic\" to: \"out.txt\"", Effect::FileWriteNew),
+        (
+            "fn read_input():\n    ask int n\n    return n",
+            Effect::ConsoleRead,
+        ),
+        (
+            "fn get_text():\n    return read(\"synthetic.txt\")",
+            Effect::FileRead,
+        ),
+        (
+            "fn save_text():\n    save \"synthetic\" to: \"out.txt\"",
+            Effect::FileWriteNew,
+        ),
     ] {
         let program = checked(source);
         assert!(matches!(
@@ -99,12 +108,8 @@ fn scope_is_transitive_but_top_level_and_unrelated_effects_are_not_run() {
 #[test]
 fn confirmed_effects_have_order_and_fresh_effect_and_byte_budgets() {
     let program = checked(TWO_SHOWS);
-    let root = FakeOutputRoot::new(
-        &program,
-        &program.functions()[0],
-        FakeOutputGrant::Allow,
-    )
-    .unwrap();
+    let root =
+        FakeOutputRoot::new(&program, &program.functions()[0], FakeOutputGrant::Allow).unwrap();
     for n in [3, 7] {
         let report = root.invoke(
             vec![ScalarValue::Int(n)],
@@ -124,25 +129,35 @@ fn confirmed_effects_have_order_and_fresh_effect_and_byte_budgets() {
 #[test]
 fn quota_fixture_and_byte_denials_do_not_create_new_receipts() {
     let program = checked(TWO_SHOWS);
-    let root = FakeOutputRoot::new(
-        &program,
-        &program.functions()[0],
-        FakeOutputGrant::Allow,
-    )
-    .unwrap();
+    let root =
+        FakeOutputRoot::new(&program, &program.functions()[0], FakeOutputGrant::Allow).unwrap();
     let limits = RuntimeLimits::default();
     let outcomes = [OK, OK];
     for (fixture, max_effects, limits, error) in [
-        (&outcomes[..], 1, limits, FakeOutputError::EffectBudgetExceeded),
+        (
+            &outcomes[..],
+            1,
+            limits,
+            FakeOutputError::EffectBudgetExceeded,
+        ),
         (&outcomes[..1], 2, limits, FakeOutputError::MissingFixture),
         (
             &outcomes[..],
             2,
-            RuntimeLimits { max_output_bytes: 2, ..limits },
+            RuntimeLimits {
+                max_output_bytes: 2,
+                ..limits
+            },
             FakeOutputError::Invocation(InvokeError::Runtime(DiagnosticCode::RuntimeLimit)),
         ),
     ] {
-        let report = root.invoke(vec![ScalarValue::Int(3)], limits, control(), fixture, max_effects);
+        let report = root.invoke(
+            vec![ScalarValue::Int(3)],
+            limits,
+            control(),
+            fixture,
+            max_effects,
+        );
         assert_eq!(report.outcome, Err(error));
         assert_eq!(report.receipts, [receipt(1, OK)]);
         assert!(report.usage.is_some());
@@ -155,15 +170,14 @@ fn quota_fixture_and_byte_denials_do_not_create_new_receipts() {
 #[test]
 fn known_and_unknown_outcomes_keep_earlier_receipts_and_stop_flow() {
     let program = checked("fn sample(int n) -> int:\n    show n\n    show n\n    show n\n    n");
-    let root = FakeOutputRoot::new(
-        &program,
-        &program.functions()[0],
-        FakeOutputGrant::Allow,
-    )
-    .unwrap();
+    let root =
+        FakeOutputRoot::new(&program, &program.functions()[0], FakeOutputGrant::Allow).unwrap();
     for (outcome, error) in [
         (FakeOutputOutcome::FailedKnown, FakeOutputError::FailedKnown),
-        (FakeOutputOutcome::UnknownOutcome, FakeOutputError::UnknownOutcome),
+        (
+            FakeOutputOutcome::UnknownOutcome,
+            FakeOutputError::UnknownOutcome,
+        ),
     ] {
         let report = root.invoke(
             vec![ScalarValue::Int(3)],
@@ -181,12 +195,8 @@ fn known_and_unknown_outcomes_keep_earlier_receipts_and_stop_flow() {
 #[test]
 fn confirmed_receipt_survives_later_runtime_failure() {
     let program = checked("fn sample(int n) -> int:\n    show n\n    n * 2");
-    let root = FakeOutputRoot::new(
-        &program,
-        &program.functions()[0],
-        FakeOutputGrant::Allow,
-    )
-    .unwrap();
+    let root =
+        FakeOutputRoot::new(&program, &program.functions()[0], FakeOutputGrant::Allow).unwrap();
     let report = root.invoke(
         vec![ScalarValue::Int(i64::MAX)],
         RuntimeLimits::default(),
@@ -207,12 +217,8 @@ fn confirmed_receipt_survives_later_runtime_failure() {
 #[test]
 fn preflight_rejects_invalid_arguments_fixture_bounds_and_control() {
     let program = checked(TWO_SHOWS);
-    let root = FakeOutputRoot::new(
-        &program,
-        &program.functions()[0],
-        FakeOutputGrant::Allow,
-    )
-    .unwrap();
+    let root =
+        FakeOutputRoot::new(&program, &program.functions()[0], FakeOutputGrant::Allow).unwrap();
     let limits = RuntimeLimits::default();
     let report = root.invoke(vec![], limits, control(), &[OK], 1);
     assert!(matches!(
@@ -225,8 +231,13 @@ fn preflight_rejects_invalid_arguments_fixture_bounds_and_control() {
     assert_eq!(report.usage, None);
     let oversized = [OK; MAX_FAKE_OUTPUT_EFFECTS + 1];
     for (fixture, max_effects) in [(&oversized[..], 1), (&oversized[..1], oversized.len())] {
-        let report =
-            root.invoke(vec![ScalarValue::Int(3)], limits, control(), fixture, max_effects);
+        let report = root.invoke(
+            vec![ScalarValue::Int(3)],
+            limits,
+            control(),
+            fixture,
+            max_effects,
+        );
         assert_eq!(report.outcome, Err(FakeOutputError::FixtureLimit));
         assert_eq!(report.usage, None);
         assert!(report.receipts.is_empty());
@@ -242,7 +253,9 @@ fn preflight_rejects_invalid_arguments_fixture_bounds_and_control() {
     );
     assert_eq!(
         report.outcome,
-        Err(FakeOutputError::Invocation(InvokeError::Control(ControlExit::Cancelled)))
+        Err(FakeOutputError::Invocation(InvokeError::Control(
+            ControlExit::Cancelled
+        )))
     );
     assert_eq!(report.usage, None);
     assert!(report.receipts.is_empty());
@@ -251,18 +264,18 @@ fn preflight_rejects_invalid_arguments_fixture_bounds_and_control() {
 #[test]
 fn eight_simulated_invocations_do_not_share_receipts_or_fixture_positions() {
     let program = checked(TWO_SHOWS);
-    let root = FakeOutputRoot::new(
-        &program,
-        &program.functions()[0],
-        FakeOutputGrant::Allow,
-    )
-    .unwrap();
+    let root =
+        FakeOutputRoot::new(&program, &program.functions()[0], FakeOutputGrant::Allow).unwrap();
     std::thread::scope(|scope| {
         let root = &root;
         let handles: Vec<_> = (0..8)
             .map(|n| {
                 scope.spawn(move || {
-                    let effect = if n % 2 == 0 { OK } else { FakeOutputOutcome::UnknownOutcome };
+                    let effect = if n % 2 == 0 {
+                        OK
+                    } else {
+                        FakeOutputOutcome::UnknownOutcome
+                    };
                     root.invoke(
                         vec![ScalarValue::Int(n)],
                         RuntimeLimits::default(),
@@ -275,7 +288,11 @@ fn eight_simulated_invocations_do_not_share_receipts_or_fixture_positions() {
             .collect();
         for (n, handle) in (0..8).zip(handles) {
             let report = handle.join().unwrap();
-            let effect = if n % 2 == 0 { OK } else { FakeOutputOutcome::UnknownOutcome };
+            let effect = if n % 2 == 0 {
+                OK
+            } else {
+                FakeOutputOutcome::UnknownOutcome
+            };
             let expected = if n % 2 == 0 {
                 Ok(integer(n))
             } else {
