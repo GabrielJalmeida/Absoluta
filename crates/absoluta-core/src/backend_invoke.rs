@@ -1,11 +1,11 @@
-//! Experimental E2a local invocation of a checked, effect-free artifact.
+//! Experimental E2b local invocation of checked, effect-free entrypoints.
 //!
 //! Trusted Rust callers supply a checked program and an explicit allowlist.
 //! No source, name from a request, host, grant, wire format or stable ABI.
-//! Admission deliberately covers the WHOLE artifact, not just the entrypoint.
+//! Admission analyzes each allowlisted root and its potential callees.
 
 use crate::backend_contract::{ContractError, ScalarContract, ScalarReturn, ScalarValue};
-use crate::effects::analyze_all_effects;
+use crate::effects::analyze_function_effects;
 use crate::interpreter::execute_scalar_function;
 use crate::{CheckedFunction, CheckedProgram, DiagnosticCode, Effect, RuntimeLimits};
 
@@ -53,9 +53,10 @@ impl PureEntrypoint<'_> {
 }
 
 impl<'program> PureBundle<'program> {
-    /// Trusted local admission. Reject all potential external effects,
-    /// including unused declarations and top-level code. E2b will investigate
-    /// per-root analysis; no effect grants exist in this prototype.
+    /// Trusted local admission. Reject every potential effect reachable
+    /// from an allowlisted root, including conditional and transitive effects.
+    /// Unrelated declarations and the skipped top level are not callable
+    /// through this boundary. No effect grants exist in this prototype.
     pub fn new(
         program: &'program CheckedProgram,
         allowed: &[&CheckedFunction],
@@ -63,18 +64,17 @@ impl<'program> PureBundle<'program> {
         program
             .require_non_table_execution()
             .map_err(|error| InvokeError::UnsupportedProgram(error.code))?;
-        let effects =
-            analyze_all_effects(program).map_err(|error| InvokeError::Analysis(error.code))?;
-        if let Some(requirement) = effects.first() {
-            return Err(InvokeError::PotentialEffect(requirement.effect));
-        }
-
         let mut contracts = vec![None; program.functions().len()];
         for function in allowed {
             let contract = ScalarContract::from_checked(program, function)?;
             let slot = &mut contracts[function.id().index()];
             if slot.is_some() {
                 return Err(InvokeError::DuplicateEntrypoint);
+            }
+            let effects = analyze_function_effects(program, function)
+                .map_err(|error| InvokeError::Analysis(error.code))?;
+            if let Some(requirement) = effects.first() {
+                return Err(InvokeError::PotentialEffect(requirement.effect));
             }
             *slot = Some(contract);
         }

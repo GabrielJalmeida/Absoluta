@@ -1,11 +1,13 @@
 # B02 — Bundle verificado e invocação
 
-**Status: E2a PoC local experimental implementada, condicionada à CI;
-E2b PROPOSTO; não homologado como API pública.** Data: 29/12/2026.
-Ver [relatório E2a](../../backend/F6C_2_PURE_INVOCATION.md).
-A restrição temporária de artefato inteiro, allowlist estática de
-referências e host deny-all são o recorte técnico da PoC; sem novas
-decisões de sintaxe ou efeitos.
+**Status: E2a integrada (PR #25); E2b PoC por raiz em validação;
+não homologado como API pública.** Data: 29/12/2026.
+Ver [relatório E2a](../../backend/F6C_2_PURE_INVOCATION.md) e
+[relatório E2b](../../backend/F6C_2B_ROOT_EFFECTS.md).
+A restrição temporária de artefato inteiro é substituída na engine por
+preflight por raiz allowlistada. O host continua deny-all e a restrição
+de tabela/documento/IA permanece global; sem novas decisões de sintaxe
+ou concessão de efeitos.
 Base: a16acfc7. Sem nova sintaxe, efeito, rede ou dependência.
 
 ## Problema
@@ -27,8 +29,11 @@ invisível à análise existente; expô-la via HTTP seria um erro de autoridade.
 - Instanciar frame, budgets e estado por chamada. Separar avaliação de
   argumentos no caller do frame com valores owned, preservando cobrança,
   ordem de avaliação, restore e retorno do caminho CLI. Não executar topo.
-- E2b: análise por raiz, deny-before-effect e integração com host fake;
-  não permitir porta real nem converter um modo de checagem em grant.
+- E2b: análise conservadora de cada raiz allowlistada, incluindo chamadas
+  indiretas, argumentos e ramos potenciais. O host privado inerte e deny-all
+  de E2a permanece ativo; nenhuma porta real ou grant. Topo não executado,
+  declarações independentes não admissionam efeitos à raiz. Uma raiz
+  efetiva rejeita toda a construção da allowlist.
 - Loader (posterior) rejeita statements executáveis de topo. Teste de
   engine demonstra que topo não roda; não confundir com admissão de serviço.
 

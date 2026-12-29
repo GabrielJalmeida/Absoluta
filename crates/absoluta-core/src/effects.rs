@@ -5,7 +5,9 @@
 
 use std::collections::VecDeque;
 
-use crate::checker::{CheckedExpr, CheckedExprKind, CheckedProgram, CheckedStmt, CheckedStmtKind};
+use crate::checker::{
+    CheckedExpr, CheckedExprKind, CheckedFunction, CheckedProgram, CheckedStmt, CheckedStmtKind,
+};
 use crate::diag::{Diagnostic, DiagnosticCode};
 use crate::intent::{Builtin, Effect, ask_effects};
 use crate::resolve::FunctionId;
@@ -15,7 +17,7 @@ use crate::table::TableTarget;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Condition {
-    /// A syntactically unconditional route from the top-level code.
+    /// A syntactically unconditional route from the selected analysis root.
     /// Runtime errors, limits and other failures may still prevent execution.
     Always,
     /// The operation may be reached, e.g. in a branch, loop or short circuit.
@@ -113,21 +115,33 @@ pub(crate) fn analyze_effects_with_calls(
         TableTarget,
     ) -> Result<(), Diagnostic>,
 ) -> Result<Vec<Requirement>, Diagnostic> {
-    analyze_effects_inner(program, false, visit_call)
+    analyze_effects_inner(program, None, visit_call)
 }
 
-/// Conservative admission for the E2a local invocation prototype. Include
-/// every declaration (even unreachable from top level) and all top-level
-/// code. This is intentionally stricter than ordinary execution preflight.
-pub(crate) fn analyze_all_effects(
+/// E2b: analyze one verified function and all its potential callees, without
+/// evaluating or traversing the top level or unrelated declarations.
+/// This is a requirements report, never an effect grant.
+pub(crate) fn analyze_function_effects(
     program: &CheckedProgram,
+    function: &CheckedFunction,
 ) -> Result<Vec<Requirement>, Diagnostic> {
-    analyze_effects_inner(program, true, |_, _, _, _, _| Ok(()))
+    if !program
+        .functions()
+        .get(function.id().index())
+        .is_some_and(|member| std::ptr::eq(member, function))
+    {
+        return Err(Diagnostic::error(
+            DiagnosticCode::InternalError,
+            "foreign effect analysis root",
+            None,
+        ));
+    }
+    analyze_effects_inner(program, Some(function), |_, _, _, _, _| Ok(()))
 }
 
 fn analyze_effects_inner(
     program: &CheckedProgram,
-    include_all_functions: bool,
+    root: Option<&CheckedFunction>,
     visit_call: impl FnMut(
         Option<FunctionId>,
         Builtin,
@@ -144,11 +158,10 @@ fn analyze_effects_inner(
         pending: VecDeque::new(),
     };
 
-    analysis.block(program.statements(), Condition::Always)?;
-    if include_all_functions {
-        for function in program.functions() {
-            analysis.call(function.id(), Condition::May, function.span())?;
-        }
+    if let Some(function) = root {
+        analysis.call(function.id(), Condition::Always, function.span())?;
+    } else {
+        analysis.block(program.statements(), Condition::Always)?;
     }
 
     while let Some((id, condition)) = analysis.pending.pop_front() {
@@ -473,6 +486,59 @@ mod tests {
             .iter()
             .map(|requirement| (requirement.effect, requirement.condition))
             .collect()
+    }
+
+    #[test]
+    fn function_root_distinguishes_direct_and_conditional_requirements() {
+        let text = "fn hidden():\n    ask int n\n    return n\nfn conditional(flag):\n    if flag:\n        return hidden()\n    return 0\nfn both() -> int:\n    conditional(false) + hidden()\nfn pure() -> int:\n    7\nshow 9";
+        let source =
+            SourceFile::from_bytes(FileId::new(1), "test.abs".into(), text.as_bytes().to_vec())
+                .unwrap();
+        let program =
+            check_program(resolve_program(lower_program(parse_program(&source).unwrap())).unwrap())
+                .unwrap();
+        for (index, condition) in [
+            (0, Condition::Always),
+            (1, Condition::May),
+            (2, Condition::Always),
+        ] {
+            let requirements =
+                analyze_function_effects(&program, &program.functions()[index]).unwrap();
+            assert_eq!(requirements.len(), 1);
+            assert_eq!(requirements[0].effect, Effect::ConsoleRead);
+            assert_eq!(requirements[0].condition, condition);
+        }
+        assert!(
+            analyze_function_effects(&program, &program.functions()[3])
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            analyze_effects(&program).unwrap()[0].effect,
+            Effect::ConsoleWrite
+        );
+    }
+
+    #[test]
+    fn function_root_rejects_a_foreign_checked_declaration() {
+        let compile = || {
+            let source = SourceFile::from_bytes(
+                FileId::new(1),
+                "test.abs".into(),
+                b"fn f() -> int:\n    7".to_vec(),
+            )
+            .unwrap();
+            check_program(resolve_program(lower_program(parse_program(&source).unwrap())).unwrap())
+                .unwrap()
+        };
+        let program = compile();
+        let foreign = compile();
+        assert_eq!(
+            analyze_function_effects(&program, &foreign.functions()[0])
+                .unwrap_err()
+                .code,
+            DiagnosticCode::InternalError
+        );
     }
 
     #[test]

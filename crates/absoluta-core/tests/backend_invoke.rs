@@ -1,4 +1,4 @@
-//! E2a local-only invocation. Every fixture and value is synthetic.
+//! E2a/E2b local-only invocation. Every fixture and value is synthetic.
 
 use absoluta_core::backend_contract::{ContractError, ScalarKind, ScalarReturn, ScalarValue};
 use absoluta_core::backend_invoke::{InvokeError, PureBundle, PureEntrypoint};
@@ -200,7 +200,7 @@ fn rejects_unsupported_compound_entrypoint_signature() {
 }
 
 #[test]
-fn rejects_unused_effects_even_if_legacy_preflight_is_empty() {
+fn admits_pure_roots_but_rejects_unused_effects_if_allowlisted() {
     for (declaration, effect) in [
         ("fn hidden():\n    show 9", Effect::ConsoleWrite),
         ("fn hidden():\n    ask int n", Effect::ConsoleRead),
@@ -215,10 +215,24 @@ fn rejects_unused_effects_even_if_legacy_preflight_is_empty() {
     ] {
         let program = checked(&format!("{MULTIPLY}{declaration}"));
         assert!(analyze_effects(&program).unwrap().is_empty());
+        let pure = &program.functions()[0];
+        let hidden = &program.functions()[1];
+        let bundle = PureBundle::new(&program, &[pure]).unwrap();
+        let entry = bundle.entrypoint(pure).unwrap();
+        assert_eq!(
+            bundle.invoke(&entry, pair(6, 7), RuntimeLimits::default()),
+            Ok(integer(42))
+        );
         assert!(matches!(
-            PureBundle::new(&program, &[&program.functions()[0]]),
-            Err(InvokeError::PotentialEffect(actual)) if actual == effect
+            bundle.entrypoint(hidden),
+            Err(InvokeError::NotAllowlisted)
         ));
+        for allowed in [vec![hidden], vec![pure, hidden], vec![hidden, pure]] {
+            assert!(matches!(
+                PureBundle::new(&program, &allowed),
+                Err(InvokeError::PotentialEffect(actual)) if actual == effect
+            ));
+        }
     }
 }
 
@@ -235,12 +249,32 @@ fn rejects_indirect_conditional_and_short_circuit_effects() {
 }
 
 #[test]
-fn denies_top_level_effect_even_though_invocation_never_runs_top_level() {
+fn skips_top_level_effect_without_granting_authority() {
     let program = checked(&format!("{MULTIPLY}show 9"));
-    assert!(matches!(
-        PureBundle::new(&program, &[&program.functions()[0]]),
-        Err(InvokeError::PotentialEffect(Effect::ConsoleWrite))
-    ));
+    assert_eq!(
+        analyze_effects(&program).unwrap()[0].effect,
+        Effect::ConsoleWrite
+    );
+    let pure = &program.functions()[0];
+    let bundle = PureBundle::new(&program, &[pure]).unwrap();
+    let entry = bundle.entrypoint(pure).unwrap();
+    assert_eq!(
+        bundle.invoke(&entry, pair(6, 7), RuntimeLimits::default()),
+        Ok(integer(42))
+    );
+}
+
+#[test]
+fn rejects_effects_in_arguments_and_after_a_return() {
+    let program = checked(
+        "fn hidden():\n    ask int n\n    return n\nfn pass(int n) -> int:\n    n\nfn caller() -> int:\n    pass(hidden())\nfn late():\n    return 7\n    show 9",
+    );
+    for (index, effect) in [(2, Effect::ConsoleRead), (3, Effect::ConsoleWrite)] {
+        assert!(matches!(
+            PureBundle::new(&program, &[&program.functions()[index]]),
+            Err(InvokeError::PotentialEffect(actual)) if actual == effect
+        ));
+    }
 }
 
 #[test]
