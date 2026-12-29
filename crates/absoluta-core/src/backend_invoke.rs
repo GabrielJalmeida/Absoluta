@@ -147,17 +147,12 @@ impl<'program> PureBundle<'program> {
             return Err(InvokeError::Control(reason));
         }
         let arguments = entrypoint.contract.prepare_arguments(arguments, &limits)?;
-        let value = execute_scalar_function(
-            self.program,
-            entrypoint.function,
-            arguments,
-            limits,
-            poll,
-        )
-        .map_err(|error| match error {
-            ScalarExecutionError::Runtime(error) => InvokeError::Runtime(error.code),
-            ScalarExecutionError::Control(reason) => InvokeError::Control(reason),
-        })?;
+        let value =
+            execute_scalar_function(self.program, entrypoint.function, arguments, limits, poll)
+                .map_err(|error| match error {
+                    ScalarExecutionError::Runtime(error) => InvokeError::Runtime(error.code),
+                    ScalarExecutionError::Control(reason) => InvokeError::Control(reason),
+                })?;
         let result = entrypoint.contract.validate_return(value, &limits)?;
         if let Some(reason) = poll.and_then(|poll| poll()) {
             return Err(InvokeError::Control(reason));
