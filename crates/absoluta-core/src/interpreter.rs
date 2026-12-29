@@ -1972,10 +1972,9 @@ mod tests {
         let source =
             SourceFile::from_bytes(FileId::new(1), "test.abs".into(), text.as_bytes().to_vec())
                 .unwrap();
-        let program = check_program(
-            resolve_program(lower_program(parse_program(&source).unwrap())).unwrap(),
-        )
-        .unwrap();
+        let program =
+            check_program(resolve_program(lower_program(parse_program(&source).unwrap())).unwrap())
+                .unwrap();
         let function = &program.functions()[0];
         let polls = std::cell::Cell::new(0);
         let poll = || {
