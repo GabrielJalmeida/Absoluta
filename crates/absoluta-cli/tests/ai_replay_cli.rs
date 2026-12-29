@@ -236,7 +236,6 @@ fn no_implicit_replay_or_live_execution() {
     let d = TestDir::new();
     for args in [
         vec!["run", "prog.abs"],
-        vec!["check", "prog.abs"],
         vec!["simulate", "prog.abs"],
         vec!["prog.abs"],
     ] {
@@ -274,5 +273,25 @@ fn policy_remains_a_ceiling_not_an_ai_grant() {
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(report["ai_replay"]["calls"], 0);
     assert!(report["file_records"].as_array().unwrap().is_empty());
+    d.no_real_effects();
+}
+
+#[test]
+fn static_check_reports_ai_without_execution_or_provider_configuration() {
+    let d = TestDir::new();
+    let configured = d.run(&["set", "ai", "gemini"]);
+    assert!(configured.status.success());
+    fs::write(d.0.join("absoluta/ai-profile.toml"), b"invalid TOML").unwrap();
+    let out = d.run(&["check", "prog.abs", "--format", "json"]);
+    assert!(out.status.success(), "{out:?}");
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(
+        report["requirements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["kind"] == "ai.invoke" && r["target"] == "classify@1")
+    );
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("SYNTHETIC_KEY"));
     d.no_real_effects();
 }
