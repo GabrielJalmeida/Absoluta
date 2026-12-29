@@ -164,9 +164,9 @@ Use apenas dados de teste e projetos confiáveis: execução experimental não �
 | Comando | Uso |
 |---|---|
 | `absoluta programa.abs` / `absoluta run programa.abs` | Executar |
-| `absoluta check programa.abs` | Verificar sem executar (build padrão não habilita análise de execução real de arquivos) |
+| `absoluta check programa.abs` | Verificar tipos e requisitos de efeitos sem executar, inclusive programas experimentais com arquivos e IA |
 | `absoluta simulate programa.abs --with fixture.toml` | Simular efeitos |
-| `absoluta check programa.abs --format json` | Diagnósticos estruturados |
+| `absoluta check programa.abs --format json` | Diagnósticos estruturados e requisitos de efeitos potenciais |
 | `absoluta --help` / `absoluta --version` | Comandos e versão |
 | `absoluta tokens programa.abs` / `ast` / `lowered` | Inspeção de desenvolvimento |
 

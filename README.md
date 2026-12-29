@@ -166,9 +166,9 @@ Use only test data and trusted projects: experimental execution is not a sandbox
 | Command | Purpose |
 |---|---|
 | `absoluta program.abs` / `absoluta run program.abs` | Run a program |
-| `absoluta check program.abs` | Check without execution (standard builds do not enable analysis for real filesystem execution) |
+| `absoluta check program.abs` | Check types and effect requirements without executing, even for experimental filesystem and AI programs |
 | `absoluta simulate program.abs --with fixture.toml` | Simulate effects |
-| `absoluta check program.abs --format json` | Structured diagnostics |
+| `absoluta check program.abs --format json` | Structured diagnostics and potential effect requirements |
 | `absoluta --help` / `absoluta --version` | Commands and version |
 | `absoluta tokens program.abs` / `ast` / `lowered` | Developer inspection |
 
