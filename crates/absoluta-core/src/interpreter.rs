@@ -1,3 +1,4 @@
+use crate::backend_control::ControlExit;
 use crate::checker::{
     CheckedExpr, CheckedExprKind, CheckedFunction, CheckedProgram, CheckedStmt, CheckedStmtKind,
 };
@@ -60,6 +61,29 @@ enum Flow {
     Return(Value),
 }
 
+// A deliberately private hook. The evaluator still propagates its existing
+// Diagnostic type internally, but a latched control exit is never exported as
+// a language diagnostic or confused with an ordinary runtime limit.
+#[derive(Default)]
+struct EvaluationControl<'a> {
+    poll: Option<&'a dyn Fn() -> Option<ControlExit>>,
+    exit: Option<ControlExit>,
+}
+
+impl EvaluationControl<'_> {
+    fn checkpoint(&mut self, span: Span) -> Result<(), Diagnostic> {
+        if let Some(poll) = self.poll {
+            if self.exit.is_none() {
+                self.exit = poll();
+            }
+            if self.exit.is_some() {
+                return Err(limit_error("invocation interrupted", Some(span)));
+            }
+        }
+        Ok(())
+    }
+}
+
 struct Interpreter<'a, H: RuntimeHost> {
     program: &'a CheckedProgram,
     host: AuthorizedHost<'a, H>,
@@ -73,6 +97,7 @@ struct Interpreter<'a, H: RuntimeHost> {
     remaining_input_bytes: usize,
     remaining_list_items: usize,
     tables: TableRuntime,
+    control: EvaluationControl<'a>,
 }
 
 /// Compatibility entry point, granting only the existing console operations.
@@ -250,6 +275,12 @@ impl RuntimeHost for NoEffectsHost {
     }
 }
 
+#[derive(Debug)]
+pub(crate) enum ScalarExecutionError {
+    Runtime(Diagnostic),
+    Control(ControlExit),
+}
+
 /// Private evaluator entry used only after the bundle checks in backend_invoke.
 /// Allocate no top-level slots and do not execute top-level code.
 pub(crate) fn execute_scalar_function(
@@ -257,7 +288,8 @@ pub(crate) fn execute_scalar_function(
     function: &CheckedFunction,
     arguments: Vec<Value>,
     limits: RuntimeLimits,
-) -> Result<Value, Diagnostic> {
+    poll: Option<&dyn Fn() -> Option<ControlExit>>,
+) -> Result<Value, ScalarExecutionError> {
     let span = function.span();
     // Defense in depth: the caller's function must belong to this program.
     if !program
@@ -265,38 +297,20 @@ pub(crate) fn execute_scalar_function(
         .get(function.id().index())
         .is_some_and(|member| std::ptr::eq(member, function))
     {
-        return Err(internal_error("foreign invocation function", span));
+        return Err(ScalarExecutionError::Runtime(internal_error(
+            "foreign invocation function",
+            span,
+        )));
     }
     let mut adapter = NoEffectsHost;
     let host = AuthorizedHost::new(&mut adapter, CapabilitySet::none());
     let mut interpreter = Interpreter::new(program, host, limits, Vec::new());
-
-    // Charge the root call as an expression, then the frame and each
-    // materialized argument. Text input and subsequent copies share the
-    // same cumulative budget (no second, independent evaluator allowance).
-    let depth = descend(0, span)?;
-    interpreter.step(span)?;
-    let (mut slots, body_depth) =
-        interpreter.prepare_function_frame(function, arguments.len(), span, depth)?;
-    for (index, argument) in arguments.into_iter().enumerate() {
-        interpreter.step(span)?;
-        match &argument {
-            Value::Text(text) => charge_text(
-                text.len(),
-                limits.max_text_bytes,
-                &mut interpreter.remaining_text_bytes,
-                span,
-            )?,
-            Value::Int(_) | Value::Float(_) | Value::Bool(_) => {}
-            Value::Unit | Value::List(_) | Value::Table(_) | Value::Document(_) => {
-                return Err(internal_error("non-scalar invocation argument", span));
-            }
-        }
-        Interpreter::<NoEffectsHost>::push_function_argument(
-            function, &mut slots, index, argument, span,
-        )?;
+    interpreter.control.poll = poll;
+    let result = interpreter.scalar_call(function, arguments);
+    match interpreter.control.exit {
+        Some(reason) => Err(ScalarExecutionError::Control(reason)),
+        None => result.map_err(ScalarExecutionError::Runtime),
     }
-    interpreter.execute_function_frame(function, slots, span, body_depth)
 }
 
 impl<'a, H: RuntimeHost> Interpreter<'a, H> {
@@ -318,7 +332,41 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             remaining_input_bytes: limits.max_total_input_bytes.min(MAX_TOTAL_INPUT_BYTES),
             remaining_list_items: limits.max_total_list_items,
             tables: TableRuntime::new(TableLimits::default()),
+            control: EvaluationControl::default(),
         }
+    }
+
+    fn scalar_call(
+        &mut self,
+        function: &CheckedFunction,
+        arguments: Vec<Value>,
+    ) -> Result<Value, Diagnostic> {
+        let span = function.span();
+        // Charge the root call as an expression, then the frame and each
+        // materialized argument. All text shares one cumulative budget.
+        let depth = descend(0, span)?;
+        self.step(span)?;
+        let (mut slots, body_depth) =
+            self.prepare_function_frame(function, arguments.len(), span, depth)?;
+        for (index, argument) in arguments.into_iter().enumerate() {
+            self.step(span)?;
+            match &argument {
+                Value::Text(text) => charge_text(
+                    text.len(),
+                    self.limits.max_text_bytes,
+                    &mut self.remaining_text_bytes,
+                    span,
+                )?,
+                Value::Int(_) | Value::Float(_) | Value::Bool(_) => {}
+                Value::Unit | Value::List(_) | Value::Table(_) | Value::Document(_) => {
+                    return Err(internal_error("non-scalar invocation argument", span));
+                }
+            }
+            Self::push_function_argument(function, &mut slots, index, argument, span)?;
+        }
+        let value = self.execute_function_frame(function, slots, span, body_depth)?;
+        self.control.checkpoint(span)?;
+        Ok(value)
     }
 
     fn statement(&mut self, statement: &CheckedStmt, depth: usize) -> Result<Flow, Diagnostic> {
@@ -573,6 +621,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         // here. Never traverse a large unexecuted suffix just to clear slots.
         // Updates to outer slots persist; nested blocks clean their own slots.
         for statement in &statements[..executed] {
+            self.control.checkpoint(statement.span)?;
             if let CheckedStmtKind::Assignment {
                 slot,
                 action: AssignmentKind::Create,
@@ -736,6 +785,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             depth,
         }) = pending.pop()
         {
+            self.control.checkpoint(span)?;
             // Each suspended operation is completed before its enclosing
             // operation. Short circuit never visits its skipped right side.
             value = if matches!(op, BinaryOp::And | BinaryOp::Or) {
@@ -1213,6 +1263,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         span: Span,
         depth: usize,
     ) -> Result<(Vec<Option<Value>>, usize), Diagnostic> {
+        self.control.checkpoint(span)?;
         if argument_count != function.parameter_types().len()
             || argument_count > function.slot_types().len()
         {
@@ -1267,6 +1318,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         span: Span,
         body_depth: usize,
     ) -> Result<Value, Diagnostic> {
+        self.control.checkpoint(span)?;
         slots.resize_with(function.slot_types().len(), || None);
 
         let caller_slots = std::mem::replace(&mut self.slots, slots);
@@ -1424,6 +1476,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 )?;
 
                 for item in list.items() {
+                    self.control.checkpoint(span)?;
                     let copied = match item {
                         Value::Int(value) => Value::Int(*value),
                         Value::Float(value) => Value::Float(*value),
@@ -1542,6 +1595,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
     }
 
     fn step(&mut self, span: Span) -> Result<(), Diagnostic> {
+        self.control.checkpoint(span)?;
         charge(
             &mut self.remaining_steps,
             1,
@@ -1901,10 +1955,52 @@ mod tests {
                 &program.functions()[0],
                 vec![],
                 RuntimeLimits::default(),
+                None,
             )
             .unwrap_err();
-            assert_eq!(error.code, DiagnosticCode::CapabilityDenied);
+            assert!(matches!(
+                error,
+                ScalarExecutionError::Runtime(error)
+                    if error.code == DiagnosticCode::CapabilityDenied
+            ));
         }
+    }
+
+    #[test]
+    fn scalar_evaluator_observes_control_during_a_loop_and_recovers() {
+        let text = "fn total():\n    sum = 0\n    for n in [1, 2, 3, 4]:\n        sum = sum + n\n    return sum";
+        let source =
+            SourceFile::from_bytes(FileId::new(1), "test.abs".into(), text.as_bytes().to_vec())
+                .unwrap();
+        let program = check_program(
+            resolve_program(lower_program(parse_program(&source).unwrap())).unwrap(),
+        )
+        .unwrap();
+        let function = &program.functions()[0];
+        let polls = std::cell::Cell::new(0);
+        let poll = || {
+            let count = polls.get() + 1;
+            polls.set(count);
+            (count >= 12).then_some(ControlExit::Cancelled)
+        };
+        let error = execute_scalar_function(
+            &program,
+            function,
+            vec![],
+            RuntimeLimits::default(),
+            Some(&poll),
+        )
+        .unwrap_err();
+        assert!(matches!(
+            error,
+            ScalarExecutionError::Control(ControlExit::Cancelled)
+        ));
+        assert_eq!(polls.get(), 12);
+        assert_eq!(
+            execute_scalar_function(&program, function, vec![], RuntimeLimits::default(), None)
+                .unwrap(),
+            Value::Int(10)
+        );
     }
 
     #[test]
