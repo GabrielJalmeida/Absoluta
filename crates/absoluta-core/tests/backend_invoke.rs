@@ -23,7 +23,7 @@ fn checked(text: &str) -> CheckedProgram {
 }
 
 const MULTIPLY: &str = "fn multiply(int a, int b) -> int:\n    a * b\n";
-const STOCK: &str = "fn remaining(int quantity, int reserved) -> int:\n    local = quantity - reserved\n    return local\nfn available(int quantity, int reserved) -> bool:\n    remaining(quantity, reserved) > 0";
+const STOCK: &str = "fn remaining(int quantity, int reserved) -> int:\n    local = quantity - reserved\n    local\nfn available(int quantity, int reserved) -> bool:\n    remaining(quantity, reserved) > 0";
 
 fn integer(n: i64) -> ScalarReturn {
     ScalarReturn::Scalar(ScalarValue::Int(n))
@@ -225,7 +225,7 @@ fn rejects_unused_effects_even_if_legacy_preflight_is_empty() {
 #[test]
 fn rejects_indirect_conditional_and_short_circuit_effects() {
     let program = checked(
-        "fn hidden():\n    ask bool n\n    return n\nfn indirect() -> bool:\n    hidden()\nfn choose(bool cond) -> bool:\n    if cond:\n        return false and indirect()\n    else:\n        return false",
+        "fn hidden():\n    ask bool n\n    return n\nfn indirect() -> bool:\n    hidden()\nfn choose(cond):\n    if cond:\n        return false and indirect()\n    else:\n        return false",
     );
     assert!(analyze_effects(&program).unwrap().is_empty());
     assert!(matches!(
