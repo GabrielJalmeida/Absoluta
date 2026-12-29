@@ -1,43 +1,46 @@
 <p align="center">
-  <img src="tooling/vscode/absoluta-language/icons/absoluta-file.png" alt="Absoluta" width="64" height="64">
+  <img src="docs/media/absoluta-banner.webp" alt="Absoluta — titanium and gold emblem" width="100%">
 </p>
 
 <h1 align="center">Absoluta</h1>
 
 <p align="center"><strong>Write your intent. Stay in control.</strong></p>
-<p align="center">A Rust-built programming language for automation, data processing, and explicit AI.</p>
+<p align="center">A programming language for automation, data and AI.</p>
 
 <p align="center">
-  <a href="docs/STATE.md"><img src="https://img.shields.io/badge/development-0.1.0%20pre--alpha-B98A3D?style=flat-square" alt="development | 0.1.0 pre-alpha"></a>
+  <a href="https://github.com/GabrielJalmeida/Absoluta/releases/tag/v0.1.0-pre-alpha.1"><img src="https://img.shields.io/badge/release-0.1.0%20pre--alpha-B98A3D?style=flat-square" alt="0.1.0 pre-alpha"></a>
+  <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/built%20with-Rust-414A53?style=flat-square" alt="Built with Rust"></a>
   <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-414A53?style=flat-square" alt="MIT OR Apache-2.0"></a>
   <a href="https://github.com/GabrielJalmeida/Absoluta/actions/workflows/ci.yml"><img src="https://github.com/GabrielJalmeida/Absoluta/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
 </p>
 
+<p align="center"><a href="https://github.com/GabrielJalmeida/Absoluta/releases/tag/v0.1.0-pre-alpha.1">Download</a> · <a href="https://absoluta-manual.vercel.app/">Documentation</a> · <a href="#getting-started">Quickstart</a> · <a href="#roadmap">Roadmap</a></p>
 <p align="center"><strong>English</strong> · <a href="README.pt-BR.md">Português (Brasil)</a></p>
-<p align="center"><a href="https://absoluta-manual.vercel.app/">Documentation</a> · <a href="#getting-started">Quickstart</a> · <a href="#the-language">Language</a> · <a href="#data-processing">Data</a> · <a href="#ai-as-part-of-the-language">AI</a> · <a href="#roadmap">Roadmap</a></p>
 
-Created by Gabriel José de Almeida, Absoluta is a general-purpose language designed around readable code, strong static typing, and explicit effects. Backend applications are the next major milestone.
+Programming should put the developer in command. Absoluta begins with a statically checked core, makes external effects explicit, and brings data and AI operations into the language itself.
 
 > [!NOTE]
-> **0.1.0 · pre-alpha development release.** The language core, data processing, simulation, and AI integration are implemented. Real filesystem and AI operations are experimental. Absoluta is not a sandbox, a production-ready service, or a complete backend language. Its specification may still evolve.
+> **0.1.0 · pre-alpha.** The core, data processing, simulation and AI integration are implemented. Real filesystem and AI effects are experimental. Absoluta is not a sandbox, a production-ready service or a complete backend language; its specification may evolve.
 
-[Online documentation (EN / PT-BR)](https://absoluta-manual.vercel.app/) · [HTML source](docs/ABSOLUTA_MANUAL.html) · [Project status and history](docs/STATE.md) · [Backend roadmap](docs/ROADMAP_BACKEND.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
-
-| Capability | Current development status |
-|---|---|
-| Language core | Static checking, functions, control flow and execution |
-| Data and simulation | Typed CSV/JSON, restricted XLSX reading, bounded inspection, reproducible simulation |
-| Real effects | Experimental filesystem and AI provider access with explicit authorization |
-| Backend and APIs | Planned for F6 |
+| Readable by design | Built on Rust | Explicit authority |
+|---|---|---|
+| Static types, clear intent and useful diagnostics. | Ownership and memory safety in safe Rust, with no mandatory Rust garbage collector. | Inspect and simulate before granting real effects. |
 
 ## Getting started
 
-See the [installation guide](docs/INSTALL.md) for Windows installer, portable ZIP and Linux TAR.GZ candidates. Public downloads will be made available only after the release gate.
+Download the [0.1.0 pre-alpha.1 public release](https://github.com/GabrielJalmeida/Absoluta/releases/tag/v0.1.0-pre-alpha.1) for Windows or Linux (x86_64), or follow the [installation guide](docs/INSTALL.md). Choose Standard for ordinary use or Experimental to test real effects. Verify the SHA-256 of your download. Rust is not required to run the distributed binaries.
 
 Create `hello.abs`:
 
 ```abs
 show "Hello, World!"
+```
+
+Run with the installed executable:
+
+```sh
+absoluta hello.abs
+absoluta check hello.abs
 ```
 
 From a checkout of the repository, with Rust/rustup and the toolchain specified in `rust-toolchain.toml` available:
@@ -50,7 +53,11 @@ cargo build -p absoluta-cli --release --locked --offline
 
 On Linux, run `./target/release/absoluta hello.abs`. To install the CLI locally on your PATH with Cargo, run `cargo install --path crates/absoluta-cli --locked`. The commands below assume the CLI is on your PATH; otherwise, use the path to the built executable. No AI model is needed to run an ordinary program.
 
-## The language
+## From intent to execution
+
+![Absoluta program and illustrative terminal output: 20, 40, 60 and Check OK.](docs/media/absoluta-execution.webp)
+
+Copyable example:
 
 ```abs
 fn multiply(a, b):
@@ -65,7 +72,7 @@ for number in numbers:
 - Static type inference, variables with fixed types, lexical scope, control flow, string interpolation, input, and output.
 - Pre-execution analysis, diagnostics, and resource budgets. AI and external services are not deterministic.
 
-## Data processing
+## Data is a first-class concern
 
 The following examples retain the Portuguese sample column names and paths used in the project.
 
@@ -105,7 +112,7 @@ absoluta simulate examples/data/csv_simulation.abs --with examples/simulations/c
 absoluta simulate examples/data/document_inspection.abs --with examples/simulations/inspecao.toml
 ```
 
-## AI as part of the language
+## Intelligence with boundaries
 
 ```abs
 read chamados from: "entrada/chamados.csv" columns:
@@ -172,7 +179,7 @@ Use only test data and trusted projects: experimental execution is not a sandbox
 | `absoluta --help` / `absoluta --version` | Commands and version |
 | `absoluta tokens program.abs` / `ast` / `lowered` | Developer inspection |
 
-## Quality and performance
+## Engineering, measured
 
 F5 passed CI #55 (commit `637cbe4`) on Windows and Linux. F5.6 evidence: 1,075/1,139 active standard/experimental tests on Windows and 1,076/1,140 on Linux, with zero failures (the Windows symlink test was validated separately). The dependency audit reported no blocking advisories at that gate.
 
@@ -180,12 +187,22 @@ XLSX reading has undergone measured optimizations. F5.7 reduced median isolated 
 
 **Historical XLSX → CSV comparison — 10,000 rows**
 
-| Implementation | Median time |
-|---|---:|
-| **Absoluta** | **117.816 ms** |
-| Calamine | 99.500 ms |
-| OpenPyXL | 606.981 ms |
-| Pandas/OpenPyXL | 1,065.076 ms |
+![Median time: Absoluta 117.816 ms; Calamine 99.500 ms; OpenPyXL 606.981 ms; Pandas/OpenPyXL 1,065.076 ms.](docs/media/absoluta-time-en.webp)
+
+![Sampled RSS: Absoluta 9.75 MiB; Calamine 22.83 MiB; OpenPyXL 44.11 MiB; Pandas/OpenPyXL 87.94 MiB.](docs/media/absoluta-memory-en.webp)
+
+| Implementation | Median (ms) | Sampled RSS (MiB) |
+|---|---:|---:|
+| **Absoluta** | **117.816** | **9.75** |
+| Calamine | 99.500 | 22.83 |
+| OpenPyXL | 606.981 | 44.11 |
+| Pandas/OpenPyXL | 1,065.076 | 87.94 |
+
+In this scenario, Absoluta used about **57% less sampled RSS than Calamine**, while taking 18.41% longer. RSS was sampled in a separate process-tree pass, not an exact peak measurement. The implementations do not share identical security contracts.
+
+| Foundation | Windows validation (commit d89a648) | Failures |
+|---|---|---|
+| **Rust** — core and CLI | **4,704** passing test executions (debug/release, standard/experimental and PoC; not unique tests) | **0** failures; 6 ignored |
 
 **No universal performance leadership is claimed.** Results depend on the corpus, guarantees, versions, and machine; isolated benchmarks and end-to-end CLI timings are not interchangeable.
 
@@ -217,7 +234,13 @@ cargo test --workspace --features absoluta-cli/experimental-files --release --lo
 
 ## Roadmap
 
-F0–F5: foundations, execution, experimental security, data processing, and AI. **Next: F6**, developer tooling, HTTP server, APIs, persistence, authentication, operations, and an ERP reference application. None of these backend features are claimed to be available today. See the [detailed roadmap](docs/ROADMAP_BACKEND.md).
+| F0–F5 · Implemented | F6 · Next milestone | Long-term goal |
+|---|---|---|
+| Foundations, execution, data, simulation and experimental AI. | Developer tooling, HTTP, APIs, persistence, authentication and operations. | A real ERP built with Absoluta to validate a practical ecosystem. |
+
+No backend features are claimed to be available today. See the [detailed roadmap](docs/ROADMAP_BACKEND.md).
+
+[Online documentation (EN / PT-BR)](https://absoluta-manual.vercel.app/) · [HTML source](docs/ABSOLUTA_MANUAL.html) · [Project status and history](docs/STATE.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 ## License
 

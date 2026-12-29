@@ -1,43 +1,46 @@
 <p align="center">
-  <img src="tooling/vscode/absoluta-language/icons/absoluta-file.png" alt="Absoluta" width="64" height="64">
+  <img src="docs/media/absoluta-banner.webp" alt="Absoluta — símbolo em titânio e dourado" width="100%">
 </p>
 
 <h1 align="center">Absoluta</h1>
 
 <p align="center"><strong>Escreva a intenção. Preserve o controle.</strong></p>
-<p align="center">Uma linguagem de programação em Rust para automação, dados e IA explícita.</p>
+<p align="center">Uma linguagem de programação para automação, dados e IA.</p>
 
 <p align="center">
-  <a href="docs/STATE.md"><img src="https://img.shields.io/badge/desenvolvimento-0.1.0%20pr%C3%A9--alpha-B98A3D?style=flat-square" alt="desenvolvimento | 0.1.0 pré-alpha"></a>
+  <a href="https://github.com/GabrielJalmeida/Absoluta/releases/tag/v0.1.0-pre-alpha.1"><img src="https://img.shields.io/badge/release-0.1.0%20pre--alpha-B98A3D?style=flat-square" alt="0.1.0 pre-alpha"></a>
+  <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/built%20with-Rust-414A53?style=flat-square" alt="Built with Rust"></a>
   <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-414A53?style=flat-square" alt="MIT OR Apache-2.0"></a>
-  <a href="https://github.com/GabrielJalmeida/Absoluta/actions/workflows/ci.yml"><img src="https://github.com/GabrielJalmeida/Absoluta/actions/workflows/ci.yml/badge.svg?branch=main" alt="Status da CI"></a>
+  <a href="https://github.com/GabrielJalmeida/Absoluta/actions/workflows/ci.yml"><img src="https://github.com/GabrielJalmeida/Absoluta/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
 </p>
 
+<p align="center"><a href="https://github.com/GabrielJalmeida/Absoluta/releases/tag/v0.1.0-pre-alpha.1">Download</a> · <a href="https://absoluta-manual.vercel.app/">Documentação</a> · <a href="#comece-aqui">Comece aqui</a> · <a href="#roadmap">Roadmap</a></p>
 <p align="center"><a href="README.md">English</a> · <strong>Português (Brasil)</strong></p>
-<p align="center"><a href="https://absoluta-manual.vercel.app/">Documentação</a> · <a href="#comece-aqui">Comece aqui</a> · <a href="#a-linguagem">Linguagem</a> · <a href="#dados-sem-complicação">Dados</a> · <a href="#ia-como-parte-da-linguagem">IA</a> · <a href="#roadmap">Roadmap</a></p>
 
-Criada por Gabriel José de Almeida, Absoluta é uma linguagem de propósito geral, concebida para reunir código legível, tipagem estática forte e efeitos explícitos. Aplicações backend são o próximo grande marco.
+Programar deve colocar o desenvolvedor no comando. A Absoluta parte de um núcleo com verificação estática, torna os efeitos externos explícitos e incorpora operações de dados e IA à própria linguagem.
 
 > [!NOTE]
-> **0.1.0 · versão de desenvolvimento (pré-alpha).** Núcleo, dados, simulação e integração de IA já implementados. I/O real de arquivos e IA real são experimentais. Não é um sandbox, um serviço pronto para produção ou uma linguagem backend completa. A especificação ainda pode evoluir.
+> **0.1.0 · pré-alpha.** Núcleo, dados, simulação e integração de IA já implementados. I/O real de arquivos e IA real são experimentais. A Absoluta não é um sandbox, um serviço pronto para produção ou uma linguagem backend completa; a especificação pode evoluir.
 
-[Documentação online (EN / PT-BR)](https://absoluta-manual.vercel.app/) · [Fonte HTML](docs/ABSOLUTA_MANUAL.html) · [Estado e histórico](docs/STATE.md) · [Roadmap backend](docs/ROADMAP_BACKEND.md) · [Contribuir](CONTRIBUTING.md) · [Segurança](SECURITY.md)
-
-| Capacidade | Estado atual de desenvolvimento |
-|---|---|
-| Núcleo | Verificação estática, funções, controle de fluxo e execução |
-| Dados e simulação | CSV/JSON tipados, leitura XLSX restrita, inspeção limitada e simulação reproduzível |
-| Efeitos reais | Acesso experimental a arquivos e provedores de IA com autorização explícita |
-| Backend e APIs | Planejado para F6 |
+| Código legível | Construída em Rust | Autoridade explícita |
+|---|---|---|
+| Tipagem estática, intenção clara e diagnósticos úteis. | Ownership e segurança de memória em Safe Rust, sem garbage collector obrigatório no Rust. | Inspecione e simule antes de autorizar efeitos reais. |
 
 ## Comece aqui
 
-Veja o [guia de instalação](docs/INSTALL.md#instalação-em-português) para os candidatos de instalador Windows, ZIP portátil e TAR.GZ Linux. Os downloads públicos serão disponibilizados após o gate de lançamento.
+Baixe a [versão pública 0.1.0 pre-alpha.1](https://github.com/GabrielJalmeida/Absoluta/releases/tag/v0.1.0-pre-alpha.1) para Windows ou Linux (x86_64), ou consulte o [guia de instalação](docs/INSTALL.md#instalação-em-português). Escolha Standard para uso comum ou Experimental para testar efeitos reais. Verifique o SHA-256 do arquivo baixado. Não é necessário instalar Rust para usar os binários distribuídos.
 
 Crie `hello.abs`:
 
 ```abs
 show "Hello, World!"
+```
+
+Execute com o binário instalado:
+
+```sh
+absoluta hello.abs
+absoluta check hello.abs
 ```
 
 A partir de um checkout do projeto, com Rust/rustup e a toolchain do arquivo `rust-toolchain.toml` disponíveis:
@@ -50,7 +53,11 @@ cargo build -p absoluta-cli --release --locked --offline
 
 No Linux: `./target/release/absoluta hello.abs`. Para instalação local no PATH pelo Cargo: `cargo install --path crates/absoluta-cli --locked`. Os comandos abaixo supõem que a CLI foi instalada no PATH; caso contrário, use o caminho do executável compilado. Não há necessidade de um modelo de IA para executar um programa comum.
 
-## A linguagem
+## Da intenção à execução
+
+![Exemplo de programa Absoluta e saída ilustrativa no terminal: 20, 40, 60 e Check OK.](docs/media/absoluta-execution.webp)
+
+Exemplo copiável (a imagem ilustra o mesmo cálculo):
 
 ```abs
 fn multiplicar(a, b):
@@ -65,7 +72,7 @@ for numero in numeros:
 - Inferência estática, variáveis com tipo fixo, escopo lexical, controle de fluxo, interpolação, entrada e saída.
 - Análise antes da execução, diagnóstico e orçamento de recursos. A IA e serviços externos não são determinísticos.
 
-## Dados sem complicação
+## Dados como parte da linguagem
 
 ```abs
 read clientes from: "entrada/clientes.csv" columns:
@@ -103,7 +110,7 @@ absoluta simulate examples/data/csv_simulation.abs --with examples/simulations/c
 absoluta simulate examples/data/document_inspection.abs --with examples/simulations/inspecao.toml
 ```
 
-## IA como parte da linguagem
+## Inteligência com limites explícitos
 
 ```abs
 read chamados from: "entrada/chamados.csv" columns:
@@ -170,7 +177,7 @@ Use apenas dados de teste e projetos confiáveis: execução experimental não �
 | `absoluta --help` / `absoluta --version` | Comandos e versão |
 | `absoluta tokens programa.abs` / `ast` / `lowered` | Inspeção de desenvolvimento |
 
-## Qualidade e desempenho
+## Engenharia medida
 
 F5 encerrada na CI #55 (commit `637cbe4`), Windows e Linux. Evidência F5.6: 1.075/1.139 testes ativos padrão/experimental em Windows; 1.076/1.140 em Linux, sem falhas (symlink Windows validado à parte). Auditoria de dependências sem advisories impeditivos naquele gate.
 
@@ -178,12 +185,22 @@ A leitura XLSX passou por otimizações medidas; a F5.7 reduziu a mediana do pre
 
 **Comparativo histórico XLSX → CSV — 10.000 linhas**
 
-| Implementação | Mediana |
-|---|---:|
-| **Absoluta** | **117,816 ms** |
-| Calamine | 99,500 ms |
-| OpenPyXL | 606,981 ms |
-| Pandas/OpenPyXL | 1.065,076 ms |
+![Tempo mediano: Absoluta 117,816 ms; Calamine 99,500 ms; OpenPyXL 606,981 ms; Pandas/OpenPyXL 1.065,076 ms.](docs/media/absoluta-time-pt-BR.webp)
+
+![RSS amostrado: Absoluta 9,75 MiB; Calamine 22,83 MiB; OpenPyXL 44,11 MiB; Pandas/OpenPyXL 87,94 MiB.](docs/media/absoluta-memory-pt-BR.webp)
+
+| Implementação | Mediana (ms) | RSS amostrado (MiB) |
+|---|---:|---:|
+| **Absoluta** | **117,816** | **9,75** |
+| Calamine | 99,500 | 22,83 |
+| OpenPyXL | 606,981 | 44,11 |
+| Pandas/OpenPyXL | 1.065,076 | 87,94 |
+
+Nesse cenário, a Absoluta usou cerca de **57% menos RSS amostrado que Calamine**, embora tenha sido 18,41% mais lenta. O RSS foi medido em um passe separado e representa uma amostragem da árvore de processos, não o pico exato. Os contratos de segurança das implementações diferem.
+
+| Fundação | Validação Windows (commit d89a648) | Falhas |
+|---|---|---|
+| **Rust** — núcleo e CLI | **4.704** execuções de testes aprovadas (debug/release, padrão/experimental e PoC; não casos únicos) | **0** falhas; 6 ignorados |
 
 **Não há alegação de liderança universal.** Tempos dependem do corpus, garantias, versão e máquina; benchmark puro e tempo de CLI não são intercambiáveis.
 
@@ -215,7 +232,13 @@ cargo test --workspace --features absoluta-cli/experimental-files --release --lo
 
 ## Roadmap
 
-F0–F5: fundamentos, execução, segurança experimental, dados e IA. **Próximo: F6**, ferramentas para desenvolvimento, servidor HTTP, APIs, persistência, autenticação, operação e aplicação ERP de referência. Nenhum desses recursos backend é prometido como já disponível. Veja [roadmap detalhado](docs/ROADMAP_BACKEND.md).
+| F0–F5 · Implementado | F6 · Próximo marco | Objetivo de longo prazo |
+|---|---|---|
+| Fundamentos, execução, dados, simulação e IA experimental. | Ferramentas, HTTP, APIs, persistência, autenticação e operação. | Um ERP real desenvolvido com a Absoluta, para validar um ecossistema prático. |
+
+Nenhum recurso backend é anunciado como já disponível. Veja o [roadmap detalhado](docs/ROADMAP_BACKEND.md).
+
+[Documentação online (EN / PT-BR)](https://absoluta-manual.vercel.app/) · [Fonte HTML](docs/ABSOLUTA_MANUAL.html) · [Estado e histórico](docs/STATE.md) · [Contribuir](CONTRIBUTING.md) · [Segurança](SECURITY.md)
 
 ## Licença
 
