@@ -93,6 +93,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Test distribution verification and editor package on Windows
+        run: |
+          python -B -m unittest discover -s scripts/ci -p test_distribution.py -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s scripts/ci -p test_vscode_package.py -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Locate preinstalled Inno Setup and build both modes
         run: |
           $ErrorActionPreference = 'Stop'

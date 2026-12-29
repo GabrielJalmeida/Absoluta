@@ -44,6 +44,9 @@ class CliProfileTests(unittest.TestCase):
         for label in ("open", "diagnostic", "run", "read", "write", "check", "preflight",
                       "admit", "evaluate", "seal", "reserve_sync", "journal_sync", "stage_sync"):
             self.assertEqual(result.count(f'"{label}", ||') + result.count(f'new("{label}")'), 1)
+        self.assertIn('f4d6f_phase("check", || project.source.checked(ai.is_some()))', result)
+        self.assertIn('f4d6f_phase("evaluate", || run_program_with_file_port(&checked, host, limits, capabilities, port_config))', result)
+        self.assertIn("run_program_with_live_ai(&checked, host, limits, capabilities, port_config, session)", result)
         self.assertEqual(result.count(".sync_all()"), original.count(b".sync_all()"))
         self.assertEqual(result.count("f4d6f_dump ="), 1)
         with self.assertRaises(RuntimeError):
