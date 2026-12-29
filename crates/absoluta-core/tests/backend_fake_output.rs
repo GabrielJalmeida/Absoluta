@@ -84,7 +84,7 @@ fn grants_only_output_and_pure_bundle_remains_deny_all() {
 #[test]
 fn scope_is_transitive_but_top_level_and_unrelated_effects_are_not_run() {
     let program = checked(
-        "fn helper(int n) -> int:\n    show n\n    n\nfn root(int n, bool flag) -> int:\n    if flag:\n        return helper(n)\n    else:\n        return n\nfn unrelated():\n    ask int n\nshow 99",
+        "fn helper(int n) -> int:\n    show n\n    n\nfn root(int n, bool flag) -> int:\n    result = n\n    if flag:\n        result = helper(n)\n    result\nfn unrelated():\n    ask int n\nshow 99",
     );
     let function = &program.functions()[1];
     assert!(matches!(
