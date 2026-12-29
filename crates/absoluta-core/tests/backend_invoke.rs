@@ -267,7 +267,7 @@ fn skips_top_level_effect_without_granting_authority() {
 #[test]
 fn rejects_effects_in_arguments_and_after_a_return() {
     let program = checked(
-        "fn hidden():\n    ask int n\n    return n\nfn pass(int n) -> int:\n    n\nfn caller() -> int:\n    pass(hidden())\nfn late() -> int:\n    return 7\n    show 9",
+        "fn hidden():\n    ask int n\n    return n\nfn pass(int n) -> int:\n    n\nfn caller() -> int:\n    pass(hidden())\nfn late():\n    return 7\n    show 9",
     );
     for (index, effect) in [(2, Effect::ConsoleRead), (3, Effect::ConsoleWrite)] {
         assert!(matches!(
