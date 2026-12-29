@@ -115,6 +115,11 @@ def main():
         (directory / logo).parent.mkdir(parents=True)
         shutil.copyfile(ROOT / logo, directory / logo)
         assets = [VSIX, logo.as_posix()]
+        # Keep the README's relative visual assets available in portable packages.
+        media = Path("docs/media")
+        shutil.copytree(ROOT / media, directory / media)
+        assets.extend(path.relative_to(directory).as_posix()
+                      for path in sorted((directory / media).rglob("*.webp")))
         if args.platform.startswith("windows"):
             shutil.copyfile(ROOT / "packaging/windows" / ICON, directory / ICON)
             assets.append(ICON)
