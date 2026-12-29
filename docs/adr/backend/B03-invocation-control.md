@@ -1,10 +1,11 @@
 # B03 — Controle e execução limitada
 
-**Status: F6c.3a / E4 integrada no PR #27; F6c.3b integrada no PR #28; F6c.3c / E5a.1 em validação.** 29/12/2026.
+**Status: F6c.3a / E4 integrada no PR #27; F6c.3b integrada no PR #28; F6c.3c / E5a.1 integrada no PR #29; F6c.3d / E5a.2 em validação.** 29/12/2026.
 Não homologa API pública, scheduler, I/O, quotas globais nem isolamento.
 Base: `8a95c556`. [Relatório de controle](../../backend/F6C_3A_INVOCATION_CONTROL.md).
 [Ledger lógico e relatório de uso](../../backend/F6C_3B_BUDGET_LEDGER.md).
 [Porta fake de saída e recibos](../../backend/F6C_3C_FAKE_OUTPUT.md).
+[Replay estrito fake](../../backend/F6C_3D_STRICT_FAKE_REPLAY.md).
 
 ## Problema
 
@@ -47,6 +48,17 @@ rejeição antes da execução não gera recibo, falha depois preserva os já
 confirmados/incertos. Sem fallback ou retry. A próxima fatia deve
 validar replay estrito, não confundir a fixture de outcomes com replay
 ou reconciliação real. Não homologar policy, wire, efeitos reais ou G3a.
+
+## E5a.2 — Replay estrito local de stdout fake
+
+Fixture sintética v1 vinculada por borrow à mesma raiz admitida, com
+sequência e bytes renderizados exatos, limites experimentais e
+classificação terminal. Rejeitar divergências antes de dispatch e
+sucesso com fixture restante. Separar status de replay de resultado da
+invocação; preservar recibos em todo erro posterior. Sem fallback, sem
+hash/registro durável, sem dados reais, sem garantia de equivalência
+integral da execução. A operação/scope é fixada pelo tipo de fixture;
+identidade portável e escopos multi-tenant permanecem fora do ensaio.
 
 ## Próximas evidências
 
