@@ -490,7 +490,7 @@ mod tests {
 
     #[test]
     fn function_root_distinguishes_direct_and_conditional_requirements() {
-        let text = "fn hidden():\n    ask int n\n    return n\nfn conditional(bool flag) -> int:\n    if flag:\n        return hidden()\n    return 0\nfn both() -> int:\n    conditional(false) + hidden()\nfn pure() -> int:\n    7\nshow 9";
+        let text = "fn hidden():\n    ask int n\n    return n\nfn conditional(flag):\n    if flag:\n        return hidden()\n    return 0\nfn both() -> int:\n    conditional(false) + hidden()\nfn pure() -> int:\n    7\nshow 9";
         let source =
             SourceFile::from_bytes(FileId::new(1), "test.abs".into(), text.as_bytes().to_vec())
                 .unwrap();
