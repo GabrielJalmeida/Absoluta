@@ -3,6 +3,7 @@
   "displayName": "Absoluta Language",
   "description": "Local file recognition and icon for Absoluta source files.",
   "version": "0.1.0",
+  "license": "MIT OR Apache-2.0",
   "publisher": "absoluta-local",
   "engines": {
     "vscode": "^1.80.0"

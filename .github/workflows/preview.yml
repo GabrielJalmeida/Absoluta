@@ -1,0 +1,127 @@
+name: Absoluta preview candidate
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/preview.yml'
+      - 'scripts/ci/package_preview.py'
+      - 'scripts/ci/review_history.py'
+      - 'scripts/ci/test_review_history.py'
+      - 'docs/ABSOLUTA_MANUAL.html'
+      - 'README.md'
+      - 'LICENSE-*'
+      - '**/Cargo.toml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publication-review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Triage reachable history (no captured values)
+        run: |
+          python3 -B -m unittest discover -s scripts/ci -p test_review_history.py -v
+          python3 -B scripts/ci/review_history.py "$RUNNER_TEMP/history-review.json"
+      - name: Retain private triage evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: publication-history-review
+          path: ${{ runner.temp }}/history-review.json
+          if-no-files-found: error
+          retention-days: 7
+
+  preview-package:
+    name: Preview package / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux-x86_64
+            exe: absoluta
+            python: python3
+          - os: windows-2025
+            platform: windows-x86_64
+            exe: absoluta.exe
+            python: python
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch locked crates and inventory
+        run: |
+          cargo fetch --locked
+          cargo metadata --locked --offline --all-features --format-version 1 > "$RUNNER_TEMP/metadata.json"
+          mkdir -p "$RUNNER_TEMP/preview"
+      - name: Standard preview
+        run: |
+          cargo build -p absoluta-cli --release --locked --offline
+          target/release/${{ matrix.exe }} examples/core/first_program.abs
+          target/release/${{ matrix.exe }} simulate examples/data/ai_classify_simulation.abs --with examples/simulations/chamados-ai.toml
+          ${{ matrix.python }} -B scripts/ci/package_preview.py --binary target/release/${{ matrix.exe }} --metadata "$RUNNER_TEMP/metadata.json" --platform ${{ matrix.platform }} --mode standard --output "$RUNNER_TEMP/preview/absoluta-0.1.0-${{ matrix.platform }}-standard.zip"
+      - name: Experimental preview
+        run: |
+          cargo build -p absoluta-cli --features experimental-files --release --locked --offline
+          ${{ matrix.python }} -B scripts/ci/smoke_files.py
+          ${{ matrix.python }} -B scripts/ci/smoke_ai.py
+          ${{ matrix.python }} -B scripts/ci/package_preview.py --binary target/release/${{ matrix.exe }} --metadata "$RUNNER_TEMP/metadata.json" --platform ${{ matrix.platform }} --mode experimental --output "$RUNNER_TEMP/preview/absoluta-0.1.0-${{ matrix.platform }}-experimental.zip"
+      - name: Retain candidates for review; no public release
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: preview-${{ matrix.platform }}
+          path: ${{ runner.temp }}/preview/
+          if-no-files-found: error
+          retention-days: 14
+
+  document-comparison:
+    name: XLSX and JSON comparison / windows-2025
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build experimental candidate
+        run: |
+          cargo fetch --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build -p absoluta-cli --features experimental-files --release --locked --offline
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run existing validated benchmark with reference versions
+        run: |
+          $venv = Join-Path $env:RUNNER_TEMP "absoluta-comparison-venv"
+          python -m venv $venv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $benchPython = Join-Path $venv "Scripts/python.exe"
+          & $benchPython -m pip install "pandas==3.1.2" "openpyxl==3.1.5" "python-calamine==0.11.0" "psutil==7.2.2"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $benchPython -B -m unittest discover -s tooling/benchmarks -p test_data_benchmark.py -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $report = Join-Path $env:RUNNER_TEMP "absoluta-preview-comparison.json"
+          & $benchPython -B tooling/benchmarks/data_benchmark.py --absoluta ".\target\release\absoluta.exe" --require-all --memory --output $report
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Retain benchmark evidence, including partial failures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: preview-data-comparison-windows
+          path: ${{ runner.temp }}/absoluta-preview-comparison.json
+          if-no-files-found: warn
+          retention-days: 14
