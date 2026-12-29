@@ -74,9 +74,11 @@ def main():
     with TemporaryDirectory() as temp:
         directory = Path(temp)
         shutil.copy2(binary, directory / expected)
-        for name in (*LICENSE_FILES, "README.md", "SECURITY.md"):
+        for name in (*LICENSE_FILES, "README.md", "README.pt-BR.md", "SECURITY.md"):
             shutil.copyfile(ROOT / name, directory / name)
         shutil.copyfile(ROOT / "docs/ABSOLUTA_MANUAL.html", directory / "ABSOLUTA_MANUAL.html")
+        if (ROOT / "docs/INSTALL.md").is_file():
+            shutil.copyfile(ROOT / "docs/INSTALL.md", directory / "INSTALL.md")
         shutil.copytree(ROOT / "examples", directory / "examples")
         inventory = collect_notices(args.metadata, directory)
         info = {"commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
