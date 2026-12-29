@@ -90,7 +90,9 @@ pub enum FakeReplayStatus {
     MatchedEffects,
     Diverged(FakeReplayError),
     /// Control, budget or evaluator fault prevented complete verification.
-    Interrupted { remaining: usize },
+    Interrupted {
+        remaining: usize,
+    },
 }
 
 pub struct FakeReplayReport {
@@ -346,7 +348,10 @@ impl OutputFixture<'_> {
 
     fn outcome_at(self, index: usize, text: &str) -> Result<FakeOutputOutcome, FakeOutputError> {
         match self {
-            Self::Outcomes(steps) => steps.get(index).copied().ok_or(FakeOutputError::MissingFixture),
+            Self::Outcomes(steps) => steps
+                .get(index)
+                .copied()
+                .ok_or(FakeOutputError::MissingFixture),
             Self::Replay(steps) => {
                 let sequence = index + 1;
                 let step = steps.get(index).ok_or(FakeOutputError::Replay(
@@ -501,7 +506,8 @@ mod tests {
                 calls.set(prev + 1);
                 (prev > 0).then_some(ControlExit::Cancelled)
             };
-            let mut host = FakeOutputHost::new(OutputFixture::Outcomes(&fixture), 2, &poll).unwrap();
+            let mut host =
+                FakeOutputHost::new(OutputFixture::Outcomes(&fixture), 2, &poll).unwrap();
             assert!(host.emit_output("synthetic").is_err());
             assert_eq!(host.stop, Some(control_error(ControlExit::Cancelled)));
             assert_eq!(
