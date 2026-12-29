@@ -268,9 +268,8 @@ mod tests {
         let source =
             SourceFile::from_bytes(FileId::new(1), "fixture.abs".into(), vec![b'0']).unwrap();
         let span = source.span(0, 1).unwrap();
-        let list = || {
-            Value::List(ListValue::new(ScalarType::Int, vec![Value::Int(0)], span).unwrap())
-        };
+        let list =
+            || Value::List(ListValue::new(ScalarType::Int, vec![Value::Int(0)], span).unwrap());
         assert_eq!(
             ScalarValue::try_from(list()),
             Err(ContractError::NonScalarValue)

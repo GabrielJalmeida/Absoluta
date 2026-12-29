@@ -128,7 +128,10 @@ fn owned_values_roundtrip_without_coercion_or_loss() {
         (Value::Int(i64::MIN), ScalarValue::Int(i64::MIN)),
         (Value::Int(i64::MAX), ScalarValue::Int(i64::MAX)),
         (Value::Float(float), ScalarValue::Float(float)),
-        (Value::Float(extreme_float), ScalarValue::Float(extreme_float)),
+        (
+            Value::Float(extreme_float),
+            ScalarValue::Float(extreme_float),
+        ),
         (
             Value::Text("estoque 🧪".into()),
             ScalarValue::Text("estoque 🧪".into()),
@@ -138,7 +141,10 @@ fn owned_values_roundtrip_without_coercion_or_loss() {
     ] {
         let scalar = ScalarValue::try_from(runtime).unwrap();
         assert_eq!(scalar, expected);
-        assert_eq!(ScalarValue::try_from(Value::from(scalar)).unwrap(), expected);
+        assert_eq!(
+            ScalarValue::try_from(Value::from(scalar)).unwrap(),
+            expected
+        );
     }
 
     assert_eq!(
