@@ -10,6 +10,7 @@ mod syntax;
 mod token;
 
 pub mod ai;
+pub mod backend_contract;
 pub mod checker;
 pub mod dry_run;
 pub mod effects;
