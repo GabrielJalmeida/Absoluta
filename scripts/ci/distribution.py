@@ -38,6 +38,9 @@ def extract_verified(archive, target, mode, commit):
     for name in ("LICENSE-MIT", "LICENSE-APACHE", "THIRD-PARTY.json", "ABSOLUTA_MANUAL.html"):
         if not (target / name).is_file():
             raise ValueError(f"missing {name}")
+    for file in info.get("rust_toolchain_notices", []):
+        if not (target / "third-party" / "rust-toolchain" / file).is_file():
+            raise ValueError("missing Rust toolchain attribution")
     inventory = json.loads((target / "THIRD-PARTY.json").read_text("utf-8"))
     for item in inventory:
         for file in item["notices_copied"]:
