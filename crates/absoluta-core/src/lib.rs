@@ -12,6 +12,7 @@ mod token;
 pub mod ai;
 pub mod backend_contract;
 pub mod backend_control;
+pub mod backend_fake_output;
 pub mod backend_invoke;
 pub mod backend_usage;
 pub mod checker;

@@ -292,6 +292,38 @@ pub(crate) fn execute_scalar_function(
     limits: RuntimeLimits,
     poll: Option<&dyn Fn() -> Option<ControlExit>>,
 ) -> ScalarExecutionReport {
+    let mut adapter = NoEffectsHost;
+    let host = AuthorizedHost::new(&mut adapter, CapabilitySet::none());
+    execute_scalar_with_host(program, function, arguments, limits, poll, host)
+}
+
+/// The only effectful local invocation experiment accepts the sealed
+/// in-memory output adapter, not an arbitrary RuntimeHost.
+pub(crate) fn execute_simulated_output_function(
+    program: &CheckedProgram,
+    function: &CheckedFunction,
+    arguments: Vec<Value>,
+    limits: RuntimeLimits,
+    poll: &dyn Fn() -> Option<ControlExit>,
+    adapter: &mut crate::backend_fake_output::FakeOutputHost<'_>,
+    output_granted: bool,
+) -> ScalarExecutionReport {
+    let mut grants = CapabilitySet::none();
+    if output_granted {
+        grants = grants.with(crate::Effect::ConsoleWrite);
+    }
+    let host = AuthorizedHost::new(adapter, grants);
+    execute_scalar_with_host(program, function, arguments, limits, Some(poll), host)
+}
+
+fn execute_scalar_with_host<'a, H: RuntimeHost>(
+    program: &'a CheckedProgram,
+    function: &CheckedFunction,
+    arguments: Vec<Value>,
+    limits: RuntimeLimits,
+    poll: Option<&'a dyn Fn() -> Option<ControlExit>>,
+    host: AuthorizedHost<'a, H>,
+) -> ScalarExecutionReport {
     let span = function.span();
     // Defense in depth: the caller's function must belong to this program.
     if !program
@@ -307,8 +339,6 @@ pub(crate) fn execute_scalar_function(
             usage: None,
         };
     }
-    let mut adapter = NoEffectsHost;
-    let host = AuthorizedHost::new(&mut adapter, CapabilitySet::none());
     let mut interpreter = Interpreter::new(program, host, limits, Vec::new());
     interpreter.control.poll = poll;
     let result = interpreter.scalar_call(function, arguments);

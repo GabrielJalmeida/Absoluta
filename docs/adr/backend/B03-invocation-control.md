@@ -1,9 +1,10 @@
 # B03 — Controle e execução limitada
 
-**Status: F6c.3a / E4 integrada no PR #27; F6c.3b em validação.** 29/12/2026.
+**Status: F6c.3a / E4 integrada no PR #27; F6c.3b integrada no PR #28; F6c.3c / E5a.1 em validação.** 29/12/2026.
 Não homologa API pública, scheduler, I/O, quotas globais nem isolamento.
 Base: `8a95c556`. [Relatório de controle](../../backend/F6C_3A_INVOCATION_CONTROL.md).
 [Ledger lógico e relatório de uso](../../backend/F6C_3B_BUDGET_LEDGER.md).
+[Porta fake de saída e recibos](../../backend/F6C_3C_FAKE_OUTPUT.md).
 
 ## Problema
 
@@ -35,6 +36,17 @@ antes da fila. Timeout de transporte, sozinho, não encerra um worker.
   limites físicos, não redefine erros por-value/alocação como falta de
   orçamento cumulativo. Reservas/release, input/decode e resposta serão
   fatias próprias.
+
+## E5a.1 — Experimento de efeitos fake
+
+Rota experimental separada para um root de stdout local e grant
+explícito, sem alterar PureBundle ou a CLI. Port concreto exclusivamente
+em memória, fixtures de classificações limitadas, recibos redigidos e
+quota experimental independente. Checkpoint no dispatch e após recibo;
+rejeição antes da execução não gera recibo, falha depois preserva os já
+confirmados/incertos. Sem fallback ou retry. A próxima fatia deve
+validar replay estrito, não confundir a fixture de outcomes com replay
+ou reconciliação real. Não homologar policy, wire, efeitos reais ou G3a.
 
 ## Próximas evidências
 
