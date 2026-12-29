@@ -45,12 +45,8 @@ fn reports_exact_scalar_steps_and_fresh_accounting() {
         ..RuntimeLimits::default()
     };
     for n in [4, 7] {
-        let report = bundle.invoke_controlled_report(
-            &entry,
-            vec![ScalarValue::Int(n)],
-            limits,
-            control(),
-        );
+        let report =
+            bundle.invoke_controlled_report(&entry, vec![ScalarValue::Int(n)], limits, control());
         assert_eq!(report.outcome, Ok(integer(n * 2)));
         let usage = report.usage.unwrap();
         assert_eq!(
@@ -77,7 +73,10 @@ fn reports_exact_scalar_steps_and_fresh_accounting() {
         },
         control(),
     );
-    assert_eq!(report.outcome, Err(InvokeError::Runtime(DiagnosticCode::RuntimeLimit)));
+    assert_eq!(
+        report.outcome,
+        Err(InvokeError::Runtime(DiagnosticCode::RuntimeLimit))
+    );
     assert_eq!(
         report.usage.unwrap().steps,
         CounterUsage {
@@ -122,7 +121,10 @@ fn charges_input_text_and_copies_to_the_same_counter() {
         },
         control(),
     );
-    assert_eq!(report.outcome, Err(InvokeError::Runtime(DiagnosticCode::RuntimeLimit)));
+    assert_eq!(
+        report.outcome,
+        Err(InvokeError::Runtime(DiagnosticCode::RuntimeLimit))
+    );
     assert_eq!(
         report.usage.unwrap().text_bytes,
         CounterUsage {
@@ -149,11 +151,26 @@ fn distinguishes_cumulative_list_denial_from_single_value_limit() {
     assert_eq!(report.usage.unwrap().list_items.charged, 3);
 
     for (limits, denied_charge) in [
-        (RuntimeLimits { max_total_list_items: 2, ..limits }, true),
-        (RuntimeLimits { max_list_items: 2, ..limits }, false),
+        (
+            RuntimeLimits {
+                max_total_list_items: 2,
+                ..limits
+            },
+            true,
+        ),
+        (
+            RuntimeLimits {
+                max_list_items: 2,
+                ..limits
+            },
+            false,
+        ),
     ] {
         let report = bundle.invoke_controlled_report(&entry, vec![], limits, control());
-        assert_eq!(report.outcome, Err(InvokeError::Runtime(DiagnosticCode::RuntimeLimit)));
+        assert_eq!(
+            report.outcome,
+            Err(InvokeError::Runtime(DiagnosticCode::RuntimeLimit))
+        );
         let usage = report.usage.unwrap();
         assert_eq!(usage.list_items.charged, 0);
         assert_eq!(usage.list_items.denied_charge, denied_charge);
@@ -162,29 +179,30 @@ fn distinguishes_cumulative_list_denial_from_single_value_limit() {
 
 #[test]
 fn reports_nested_frames_and_depth_limit_without_false_charge_denial() {
-    let program = checked(
-        "fn inner(int n) -> int:\n    n + 1\nfn outer(int n) -> int:\n    inner(n)",
-    );
+    let program =
+        checked("fn inner(int n) -> int:\n    n + 1\nfn outer(int n) -> int:\n    inner(n)");
     let root = &program.functions()[1];
     let bundle = PureBundle::new(&program, &[root]).unwrap();
     let entry = bundle.entrypoint(root).unwrap();
     let limits = RuntimeLimits::default();
-    let report = bundle.invoke_controlled_report(
-        &entry,
-        vec![ScalarValue::Int(2)],
-        limits,
-        control(),
-    );
+    let report =
+        bundle.invoke_controlled_report(&entry, vec![ScalarValue::Int(2)], limits, control());
     assert_eq!(report.outcome, Ok(integer(3)));
     assert_eq!(report.usage.unwrap().peak_call_depth, 2);
     assert_eq!(report.usage.unwrap().frames_entered, 2);
     let report = bundle.invoke_controlled_report(
         &entry,
         vec![ScalarValue::Int(2)],
-        RuntimeLimits { max_call_depth: 1, ..limits },
+        RuntimeLimits {
+            max_call_depth: 1,
+            ..limits
+        },
         control(),
     );
-    assert_eq!(report.outcome, Err(InvokeError::Runtime(DiagnosticCode::RuntimeLimit)));
+    assert_eq!(
+        report.outcome,
+        Err(InvokeError::Runtime(DiagnosticCode::RuntimeLimit))
+    );
     let usage = report.usage.unwrap();
     assert_eq!(usage.peak_call_depth, 1);
     assert_eq!(usage.frames_entered, 1);
@@ -206,7 +224,10 @@ fn prior_rejections_have_no_usage_and_runtime_faults_keep_partial_usage() {
     let report = bundle.invoke_controlled_report(&entry, vec![], limits, control());
     assert_eq!(
         report.outcome,
-        Err(InvokeError::Contract(ContractError::Arity { expected: 1, actual: 0 }))
+        Err(InvokeError::Contract(ContractError::Arity {
+            expected: 1,
+            actual: 0
+        }))
     );
     assert_eq!(report.usage, None);
 
@@ -218,7 +239,10 @@ fn prior_rejections_have_no_usage_and_runtime_faults_keep_partial_usage() {
         limits,
         InvocationControl::new(token, Instant::now()),
     );
-    assert_eq!(report.outcome, Err(InvokeError::Control(ControlExit::Cancelled)));
+    assert_eq!(
+        report.outcome,
+        Err(InvokeError::Control(ControlExit::Cancelled))
+    );
     assert_eq!(report.usage, None);
 
     let report = bundle.invoke_controlled_report(
@@ -227,7 +251,10 @@ fn prior_rejections_have_no_usage_and_runtime_faults_keep_partial_usage() {
         limits,
         control(),
     );
-    assert_eq!(report.outcome, Err(InvokeError::Runtime(DiagnosticCode::ArithmeticOverflow)));
+    assert_eq!(
+        report.outcome,
+        Err(InvokeError::Runtime(DiagnosticCode::ArithmeticOverflow))
+    );
     let usage = report.usage.unwrap();
     assert_eq!(usage.steps.charged, 7);
     assert!(!usage.steps.denied_charge);
@@ -261,7 +288,10 @@ fn eight_parallel_calls_have_independent_budget_reports() {
             let report = handle.join().unwrap();
             let usage = report.usage.unwrap();
             if n % 2 == 0 {
-                assert_eq!(report.outcome, Err(InvokeError::Runtime(DiagnosticCode::RuntimeLimit)));
+                assert_eq!(
+                    report.outcome,
+                    Err(InvokeError::Runtime(DiagnosticCode::RuntimeLimit))
+                );
                 assert_eq!(usage.steps.charged, 0);
                 assert!(usage.steps.denied_charge);
                 assert_eq!(usage.frames_entered, 0);
