@@ -1,0 +1,125 @@
+//! Experimental E2a local invocation of a checked, effect-free artifact.
+//!
+//! Trusted Rust callers supply a checked program and an explicit allowlist.
+//! No source, name from a request, host, grant, wire format or stable ABI.
+//! Admission deliberately covers the WHOLE artifact, not just the entrypoint.
+
+use crate::backend_contract::{ContractError, ScalarContract, ScalarReturn, ScalarValue};
+use crate::effects::analyze_all_effects;
+use crate::interpreter::execute_scalar_function;
+use crate::{CheckedFunction, CheckedProgram, DiagnosticCode, Effect, RuntimeLimits};
+
+/// Only codes and contract metadata cross the invocation boundary, not
+/// evaluator diagnostics (which can contain source spans or data).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InvokeError {
+    Contract(ContractError),
+    UnsupportedProgram(DiagnosticCode),
+    Analysis(DiagnosticCode),
+    PotentialEffect(Effect),
+    DuplicateEntrypoint,
+    NotAllowlisted,
+    ForeignEntrypoint,
+    Runtime(DiagnosticCode),
+}
+
+impl From<ContractError> for InvokeError {
+    fn from(error: ContractError) -> Self {
+        Self::Contract(error)
+    }
+}
+
+/// A borrow of an immutable checked program with a fixed allowlist.
+/// This is not a loader or evidence of export visibility or sandboxing.
+/// No caller-supplied runtime host is admitted.
+pub struct PureBundle<'program> {
+    program: &'program CheckedProgram,
+    contracts: Vec<Option<ScalarContract>>,
+}
+
+/// An unforgeable safe-Rust borrow of one admitted declaration and its bundle.
+/// It cannot outlive the bundle or be transferred to another bundle, even
+/// another bundle built from the exact same program. It is not serializable.
+pub struct PureEntrypoint<'bundle> {
+    bundle: &'bundle PureBundle<'bundle>,
+    function: &'bundle CheckedFunction,
+    contract: &'bundle ScalarContract,
+}
+
+impl PureEntrypoint<'_> {
+    pub fn contract(&self) -> &ScalarContract {
+        self.contract
+    }
+}
+
+impl<'program> PureBundle<'program> {
+    /// Trusted local admission. Reject all potential external effects,
+    /// including unused declarations and top-level code. E2b will investigate
+    /// per-root analysis; no effect grants exist in this prototype.
+    pub fn new(
+        program: &'program CheckedProgram,
+        allowed: &[&CheckedFunction],
+    ) -> Result<Self, InvokeError> {
+        program
+            .require_non_table_execution()
+            .map_err(|error| InvokeError::UnsupportedProgram(error.code))?;
+        let effects =
+            analyze_all_effects(program).map_err(|error| InvokeError::Analysis(error.code))?;
+        if let Some(requirement) = effects.first() {
+            return Err(InvokeError::PotentialEffect(requirement.effect));
+        }
+
+        let mut contracts = vec![None; program.functions().len()];
+        for function in allowed {
+            let contract = ScalarContract::from_checked(program, function)?;
+            let slot = &mut contracts[function.id().index()];
+            if slot.is_some() {
+                return Err(InvokeError::DuplicateEntrypoint);
+            }
+            *slot = Some(contract);
+        }
+        Ok(Self { program, contracts })
+    }
+
+    /// Select a previously allowlisted declaration, by its actual checked
+    /// reference rather than an arbitrary name or numeric ID.
+    pub fn entrypoint(
+        &self,
+        function: &CheckedFunction,
+    ) -> Result<PureEntrypoint<'_>, InvokeError> {
+        let index = function.id().index();
+        let member = self
+            .program
+            .functions()
+            .get(index)
+            .filter(|member| std::ptr::eq(*member, function))
+            .ok_or(ContractError::ForeignFunction)?;
+        let contract = self.contracts[index]
+            .as_ref()
+            .ok_or(InvokeError::NotAllowlisted)?;
+        Ok(PureEntrypoint {
+            bundle: self,
+            function: member,
+            contract,
+        })
+    }
+
+    /// Run only this declaration in a fresh interpreter: no top-level code,
+    /// external effects, inherited slots, persistent budgets or host grants.
+    /// Arguments already exist as owned Rust values; allocation before this
+    /// boundary must be controlled separately by the trusted caller.
+    pub fn invoke(
+        &self,
+        entrypoint: &PureEntrypoint<'_>,
+        arguments: Vec<ScalarValue>,
+        limits: RuntimeLimits,
+    ) -> Result<ScalarReturn, InvokeError> {
+        if !std::ptr::eq(self, entrypoint.bundle) {
+            return Err(InvokeError::ForeignEntrypoint);
+        }
+        let arguments = entrypoint.contract.prepare_arguments(arguments, &limits)?;
+        let value = execute_scalar_function(self.program, entrypoint.function, arguments, limits)
+            .map_err(|error| InvokeError::Runtime(error.code))?;
+        Ok(entrypoint.contract.validate_return(value, &limits)?)
+    }
+}

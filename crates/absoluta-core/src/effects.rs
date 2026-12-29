@@ -113,6 +113,29 @@ pub(crate) fn analyze_effects_with_calls(
         TableTarget,
     ) -> Result<(), Diagnostic>,
 ) -> Result<Vec<Requirement>, Diagnostic> {
+    analyze_effects_inner(program, false, visit_call)
+}
+
+/// Conservative admission for the E2a local invocation prototype. Include
+/// every declaration (even unreachable from top level) and all top-level
+/// code. This is intentionally stricter than ordinary execution preflight.
+pub(crate) fn analyze_all_effects(
+    program: &CheckedProgram,
+) -> Result<Vec<Requirement>, Diagnostic> {
+    analyze_effects_inner(program, true, |_, _, _, _, _| Ok(()))
+}
+
+fn analyze_effects_inner(
+    program: &CheckedProgram,
+    include_all_functions: bool,
+    visit_call: impl FnMut(
+        Option<FunctionId>,
+        Builtin,
+        &[CheckedExpr],
+        Span,
+        TableTarget,
+    ) -> Result<(), Diagnostic>,
+) -> Result<Vec<Requirement>, Diagnostic> {
     let mut analysis = Analysis {
         visit_call,
         frame: None,
@@ -122,6 +145,11 @@ pub(crate) fn analyze_effects_with_calls(
     };
 
     analysis.block(program.statements(), Condition::Always)?;
+    if include_all_functions {
+        for function in program.functions() {
+            analysis.call(function.id(), Condition::May, function.span())?;
+        }
+    }
 
     while let Some((id, condition)) = analysis.pending.pop_front() {
         // Skip a queued weaker route if it was upgraded before visiting.
