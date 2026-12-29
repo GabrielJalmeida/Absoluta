@@ -1,22 +1,44 @@
-# Absoluta |A|
+<p align="center">
+  <img src="crates/absoluta-cli/assets/absoluta.ico" alt="Absoluta" width="64" height="64">
+</p>
 
-**Escreva a intenção. Preserve o controle.**
+<h1 align="center">Absoluta</h1>
 
-Absoluta é uma linguagem de programação de propósito geral, escrita em Rust, criada por Gabriel José de Almeida. Seu objetivo é reunir código legível, tipagem estática forte, automação, dados e inteligência artificial explícita — e, no próximo ciclo, aplicações backend.
+<p align="center"><strong>Write your intent. Stay in control.</strong></p>
+<p align="center">A Rust-built programming language for automation, data processing, and explicit AI.</p>
 
-> **0.1.0 · versão de desenvolvimento (pré-alpha).** Núcleo, dados, simulação e integração de IA já implementados. I/O real de arquivos e IA real são experimentais. Não é um sandbox, um serviço pronto para produção ou uma linguagem backend completa. A especificação ainda pode evoluir.
+<p align="center">
+  <a href="docs/STATE.md"><img src="https://img.shields.io/badge/development-0.1.0%20pre--alpha-B98A3D?style=flat-square" alt="development | 0.1.0 pre-alpha"></a>
+  <a href="LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-414A53?style=flat-square" alt="MIT OR Apache-2.0"></a>
+  <a href="https://github.com/GabrielJalmeida/Absoluta/actions/workflows/ci.yml"><img src="https://github.com/GabrielJalmeida/Absoluta/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+</p>
 
-[Manual HTML](docs/ABSOLUTA_MANUAL.html) · [Estado e histórico](docs/STATE.md) · [Roadmap backend](docs/ROADMAP_BACKEND.md) · [Contribuir](CONTRIBUTING.md) · [Segurança](SECURITY.md)
+<p align="center"><strong>English</strong> · <a href="README.pt-BR.md">Português (Brasil)</a></p>
+<p align="center"><a href="https://absoluta-manual.vercel.app/">Documentation</a> · <a href="#getting-started">Quickstart</a> · <a href="#the-language">Language</a> · <a href="#data-processing">Data</a> · <a href="#ai-as-part-of-the-language">AI</a> · <a href="#roadmap">Roadmap</a></p>
 
-## Comece aqui
+Created by Gabriel José de Almeida, Absoluta is a general-purpose language designed around readable code, strong static typing, and explicit effects. Backend applications are the next major milestone.
 
-Crie `hello.abs`:
+> [!NOTE]
+> **0.1.0 · pre-alpha development release.** The language core, data processing, simulation, and AI integration are implemented. Real filesystem and AI operations are experimental. Absoluta is not a sandbox, a production-ready service, or a complete backend language. Its specification may still evolve.
+
+[Online documentation (EN / PT-BR)](https://absoluta-manual.vercel.app/) · [HTML source](docs/ABSOLUTA_MANUAL.html) · [Project status and history](docs/STATE.md) · [Backend roadmap](docs/ROADMAP_BACKEND.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
+| Capability | Current development status |
+|---|---|
+| Language core | Static checking, functions, control flow and execution |
+| Data and simulation | Typed CSV/JSON, restricted XLSX reading, bounded inspection, reproducible simulation |
+| Real effects | Experimental filesystem and AI provider access with explicit authorization |
+| Backend and APIs | Planned for F6 |
+
+## Getting started
+
+Create `hello.abs`:
 
 ```abs
 show "Hello, World!"
 ```
 
-A partir de um checkout do projeto, com Rust/rustup e a toolchain do arquivo `rust-toolchain.toml` disponíveis:
+From a checkout of the repository, with Rust/rustup and the toolchain specified in `rust-toolchain.toml` available:
 
 ```powershell
 cargo fetch --locked
@@ -24,24 +46,26 @@ cargo build -p absoluta-cli --release --locked --offline
 .\target\release\absoluta.exe hello.abs
 ```
 
-No Linux: `./target/release/absoluta hello.abs`. Para instalação local no PATH pelo Cargo: `cargo install --path crates/absoluta-cli --locked`. Os comandos abaixo supõem que a CLI foi instalada no PATH; caso contrário, use o caminho do executável compilado. Não há necessidade de um modelo de IA para executar um programa comum.
+On Linux, run `./target/release/absoluta hello.abs`. To install the CLI locally on your PATH with Cargo, run `cargo install --path crates/absoluta-cli --locked`. The commands below assume the CLI is on your PATH; otherwise, use the path to the built executable. No AI model is needed to run an ordinary program.
 
-## A linguagem
+## The language
 
 ```abs
-fn multiplicar(a, b):
+fn multiply(a, b):
     return a * b
 
-numeros = [10, 20, 30]
-for numero in numeros:
-    show multiplicar(numero, 2)
+numbers = [10, 20, 30]
+for number in numbers:
+    show multiply(number, 2)
 ```
 
-- Tipos escalares `int`, `float`, `text`, `bool`; listas homogêneas, funções simples e assinaturas explícitas.
-- Inferência estática, variáveis com tipo fixo, escopo lexical, controle de fluxo, interpolação, entrada e saída.
-- Análise antes da execução, diagnóstico e orçamento de recursos. A IA e serviços externos não são determinísticos.
+- Scalar types: `int`, `float`, `text`, and `bool`; homogeneous lists, simple functions, and explicit signatures.
+- Static type inference, variables with fixed types, lexical scope, control flow, string interpolation, input, and output.
+- Pre-execution analysis, diagnostics, and resource budgets. AI and external services are not deterministic.
 
-## Dados sem complicação
+## Data processing
+
+The following examples retain the Portuguese sample column names and paths used in the project.
 
 ```abs
 read clientes from: "entrada/clientes.csv" columns:
@@ -53,13 +77,13 @@ read clientes from: "entrada/clientes.csv" columns:
 ativos = filter clientes where ativo == true
 show ativos
 total = len(ativos)
-show "Clientes ativos: {total}"
+show "Active customers: {total}"
 save ativos to: "saida/ativos.json"
 ```
 
-CSV/JSON tipados, leitura XLSX restrita e conversão para CSV/JSON. Identificadores textuais como `0001` permanecem texto. Sem escrita XLSX, fórmulas ou promessa de compatibilidade geral com Excel.
+Typed CSV and JSON, restricted XLSX reading, and conversion to CSV/JSON are supported. Text identifiers such as `0001` remain text. XLSX writing and formula evaluation are not supported; general Excel compatibility is not guaranteed.
 
-Não conhece as colunas do documento?
+Don't know the document's columns?
 
 ```abs
 inspect clientes from: "entrada/clientes.xlsx"
@@ -70,16 +94,16 @@ show clientes columns
 show clientes
 ```
 
-O resultado de `inspect` é um documento exploratório (não uma tabela tipada), com prévia limitada. Nenhum arquivo do usuário é modificado pela inspeção.
+The result of `inspect` is an exploratory document (not a typed table), with a bounded preview. Inspection does not modify the user's file.
 
-Experimente sem acessar arquivos reais:
+Try the examples without accessing real files:
 
 ```powershell
 absoluta simulate examples/data/csv_simulation.abs --with examples/simulations/clientes.toml
 absoluta simulate examples/data/document_inspection.abs --with examples/simulations/inspecao.toml
 ```
 
-## IA como parte da linguagem
+## AI as part of the language
 
 ```abs
 read chamados from: "entrada/chamados.csv" columns:
@@ -91,13 +115,13 @@ show classificados
 save classificados to: "saida/classificados.csv"
 ```
 
-Simule as respostas com fixtures reproduzíveis — sem instalar modelos, credenciais ou realizar chamadas de rede:
+Simulate responses with reproducible fixtures, without installing models, providing credentials, or making network requests:
 
 ```powershell
 absoluta simulate examples/data/ai_classify_simulation.abs --with examples/simulations/chamados-ai.toml
 ```
 
-Seleção de provedor (configuração pessoal, sem download nem chamada):
+Select a provider (personal configuration; no download or inference request):
 
 ```powershell
 absoluta list ai
@@ -106,24 +130,24 @@ absoluta set ai gemini --model gemini-3.1-flash-lite
 absoluta show ai
 ```
 
-| Perfil | Modelo padrão | Requisito de execução real |
+| Profile | Default model | Real execution requirements |
 |---|---|---|
-| local | qwen3:4b-instruct | Ollama local confiável, modelo previamente instalado |
-| gemini | gemini-3.1-flash-lite | `GEMINI_API_KEY`, acesso e consentimento remoto |
-| openai | gpt-5.4-mini | `OPENAI_API_KEY`, acesso e consentimento remoto |
-| custom | Escolhido pelo operador | Endpoint/modelo compatível com Chat Completions e JSON |
+| local | qwen3:4b-instruct | Trusted local Ollama server and a previously installed model |
+| gemini | gemini-3.1-flash-lite | `GEMINI_API_KEY`, access, and consent for remote requests |
+| openai | gpt-5.4-mini | `OPENAI_API_KEY`, access, and consent for remote requests |
+| custom | User-selected | Chat Completions- and JSON-compatible endpoint/model |
 
-Configuração avançada: `absoluta set ai custom --model MODELO --url URL --key-env NOME_DA_VARIAVEL`. Veja [restrições do perfil custom](docs/F5_5C_CUSTOM.md). Nenhum modelo é distribuído junto à linguagem; disponibilidade, qualidade, custo e compatibilidade variam. Não coloque chaves no código, nos argumentos ou no Git. A preferência não autoriza execução e não há troca automática de provedor.
+Advanced configuration: `absoluta set ai custom --model MODEL --url URL --key-env VARIABLE_NAME`. See the [custom profile restrictions](docs/F5_5C_CUSTOM.md). No models are bundled with the language; availability, quality, cost, and compatibility vary. Do not put API keys in source code, command-line arguments, or Git. Selecting a provider does not authorize execution, and providers are never switched automatically.
 
-## Execução experimental com efeitos reais
+## Experimental execution with real effects
 
-Compile explicitamente:
+Explicitly enable the feature at build time:
 
 ```powershell
 cargo build -p absoluta-cli --features experimental-files --release --locked --offline
 ```
 
-Use o binário recém-compilado (não uma instalação antiga). Prepare um projeto descartável com `projeto/programa.abs`, diretórios `entrada` e `saida` e dados fictícios adequados ao programa:
+Use the newly built executable, not an older installation. Prepare a disposable project containing `projeto/programa.abs`, `entrada` and `saida` directories, and synthetic input data appropriate for your program:
 
 ```powershell
 .\target\release\absoluta.exe files init projeto/programa.abs
@@ -131,45 +155,56 @@ Use o binário recém-compilado (não uma instalação antiga). Prepare um proje
 .\target\release\absoluta.exe files status projeto/programa.abs
 ```
 
-Os caminhos de dados são relativos à fonte. Arquivos são criados sem sobrescrever destinos; inspect requer leitura, não escrita. O journal registra operações de arquivo, não representa rollback ou trilha completa de IA. Para o exemplo de classificação, após selecionar o perfil local e preparar Ollama/modelo, use `--ai local` na execução acima. Para a nuvem, selecione o perfil e conceda `--ai` correspondente **somente se aceitar o envio do texto e eventual cobrança**. Política opcional restringe, não concede autoridade.
+Data paths are relative to the source file. Files are created without overwriting existing destinations; inspect requires read access, not write access. The filesystem journal records operations; it does not provide rollback or a complete AI audit trail. For the classification example, after selecting the local profile and preparing Ollama and its model, add `--ai local` to the execution command above. For cloud providers, select the profile and grant its corresponding `--ai` option **only if you accept transmission of the text and possible charges**. An optional policy restricts authority; it does not grant it.
 
-Use apenas dados de teste e projetos confiáveis: execução experimental não é sandbox nem proteção contra todos os ataques. Veja [contrato F5](docs/F5_ACEITE.md) e [política de IA](docs/F5_5C_OPENAI.md).
+Use only test data and trusted projects: experimental execution is not a sandbox or protection against all attacks. See the [F5 contract](docs/F5_ACEITE.md) and [AI policy](docs/F5_5C_OPENAI.md).
 
-## Ferramentas
+## Tools
 
-| Comando | Uso |
+| Command | Purpose |
 |---|---|
-| `absoluta programa.abs` / `absoluta run programa.abs` | Executar |
-| `absoluta check programa.abs` | Verificar sem executar (build padrão não habilita análise de execução real de arquivos) |
-| `absoluta simulate programa.abs --with fixture.toml` | Simular efeitos |
-| `absoluta check programa.abs --format json` | Diagnósticos estruturados |
-| `absoluta --help` / `absoluta --version` | Comandos e versão |
-| `absoluta tokens programa.abs` / `ast` / `lowered` | Inspeção de desenvolvimento |
+| `absoluta program.abs` / `absoluta run program.abs` | Run a program |
+| `absoluta check program.abs` | Check without execution (standard builds do not enable analysis for real filesystem execution) |
+| `absoluta simulate program.abs --with fixture.toml` | Simulate effects |
+| `absoluta check program.abs --format json` | Structured diagnostics |
+| `absoluta --help` / `absoluta --version` | Commands and version |
+| `absoluta tokens program.abs` / `ast` / `lowered` | Developer inspection |
 
-## Qualidade e desempenho
+## Quality and performance
 
-F5 encerrada na CI #55 (commit `637cbe4`), Windows e Linux. Evidência F5.6: 1.075/1.139 testes ativos padrão/experimental em Windows; 1.076/1.140 em Linux, sem falhas (symlink Windows validado à parte). Auditoria de dependências sem advisories impeditivos naquele gate.
+F5 passed CI #55 (commit `637cbe4`) on Windows and Linux. F5.6 evidence: 1,075/1,139 active standard/experimental tests on Windows and 1,076/1,140 on Linux, with zero failures (the Windows symlink test was validated separately). The dependency audit reported no blocking advisories at that gate.
 
-A leitura XLSX passou por otimizações medidas; a F5.7 reduziu a mediana do preparo isolado do codec OpenAI em 39,53% (Windows) e 46,86% (Linux), sem afirmar aceleração da inferência. No comparativo histórico de 10 mil linhas XLSX → CSV, a candidata apresentou 117,816 ms frente a Calamine 99,500 ms, OpenPyXL 606,981 ms e Pandas/OpenPyXL 1.065,076 ms. **Não há alegação de liderança universal.** Tempos dependem do corpus, garantias, versão e máquina; benchmark puro e tempo de CLI não são intercambiáveis.
+XLSX reading has undergone measured optimizations. F5.7 reduced median isolated OpenAI codec preparation time by 39.53% on Windows and 46.86% on Linux, without claiming faster inference.
 
-- [Comparativo histórico e protocolo](docs/F4d_6E_COMPARATIVO.md)
-- [Fechamento de dados](docs/F4d_ACEITE.md)
-- [Resultados e limitações da IA e aperfeiçoamento](docs/F5_ACEITE.md)
+**Historical XLSX → CSV comparison — 10,000 rows**
 
-A avaliação real anterior do Qwen (PoC Python E07) obteve macro-F1 0,957 em 120 exemplos; Gemini teve apenas um smoke completo de quatro casos. Adapters Rust reais, OpenAI e custom ainda requerem qualificação empírica ampla; a CI usa transportes sintéticos.
+| Implementation | Median time |
+|---|---:|
+| **Absoluta** | **117.816 ms** |
+| Calamine | 99.500 ms |
+| OpenPyXL | 606.981 ms |
+| Pandas/OpenPyXL | 1,065.076 ms |
 
-## Arquitetura e contribuições
+**No universal performance leadership is claimed.** Results depend on the corpus, guarantees, versions, and machine; isolated benchmarks and end-to-end CLI timings are not interchangeable.
+
+- [Historical comparison and protocol](docs/F4d_6E_COMPARATIVO.md)
+- [Data milestone acceptance](docs/F4d_ACEITE.md)
+- [AI and performance results and limitations](docs/F5_ACEITE.md)
+
+Earlier real Qwen evaluation (Python E07 proof of concept) achieved macro-F1 of 0.957 on 120 examples. Gemini completed only a four-case smoke test. Real Rust adapters, OpenAI, and custom providers still require broader empirical qualification; CI uses synthetic transports.
+
+## Architecture and contributions
 
 ```text
-.abs → Lexer → Parser → Lowering → Resolver → Checker → Interpretador
+.abs → Lexer → Parser → Lowering → Resolver → Checker → Interpreter
                                                          │
-                              capacidades explícitas → RuntimeHost
+                                 explicit capabilities → RuntimeHost
 ```
 
-- `crates/absoluta-core`: análise, tipos, execução e codecs.
-- `crates/absoluta-cli`: CLI, host, configuração, autorizações e adapters experimentais.
-- `examples/`: exemplos e ambientes simulados; `docs/`: contratos, decisões e evidências.
-- `tooling/`: protótipos, avaliações, benchmarks e reconhecimento de arquivos no VS Code.
+- `crates/absoluta-core`: analysis, types, execution, and codecs.
+- `crates/absoluta-cli`: CLI, host, configuration, authorization, and experimental adapters.
+- `examples/`: programs and simulated environments; `docs/`: contracts, decisions, and evidence.
+- `tooling/`: prototypes, evaluations, benchmarks, and VS Code file recognition.
 
 ```powershell
 cargo fmt --all -- --check
@@ -180,10 +215,8 @@ cargo test --workspace --features absoluta-cli/experimental-files --release --lo
 
 ## Roadmap
 
-F0–F5: fundamentos, execução, segurança experimental, dados e IA. **Próximo: F6**, ferramentas para desenvolvimento, servidor HTTP, APIs, persistência, autenticação, operação e aplicação ERP de referência. Nenhum desses recursos backend é prometido como já disponível. Veja [roadmap detalhado](docs/ROADMAP_BACKEND.md).
+F0–F5: foundations, execution, experimental security, data processing, and AI. **Next: F6**, developer tooling, HTTP server, APIs, persistence, authentication, operations, and an ERP reference application. None of these backend features are claimed to be available today. See the [detailed roadmap](docs/ROADMAP_BACKEND.md).
 
 ## License
 
-Copyright © 2026 Gabriel José de Almeida. Código e documentação próprios da Absoluta licenciados, à escolha do destinatário, sob [MIT](LICENSE-MIT) ou [Apache-2.0](LICENSE-APACHE). Componentes de terceiros e suas respectivas licenças/avisos não são relicenciados.
-
-English summary: Absoluta is an early-stage Rust-based programming language focused on readable, statically checked programs, explicit capabilities, typed document processing and explicit AI classification. Real filesystem and provider access are experimental; backend support is planned. Contributions are welcome under the dual MIT / Apache-2.0 terms.
+Copyright © 2026 Gabriel José de Almeida. Absoluta's own code and documentation are licensed under either [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. Third-party components and their respective licenses and notices are not relicensed.
