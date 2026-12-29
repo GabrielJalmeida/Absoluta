@@ -76,7 +76,6 @@ fn real_execution_and_implicit_simulation_remain_blocked() {
     let dir = TestDir::new();
     for args in [
         vec!["run", "prog.abs"],
-        vec!["check", "prog.abs"],
         vec!["simulate", "prog.abs"],
         vec!["prog.abs"],
     ] {
@@ -120,4 +119,21 @@ fn explicit_simulation_rejects_missing_write_grant_before_output() {
     assert_eq!(report["real_script_effects"], false);
     assert_eq!(report["simulated_output"], "");
     assert!(!dir.0.join("saida/ativos.csv").exists());
+}
+
+#[test]
+fn static_check_reports_file_requirements_without_reading_documents() {
+    let dir = TestDir::new();
+    fs::remove_file(dir.0.join("entrada/clientes.json")).unwrap();
+    let result = dir.run(&["check", "prog.abs", "--format", "json"]);
+    assert!(result.status.success(), "{result:?}");
+    assert!(result.stderr.is_empty());
+    let report: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(report["ok"], true);
+    let requirements = report["requirements"].as_array().unwrap();
+    for kind in ["fs.read", "fs.write.new", "console.write"] {
+        assert!(requirements.iter().any(|r| r["kind"] == kind));
+    }
+    assert!(!dir.0.join("entrada/clientes.json").exists());
+    assert_eq!(fs::read_dir(dir.0.join("saida")).unwrap().count(), 0);
 }

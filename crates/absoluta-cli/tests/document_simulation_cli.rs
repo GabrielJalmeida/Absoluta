@@ -107,3 +107,16 @@ fn inspection_coexists_with_existing_depth_boundaries_on_normal_cli_stack() {
         dir.assert_untouched();
     }
 }
+
+#[test]
+fn static_check_reports_read_requirement_without_decoding_documents() {
+    let dir = TestDir::new();
+    let result = dir.run(&["check", "prog.abs", "--format", "json"]);
+    assert!(result.status.success(), "{result:?}");
+    assert!(result.stderr.is_empty());
+    let report: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(report["ok"], true);
+    let requirements = report["requirements"].as_array().unwrap();
+    assert!(requirements.iter().any(|r| r["kind"] == "fs.read"));
+    dir.assert_untouched();
+}

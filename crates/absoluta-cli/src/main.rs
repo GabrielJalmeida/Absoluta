@@ -352,7 +352,10 @@ fn inspect_semantics(
     } = options;
     let lowered = lower_program(program);
 
-    let check = if matches!(mode, SyntaxMode::DryRun) && simulation_path.is_some() {
+    // Static validation uses the non-live checked representation, never a live host.
+    let check = if matches!(mode, SyntaxMode::Check)
+        || (matches!(mode, SyntaxMode::DryRun) && simulation_path.is_some())
+    {
         check_program_for_ai_simulation
     } else {
         check_program
