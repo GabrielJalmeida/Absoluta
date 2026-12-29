@@ -6,6 +6,7 @@ import unittest
 import zipfile
 
 from distribution import extract_verified, sha
+from vscode_package import EXTENSION, VSIX
 
 
 class DistributionTests(unittest.TestCase):
@@ -17,11 +18,14 @@ class DistributionTests(unittest.TestCase):
     def archive(self, extra=None, commit="abc"):
         path = self.root / "package.zip"
         binary = b"fixture executable"
-        info = {"mode": "standard", "commit": commit, "platform": "linux-x86_64",
+        assets = {VSIX: b"fixture vsix", (EXTENSION / "icons/absoluta-file.png").as_posix(): b"fixture png"}
+        info = {"asset_sha256": {name: hashlib.sha256(data).hexdigest() for name, data in assets.items()},
+                "mode": "standard", "commit": commit, "platform": "linux-x86_64",
                 "binary_sha256": hashlib.sha256(binary).hexdigest()}
         members = {"absoluta": binary, "BUILD.json": json.dumps(info),
                    "LICENSE-MIT": "MIT", "LICENSE-APACHE": "Apache",
                    "THIRD-PARTY.json": "[]", "ABSOLUTA_MANUAL.html": "<html>"}
+        members.update(assets)
         members.update(extra or {})
         with zipfile.ZipFile(path, "w") as z:
             for name, data in members.items():
@@ -49,6 +53,10 @@ class DistributionTests(unittest.TestCase):
     def test_modified_binary(self):
         with self.assertRaisesRegex(ValueError, "binary checksum"):
             extract_verified(self.archive({"absoluta": "tampered"}), self.root / "payload", "standard", "abc")
+
+    def test_modified_editor_package(self):
+        with self.assertRaisesRegex(ValueError, "asset checksum"):
+            extract_verified(self.archive({VSIX: "tampered"}), self.root / "payload", "standard", "abc")
 
     def test_bad_checksum(self):
         archive = self.archive()

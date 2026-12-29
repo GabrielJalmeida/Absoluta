@@ -10,6 +10,9 @@ on:
       - 'scripts/ci/test_windows_installer.py'
       - 'scripts/ci/test_distribution.py'
       - 'scripts/ci/package_preview.py'
+      - 'scripts/ci/vscode_package.py'
+      - 'scripts/ci/test_vscode_package.py'
+      - 'tooling/vscode/**'
       - 'scripts/ci/review_history.py'
       - 'crates/**'
       - 'tooling/xlsx-poc/**'
@@ -30,6 +33,9 @@ on:
       - 'scripts/ci/test_windows_installer.py'
       - 'scripts/ci/test_distribution.py'
       - 'scripts/ci/package_preview.py'
+      - 'scripts/ci/vscode_package.py'
+      - 'scripts/ci/test_vscode_package.py'
+      - 'tooling/vscode/**'
       - 'crates/**'
       - 'Cargo.lock'
       - 'docs/INSTALL.md'
@@ -163,6 +169,7 @@ jobs:
         shell: bash
         run: |
           python3 -B -m unittest discover -s scripts/ci -p test_distribution.py -v
+          python3 -B -m unittest discover -s scripts/ci -p test_vscode_package.py -v
           cargo fetch --locked
           cargo metadata --locked --offline --all-features --format-version 1 > "$RUNNER_TEMP/metadata.json"
           mkdir -p "$RUNNER_TEMP/distribution" "$RUNNER_TEMP/payload"

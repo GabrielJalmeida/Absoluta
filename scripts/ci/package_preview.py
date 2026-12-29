@@ -8,6 +8,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZIP_DEFLATED
 
+from vscode_package import build_vsix, EXTENSION, VSIX, ICON
+
 ROOT = Path(__file__).resolve().parents[2]
 LICENSE_FILES = ("LICENSE-MIT", "LICENSE-APACHE")
 
@@ -108,12 +110,21 @@ def main():
         if (ROOT / "docs/INSTALL.md").is_file():
             shutil.copyfile(ROOT / "docs/INSTALL.md", directory / "INSTALL.md")
         shutil.copytree(ROOT / "examples", directory / "examples")
+        build_vsix(ROOT, directory / VSIX)
+        logo = EXTENSION / "icons/absoluta-file.png"
+        (directory / logo).parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / logo, directory / logo)
+        assets = [VSIX, logo.as_posix()]
+        if args.platform.startswith("windows"):
+            shutil.copyfile(ROOT / "packaging/windows" / ICON, directory / ICON)
+            assets.append(ICON)
         inventory = collect_notices(args.metadata, directory)
         toolchain = collect_toolchain_notices(directory) if args.include_toolchain_notices else []
         info = {"commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
                 "version": subprocess.check_output([str(binary), "--version"], text=True).strip(),
                 "platform": args.platform, "mode": args.mode, "binary_sha256": sha(binary),
                 "status": "private candidate, not a signed public release",
+                "asset_sha256": {name: sha(directory / name) for name in assets},
                 "third_party_review_required": True, "rust_toolchain_notices": toolchain}
         (directory / "BUILD.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
         (directory / "LEIA-ME.txt").write_text(

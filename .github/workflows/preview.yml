@@ -6,6 +6,9 @@ on:
     paths:
       - '.github/workflows/preview.yml'
       - 'scripts/ci/package_preview.py'
+      - 'scripts/ci/vscode_package.py'
+      - 'scripts/ci/test_vscode_package.py'
+      - 'tooling/vscode/**'
       - 'scripts/ci/review_history.py'
       - 'scripts/ci/test_review_history.py'
       - 'docs/ABSOLUTA_MANUAL.html'

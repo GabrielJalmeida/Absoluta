@@ -55,20 +55,24 @@ english.AddPath=Add Absoluta to my user PATH (new terminals)
 brazilianportuguese.AddPath=Adicionar Absoluta ao PATH do usuario (novos terminais)
 english.Associate=Register .abs source files for Open with (Notepad; never execute scripts)
 brazilianportuguese.Associate=Registrar arquivos .abs em Abrir com (Bloco de Notas; sem executar scripts)
+english.VSCode=Install Absoluta file recognition and icons in Visual Studio Code
+brazilianportuguese.VSCode=Instalar reconhecimento de arquivos e icones no Visual Studio Code
+english.VSCodeFailed=VS Code extension installation did not complete. Install the bundled VSIX from VS Code:
+brazilianportuguese.VSCodeFailed=Não foi possível instalar a extensão do VS Code. Instale o VSIX incluído pelo VS Code:
 english.Manual=Absoluta language manual
 brazilianportuguese.Manual=Manual da linguagem Absoluta
 
 [Tasks]
 Name: "addtopath"; Description: "{cm:AddPath}"
-Name: "associate"; Description: "{cm:Associate}"; Flags: unchecked
+Name: "associate"; Description: "{cm:Associate}"
+Name: "vscode"; Description: "{cm:VSCode}"; Check: VSCodeAvailable
 
 [Files]
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
-Source: "absoluta-file.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\{cm:Manual}"; Filename: "{app}\ABSOLUTA_MANUAL.html"
+Name: "{group}\{cm:Manual}"; Filename: "{app}\ABSOLUTA_MANUAL.html"; IconFilename: "{app}\absoluta.exe"
 Name: "{group}\Uninstall Absoluta"; Filename: "{uninstallexe}"
 
 [Registry]
@@ -218,11 +222,53 @@ begin
   RegDeleteValue(HKCU, StateKey, 'ManagedPath');
 end;
 
+{ Only use the standard stable VS Code installation locations, not PATH.
+  No editor/theme/default-handler settings are changed by this installer. }
+function VSCodeCLI: String;
+begin
+  Result := ExpandConstant('{localappdata}\Programs\Microsoft VS Code\bin\code.cmd');
+  if FileExists(Result) then exit;
+  Result := ExpandConstant('{commonpf64}\Microsoft VS Code\bin\code.cmd');
+  if FileExists(Result) then exit;
+  Result := ExpandConstant('{commonpf32}\Microsoft VS Code\bin\code.cmd');
+  if not FileExists(Result) then Result := '';
+end;
+
+function VSCodeAvailable: Boolean;
+begin
+  Result := (VSCodeCLI <> '') and not WizardSilent;
+end;
+
+procedure InstallEditorSupport;
+var
+  CLI, PackageFile, Params: String;
+  ResultCode: Integer;
+  Installed: Boolean;
+begin
+  if WizardSilent or not WizardIsTaskSelected('vscode') then exit;
+  CLI := VSCodeCLI;
+  PackageFile := ExpandConstant('{app}\absoluta-language.vsix');
+  { cmd parameter expansion must not interpret a percent sign in either path. }
+  Installed := False;
+  if (CLI <> '') and (Pos('%', CLI) = 0) and (Pos('%', PackageFile) = 0) then
+  begin
+    Params := '/D /V:OFF /S /C ""' + CLI + '" --install-extension "' + PackageFile + '""';
+    if Exec(ExpandConstant('{cmd}'), Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+      Installed := ResultCode = 0;
+  end;
+  if not Installed then
+  begin
+    Log('VS Code extension not installed; local VSIX remains available.');
+    MsgBox(CustomMessage('VSCodeFailed') + ' ' + PackageFile, mbInformation, MB_OK);
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Directory, Value, Updated: String;
 begin
   if CurStep <> ssPostInstall then exit;
+  InstallEditorSupport;
   if not WizardIsTaskSelected('addtopath') then
   begin
     RemoveOwnedPath;

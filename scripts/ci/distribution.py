@@ -7,6 +7,8 @@ import subprocess
 import tarfile
 import zipfile
 
+from vscode_package import EXTENSION, VSIX, ICON
+
 
 def sha(path):
     with path.open("rb") as f:
@@ -35,6 +37,13 @@ def extract_verified(archive, target, mode, commit):
     binary = target / ("absoluta.exe" if info["platform"].startswith("windows") else "absoluta")
     if sha(binary) != info["binary_sha256"]:
         raise ValueError("binary checksum mismatch")
+    assets = [VSIX, (EXTENSION / "icons/absoluta-file.png").as_posix()]
+    if binary.suffix == ".exe":
+        assets.append(ICON)
+    for name in assets:
+        path = target / name
+        if not path.is_file() or sha(path) != info.get("asset_sha256", {}).get(name):
+            raise ValueError(f"asset checksum mismatch: {name}")
     for name in ("LICENSE-MIT", "LICENSE-APACHE", "THIRD-PARTY.json", "ABSOLUTA_MANUAL.html"):
         if not (target / name).is_file():
             raise ValueError(f"missing {name}")
