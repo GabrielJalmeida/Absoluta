@@ -922,7 +922,10 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 let Value::Text(path) = self.expression(path, depth)? else {
                     return Err(internal_error("invalid read path type", span));
                 };
-                let max_bytes = self.limits.max_text_bytes.min(self.budget.text_bytes.remaining());
+                let max_bytes = self
+                    .limits
+                    .max_text_bytes
+                    .min(self.budget.text_bytes.remaining());
                 let text = self.host.read_file(&path, max_bytes, span)?;
                 charge_text(
                     text.len(),
@@ -1212,7 +1215,10 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 Some(span),
             )
         })?;
-        let max_bytes = self.limits.max_text_bytes.min(self.budget.text_bytes.remaining());
+        let max_bytes = self
+            .limits
+            .max_text_bytes
+            .min(self.budget.text_bytes.remaining());
         let bytes = match format {
             TableFormat::Csv => {
                 self.tables
@@ -1567,7 +1573,11 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             Value::Document(value) => {
                 let text = self
                     .tables
-                    .show_document(&value, DocumentView::Preview, self.budget.console_output_bytes.remaining())
+                    .show_document(
+                        &value,
+                        DocumentView::Preview,
+                        self.budget.console_output_bytes.remaining(),
+                    )
                     .map_err(|e| table_error(e, span))?;
                 charge(
                     &mut self.budget.console_output_bytes,
