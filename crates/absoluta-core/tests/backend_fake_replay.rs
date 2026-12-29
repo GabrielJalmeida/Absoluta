@@ -5,8 +5,9 @@ use std::time::{Duration, Instant};
 use absoluta_core::backend_contract::{ScalarReturn, ScalarValue};
 use absoluta_core::backend_control::{CancellationToken, ControlExit, InvocationControl};
 use absoluta_core::backend_fake_output::{
-    FAKE_OUTPUT_REPLAY_VERSION, FakeOutputError, FakeOutputGrant, FakeOutputOutcome, FakeOutputRoot,
-    FakeReplayError, FakeReplayStatus, FakeReplayStep, MAX_FAKE_OUTPUT_EFFECTS, MAX_FAKE_REPLAY_BYTES,
+    FAKE_OUTPUT_REPLAY_VERSION, FakeOutputError, FakeOutputGrant, FakeOutputOutcome,
+    FakeOutputRoot, FakeReplayError, FakeReplayStatus, FakeReplayStep, MAX_FAKE_OUTPUT_EFFECTS,
+    MAX_FAKE_REPLAY_BYTES,
 };
 use absoluta_core::backend_invoke::InvokeError;
 use absoluta_core::{
@@ -69,7 +70,15 @@ fn matching_replay_is_repeatable_without_retaining_actual_output() {
         assert_eq!(report.invocation.outcome, Ok(integer(3)));
         assert_eq!(report.invocation.receipts.len(), 2);
         assert_eq!(report.invocation.receipts[1].sequence, 2);
-        assert_eq!(report.invocation.usage.unwrap().console_output_bytes.charged, 4);
+        assert_eq!(
+            report
+                .invocation
+                .usage
+                .unwrap()
+                .console_output_bytes
+                .charged,
+            4
+        );
     }
 }
 
@@ -90,9 +99,14 @@ fn mismatched_text_or_order_is_rejected_before_dispatch_and_preserves_prefix() {
             &replay,
             2,
         );
-        let error = FakeReplayError::Mismatch { sequence: mismatched };
+        let error = FakeReplayError::Mismatch {
+            sequence: mismatched,
+        };
         assert_eq!(report.status, FakeReplayStatus::Diverged(error));
-        assert_eq!(report.invocation.outcome, Err(FakeOutputError::Replay(error)));
+        assert_eq!(
+            report.invocation.outcome,
+            Err(FakeOutputError::Replay(error))
+        );
         assert_eq!(report.invocation.receipts.len(), mismatched - 1);
     }
 }
@@ -105,7 +119,12 @@ fn missing_or_extra_expected_effects_cannot_report_success() {
     let long = [step(1, "3\n", OK), step(2, "7\n", OK), step(3, "9\n", OK)];
     for (steps, quota, error, receipts) in [
         (&short[..], 1, FakeReplayError::Exhausted { sequence: 2 }, 1),
-        (&long[..], 3, FakeReplayError::Unconsumed { remaining: 1 }, 2),
+        (
+            &long[..],
+            3,
+            FakeReplayError::Unconsumed { remaining: 1 },
+            2,
+        ),
     ] {
         let replay = root.replay_fixture(VERSION, steps).unwrap();
         let report = root.invoke_replay(
@@ -116,7 +135,10 @@ fn missing_or_extra_expected_effects_cannot_report_success() {
             quota,
         );
         assert_eq!(report.status, FakeReplayStatus::Diverged(error));
-        assert_eq!(report.invocation.outcome, Err(FakeOutputError::Replay(error)));
+        assert_eq!(
+            report.invocation.outcome,
+            Err(FakeOutputError::Replay(error))
+        );
         assert_eq!(report.invocation.receipts.len(), receipts);
     }
 }
@@ -188,7 +210,10 @@ fn matching_terminal_effects_remain_failed_or_uncertain_invocations() {
     let root = root(&program);
     for (classification, error) in [
         (FakeOutputOutcome::FailedKnown, FakeOutputError::FailedKnown),
-        (FakeOutputOutcome::UnknownOutcome, FakeOutputError::UnknownOutcome),
+        (
+            FakeOutputOutcome::UnknownOutcome,
+            FakeOutputError::UnknownOutcome,
+        ),
     ] {
         let steps = [step(1, "3\n", OK), step(2, "7\n", classification)];
         let replay = root.replay_fixture(VERSION, &steps).unwrap();
@@ -222,9 +247,12 @@ fn control_and_limits_are_not_reclassified_as_replay_divergence() {
         2,
     );
     assert_eq!(report.status, FakeReplayStatus::NotStarted);
-    assert_eq!(report.invocation.outcome, Err(FakeOutputError::Invocation(
-        InvokeError::Control(ControlExit::Cancelled)
-    )));
+    assert_eq!(
+        report.invocation.outcome,
+        Err(FakeOutputError::Invocation(InvokeError::Control(
+            ControlExit::Cancelled
+        )))
+    );
     let report = root.invoke_replay(
         vec![ScalarValue::Int(3)],
         RuntimeLimits::default(),
@@ -232,20 +260,34 @@ fn control_and_limits_are_not_reclassified_as_replay_divergence() {
         &replay,
         1,
     );
-    assert_eq!(report.status, FakeReplayStatus::Interrupted { remaining: 1 });
-    assert_eq!(report.invocation.outcome, Err(FakeOutputError::EffectBudgetExceeded));
+    assert_eq!(
+        report.status,
+        FakeReplayStatus::Interrupted { remaining: 1 }
+    );
+    assert_eq!(
+        report.invocation.outcome,
+        Err(FakeOutputError::EffectBudgetExceeded)
+    );
     assert_eq!(report.invocation.receipts.len(), 1);
     let report = root.invoke_replay(
         vec![ScalarValue::Int(3)],
-        RuntimeLimits { max_output_bytes: 2, ..RuntimeLimits::default() },
+        RuntimeLimits {
+            max_output_bytes: 2,
+            ..RuntimeLimits::default()
+        },
         control(),
         &replay,
         2,
     );
-    assert_eq!(report.status, FakeReplayStatus::Interrupted { remaining: 1 });
+    assert_eq!(
+        report.status,
+        FakeReplayStatus::Interrupted { remaining: 1 }
+    );
     assert_eq!(
         report.invocation.outcome,
-        Err(FakeOutputError::Invocation(InvokeError::Runtime(DiagnosticCode::RuntimeLimit)))
+        Err(FakeOutputError::Invocation(InvokeError::Runtime(
+            DiagnosticCode::RuntimeLimit
+        )))
     );
     assert_eq!(report.invocation.receipts.len(), 1);
 }
@@ -263,10 +305,15 @@ fn runtime_failure_after_all_effects_is_still_an_interrupted_invocation() {
         &replay,
         1,
     );
-    assert_eq!(report.status, FakeReplayStatus::Interrupted { remaining: 0 });
+    assert_eq!(
+        report.status,
+        FakeReplayStatus::Interrupted { remaining: 0 }
+    );
     assert_eq!(
         report.invocation.outcome,
-        Err(FakeOutputError::Invocation(InvokeError::Runtime(DiagnosticCode::ArithmeticOverflow)))
+        Err(FakeOutputError::Invocation(InvokeError::Runtime(
+            DiagnosticCode::ArithmeticOverflow
+        )))
     );
     assert_eq!(report.invocation.receipts.len(), 1);
 }
