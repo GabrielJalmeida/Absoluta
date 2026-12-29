@@ -6,6 +6,7 @@
 
 use crate::backend_contract::{ContractError, ScalarContract, ScalarReturn, ScalarValue};
 use crate::backend_control::{ControlExit, InvocationControl};
+use crate::backend_usage::InvocationUsage;
 use crate::effects::analyze_function_effects;
 use crate::interpreter::{ScalarExecutionError, execute_scalar_function};
 use crate::{CheckedFunction, CheckedProgram, DiagnosticCode, Effect, RuntimeLimits};
@@ -28,6 +29,24 @@ pub enum InvokeError {
 impl From<ContractError> for InvokeError {
     fn from(error: ContractError) -> Self {
         Self::Contract(error)
+    }
+}
+
+/// Result and logical evaluator accounting. Absence of usage means the
+/// evaluator was not entered; usage can be partial on failure/cancellation.
+/// The returned value may contain input-derived data. Log usage alone, not
+/// the entire outcome. This is not a stable network contract.
+pub struct InvocationReport {
+    pub outcome: Result<ScalarReturn, InvokeError>,
+    pub usage: Option<InvocationUsage>,
+}
+
+impl InvocationReport {
+    fn before_evaluator(error: InvokeError) -> Self {
+        Self {
+            outcome: Err(error),
+            usage: None,
+        }
     }
 }
 
@@ -117,6 +136,7 @@ impl<'program> PureBundle<'program> {
         limits: RuntimeLimits,
     ) -> Result<ScalarReturn, InvokeError> {
         self.invoke_inner(entrypoint, arguments, limits, None)
+            .outcome
     }
 
     /// Controlled local invocation. The operator creates an absolute
@@ -130,6 +150,19 @@ impl<'program> PureBundle<'program> {
         limits: RuntimeLimits,
         control: InvocationControl,
     ) -> Result<ScalarReturn, InvokeError> {
+        self.invoke_controlled_report(entrypoint, arguments, limits, control)
+            .outcome
+    }
+
+    /// Like invoke_controlled, plus a snapshot of accepted logical budget
+    /// charges even when the evaluator fails or observes control.
+    pub fn invoke_controlled_report(
+        &self,
+        entrypoint: &PureEntrypoint<'_>,
+        arguments: Vec<ScalarValue>,
+        limits: RuntimeLimits,
+        control: InvocationControl,
+    ) -> InvocationReport {
         self.invoke_inner(entrypoint, arguments, limits, Some(&|| control.reason()))
     }
 
@@ -139,24 +172,35 @@ impl<'program> PureBundle<'program> {
         arguments: Vec<ScalarValue>,
         limits: RuntimeLimits,
         poll: Option<&dyn Fn() -> Option<ControlExit>>,
-    ) -> Result<ScalarReturn, InvokeError> {
+    ) -> InvocationReport {
         if !std::ptr::eq(self, entrypoint.bundle) {
-            return Err(InvokeError::ForeignEntrypoint);
+            return InvocationReport::before_evaluator(InvokeError::ForeignEntrypoint);
         }
         if let Some(reason) = poll.and_then(|poll| poll()) {
-            return Err(InvokeError::Control(reason));
+            return InvocationReport::before_evaluator(InvokeError::Control(reason));
         }
-        let arguments = entrypoint.contract.prepare_arguments(arguments, &limits)?;
-        let value =
-            execute_scalar_function(self.program, entrypoint.function, arguments, limits, poll)
-                .map_err(|error| match error {
-                    ScalarExecutionError::Runtime(error) => InvokeError::Runtime(error.code),
-                    ScalarExecutionError::Control(reason) => InvokeError::Control(reason),
-                })?;
-        let result = entrypoint.contract.validate_return(value, &limits)?;
-        if let Some(reason) = poll.and_then(|poll| poll()) {
-            return Err(InvokeError::Control(reason));
+        let arguments = match entrypoint.contract.prepare_arguments(arguments, &limits) {
+            Ok(arguments) => arguments,
+            Err(error) => return InvocationReport::before_evaluator(error.into()),
+        };
+        let execution =
+            execute_scalar_function(self.program, entrypoint.function, arguments, limits, poll);
+        let outcome = execution
+            .outcome
+            .map_err(|error| match error {
+                ScalarExecutionError::Runtime(error) => InvokeError::Runtime(error.code),
+                ScalarExecutionError::Control(reason) => InvokeError::Control(reason),
+            })
+            .and_then(|value| {
+                let result = entrypoint.contract.validate_return(value, &limits)?;
+                if let Some(reason) = poll.and_then(|poll| poll()) {
+                    return Err(InvokeError::Control(reason));
+                }
+                Ok(result)
+            });
+        InvocationReport {
+            outcome,
+            usage: execution.usage,
         }
-        Ok(result)
     }
 }

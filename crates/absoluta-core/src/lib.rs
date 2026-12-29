@@ -13,6 +13,7 @@ pub mod ai;
 pub mod backend_contract;
 pub mod backend_control;
 pub mod backend_invoke;
+pub mod backend_usage;
 pub mod checker;
 pub mod dry_run;
 pub mod effects;
