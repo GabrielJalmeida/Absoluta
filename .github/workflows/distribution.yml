@@ -118,7 +118,7 @@ jobs:
             }
             $zip = Join-Path $out "absoluta-0.1.0-windows-x86_64-$mode.zip"
             $dir = Join-Path $payload $mode
-            python -B scripts/ci/package_preview.py --binary target/release/absoluta.exe --metadata $metadata --platform windows-x86_64 --mode $mode --output $zip
+            python -B scripts/ci/package_preview.py --binary target/release/absoluta.exe --metadata $metadata --platform windows-x86_64 --mode $mode --include-toolchain-notices --output $zip
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             python -B scripts/ci/distribution.py --zip $zip --extract $dir --mode $mode --commit $commit
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -176,7 +176,7 @@ jobs:
               python3 -B scripts/ci/smoke_ai.py
             fi
             base="$RUNNER_TEMP/distribution/absoluta-0.1.0-linux-x86_64-$mode"
-            python3 -B scripts/ci/package_preview.py --binary target/release/absoluta --metadata "$RUNNER_TEMP/metadata.json" --platform linux-x86_64 --mode "$mode" --output "$base.zip"
+            python3 -B scripts/ci/package_preview.py --binary target/release/absoluta --metadata "$RUNNER_TEMP/metadata.json" --platform linux-x86_64 --mode "$mode" --include-toolchain-notices --output "$base.zip"
             python3 -B scripts/ci/distribution.py --zip "$base.zip" --extract "$RUNNER_TEMP/payload/$mode" --mode "$mode" --commit "$commit" --tar "$base.tar.gz"
             # Verify and execute the extracted tar archive, not the original build.
             cd "$RUNNER_TEMP/payload"
