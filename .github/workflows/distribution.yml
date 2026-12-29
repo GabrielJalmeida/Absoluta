@@ -1,0 +1,198 @@
+name: Absoluta distribution candidate
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/distribution.yml'
+      - 'packaging/**'
+      - 'scripts/ci/distribution.py'
+      - 'scripts/ci/test_windows_installer.py'
+      - 'scripts/ci/test_distribution.py'
+      - 'scripts/ci/package_preview.py'
+      - 'scripts/ci/review_history.py'
+      - 'crates/**'
+      - 'tooling/xlsx-poc/**'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
+      - 'LICENSE-*'
+      - 'README*.md'
+      - 'docs/INSTALL.md'
+      - 'docs/ABSOLUTA_MANUAL.html'
+      - 'examples/**'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/distribution.yml'
+      - 'packaging/**'
+      - 'scripts/ci/distribution.py'
+      - 'scripts/ci/test_windows_installer.py'
+      - 'scripts/ci/test_distribution.py'
+      - 'scripts/ci/package_preview.py'
+      - 'crates/**'
+      - 'Cargo.lock'
+      - 'docs/INSTALL.md'
+      - 'docs/ABSOLUTA_MANUAL.html'
+      - 'README*.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: absoluta-distribution-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  history-review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Additional history scanner (redacted, no network after tool install)
+        run: |
+          go install github.com/zricethezav/gitleaks/v8@v8.30.0
+          "$(go env GOPATH)/bin/gitleaks" git --log-opts="--all" --redact=100 --no-banner --report-format json --report-path "$RUNNER_TEMP/gitleaks-redacted.json" .
+      - name: Inspect archive members and reachable Git objects
+        if: always()
+        run: |
+          python3 -B -m unittest discover -s scripts/ci -p test_review_history.py -v
+          python3 -B scripts/ci/review_history.py "$RUNNER_TEMP/history-review.json"
+      - name: Retain private review reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: distribution-history-review
+          path: |
+            ${{ runner.temp }}/gitleaks-redacted.json
+            ${{ runner.temp }}/history-review.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  windows:
+    name: Windows x86_64 installer and portable packages
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      # Keep the shipped program independent of a separate MSVC CRT install.
+      RUSTFLAGS: "-C target-feature=+crt-static"
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Locate preinstalled Inno Setup and build both modes
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) {
+            $iscc = Join-Path "${env:ProgramFiles(x86)}" "Inno Setup 6/ISCC.exe"
+          }
+          if (-not (Test-Path -LiteralPath $iscc -PathType Leaf)) { throw "Inno Setup 6 missing from runner" }
+          (Get-Item -LiteralPath $iscc).VersionInfo | Select-Object ProductVersion, FileVersion
+          $out = Join-Path $env:RUNNER_TEMP "distribution"
+          $payload = Join-Path $env:RUNNER_TEMP "payload"
+          New-Item -ItemType Directory -Path $out, $payload | Out-Null
+          cargo fetch --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $metadata = Join-Path $env:RUNNER_TEMP "metadata.json"
+          cargo metadata --locked --offline --all-features --format-version 1 | Set-Content -LiteralPath $metadata -Encoding utf8NoBOM
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $commit = (git rev-parse HEAD).Trim()
+          foreach ($mode in @("standard", "experimental")) {
+            $flags = @()
+            if ($mode -eq "experimental") { $flags = @("--features", "experimental-files") }
+            cargo build -p absoluta-cli --release --locked --offline @flags
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ($mode -eq "experimental") {
+              python -B scripts/ci/smoke_files.py
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              python -B scripts/ci/smoke_ai.py
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+            $zip = Join-Path $out "absoluta-0.1.0-windows-x86_64-$mode.zip"
+            $dir = Join-Path $payload $mode
+            python -B scripts/ci/package_preview.py --binary target/release/absoluta.exe --metadata $metadata --platform windows-x86_64 --mode $mode --output $zip
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python -B scripts/ci/distribution.py --zip $zip --extract $dir --mode $mode --commit $commit
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $iscc "/DPayloadDir=$dir" "/DOutputDir=$out" "/DBuildMode=$mode" "packaging/windows/absoluta.iss"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $setup = Join-Path $out "absoluta-0.1.0-windows-x86_64-$mode-setup.exe"
+            $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $(Split-Path -Leaf $setup)" | Set-Content -LiteralPath "$setup.sha256" -Encoding ascii
+          }
+      - name: Execute installer, upgrade, uninstall and ownership tests
+        run: |
+          python -B scripts/ci/test_windows_installer.py --output "$env:RUNNER_TEMP/distribution" --payload-root "$env:RUNNER_TEMP/payload"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Retain installer test logs privately
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: installer-test-logs
+          path: ${{ runner.temp }}/distribution/installer-test-logs/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Retain tested Windows distribution
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: absoluta-windows-x86_64-candidate
+          path: |
+            ${{ runner.temp }}/distribution/*.exe
+            ${{ runner.temp }}/distribution/*.zip
+            ${{ runner.temp }}/distribution/*.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  linux:
+    name: Linux x86_64 portable packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build and verify both modes
+        shell: bash
+        run: |
+          python3 -B -m unittest discover -s scripts/ci -p test_distribution.py -v
+          cargo fetch --locked
+          cargo metadata --locked --offline --all-features --format-version 1 > "$RUNNER_TEMP/metadata.json"
+          mkdir -p "$RUNNER_TEMP/distribution" "$RUNNER_TEMP/payload"
+          commit=$(git rev-parse HEAD)
+          for mode in standard experimental; do
+            flags=()
+            if [[ "$mode" == experimental ]]; then flags=(--features experimental-files); fi
+            cargo build -p absoluta-cli --release --locked --offline "${flags[@]}"
+            if [[ "$mode" == experimental ]]; then
+              python3 -B scripts/ci/smoke_files.py
+              python3 -B scripts/ci/smoke_ai.py
+            fi
+            base="$RUNNER_TEMP/distribution/absoluta-0.1.0-linux-x86_64-$mode"
+            python3 -B scripts/ci/package_preview.py --binary target/release/absoluta --metadata "$RUNNER_TEMP/metadata.json" --platform linux-x86_64 --mode "$mode" --output "$base.zip"
+            python3 -B scripts/ci/distribution.py --zip "$base.zip" --extract "$RUNNER_TEMP/payload/$mode" --mode "$mode" --commit "$commit" --tar "$base.tar.gz"
+            # Verify and execute the extracted tar archive, not the original build.
+            cd "$RUNNER_TEMP/payload"
+            tar -xzf "$base.tar.gz"
+            cd "absoluta-0.1.0-linux-x86_64-$mode"
+            ./absoluta --version
+            ./absoluta examples/core/first_program.abs
+            cd "$GITHUB_WORKSPACE"
+            ldd target/release/absoluta
+          done
+      - name: Retain tested Linux distribution
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: absoluta-linux-x86_64-candidate
+          path: |
+            ${{ runner.temp }}/distribution/*.tar.gz
+            ${{ runner.temp }}/distribution/*.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14
