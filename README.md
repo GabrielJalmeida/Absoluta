@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="crates/absoluta-cli/assets/absoluta.ico" alt="Absoluta" width="64" height="64">
+  <img src="tooling/vscode/absoluta-language/icons/absoluta-file.png" alt="Absoluta" width="64" height="64">
 </p>
 
 <h1 align="center">Absoluta</h1>

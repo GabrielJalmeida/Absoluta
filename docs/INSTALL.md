@@ -21,7 +21,7 @@ Get-Content .\absoluta-0.1.0-windows-x86_64-standard-setup.exe.sha256
 
 Run the installer normally as your user (not as administrator). Choose an empty
 directory, language (English or Brazilian Portuguese), and optionally the user
-PATH and source-file registration. The default directory is
+PATH and source-file registration (selected by default on a fresh install). The default directory is
 `%LOCALAPPDATA%\Programs\Absoluta`. This candidate is unsigned: a checksum
 verifies integrity against its source, not publisher identity. Windows may show
 a reputation warning. Do not disable Windows security or install unknown copies.
@@ -46,7 +46,26 @@ If PATH was not selected, use the full installed executable path.
 If another copy is on PATH, check `Get-Command absoluta` and choose the intended binary.
 The optional .abs registration adds an Open with entry for a text editor (Notepad);
 it never executes a script and does not change the user's default file handler.
+Windows shows the transparent source-file icon when the registered handler is selected; another default editor can provide a different icon.
 Applications started from an already-open terminal may still inherit its old PATH.
+
+### Visual Studio Code (Windows and Linux)
+
+Every distribution includes `absoluta-language.vsix`, a local declarative extension
+for .abs recognition and transparent icons in light and dark icon themes.
+The interactive Windows installer offers to install it when stable VS Code is
+found in its standard locations; you may uncheck the option. Silent installs
+never launch VS Code. For other installations, open Extensions in VS Code,
+choose **Install from VSIX...**, and select the bundled file, or run from its folder:
+
+```sh
+code --install-extension absoluta-language.vsix
+```
+
+Reload VS Code if needed. Themes that override or disable language icons may
+show another icon; the installer does not change your chosen theme. The extension
+has no executable code and is not published to the Marketplace. It remains
+installed independently of Absoluta; remove it from the editor if desired.
 
 Install a newer candidate or switch mode in the same directory; both installers
 share a single installation identity. The choice of folder is retained.
@@ -87,7 +106,14 @@ No macOS package is provided yet.
   privado). Compare o hash com `Get-FileHash` como acima. Execute normalmente,
   sem privilégios de administrador. O instalador permite escolher pasta e idioma.
   PATH do usuário é opcional (marcado por padrão); a opção .abs apenas registra
-  Abrir com Bloco de Notas, sem executar scripts nem trocar o programa padrão.
+  Abrir com Bloco de Notas (marcado por padrão na instalação limpa), sem executar scripts nem trocar o programa padrão.
+  O ícone transparente aparece no Explorer quando esse manipulador é selecionado.
+- **VS Code:** os pacotes incluem `absoluta-language.vsix`. O instalador interativo
+  oferece registrá-lo automaticamente quando encontra o VS Code estável em uma
+  pasta padrão. Também é possível selecionar **Install from VSIX...** nas
+  extensões do editor ou executar `code --install-extension absoluta-language.vsix`.
+  Recarregue o editor se necessário. Não alteramos seu tema de ícones, e a extensão
+  permanece instalada independentemente da desinstalação do compilador.
 - Abra um novo terminal e execute `absoluta --version`. Crie `hello.abs`
   com `show "Hello, World!"` e execute `absoluta hello.abs`.
 - A variante experimental permite arquivos e IA reais sob autorizações explícitas;

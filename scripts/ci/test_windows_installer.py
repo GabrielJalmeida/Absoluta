@@ -55,6 +55,8 @@ def installed(folder, payload, mode, path_expected, assoc):
     assert get(ENV, "Path")[0] == path_expected
     icon = folder / "absoluta-file.ico"
     assert icon.is_file()
+    assert sha(icon) == sha(payload / "absoluta-file.ico")
+    assert sha(folder / "absoluta-language.vsix") == sha(payload / "absoluta-language.vsix")
     assert icon.read_bytes()[:6] == b"\x00\x00\x01\x00\x07\x00"
     if assoc:
         assert get(PROG + r"\DefaultIcon")[0] == str(icon) + ",0"
@@ -82,6 +84,7 @@ def uninstall(folder, log):
         time.sleep(0.2)
     assert not still_removing(), "uninstaller cleanup did not finish"
     assert not (folder / "absoluta-file.ico").exists()
+    assert not (folder / "absoluta-language.vsix").exists()
     assert get(STATE, "InstallDir") is None
     assert get(STATE, "ManagedPath") is None
     assert get(EXT + r"\OpenWithProgids", "Absoluta.Source") is None
