@@ -1,5 +1,7 @@
 # ABSOLUTA — Estado de desenvolvimento
 
+**Checkpoint atual (29/12/2026):** F6c.0 / E0 iniciado por autorização do autor, após PR #22 integrado na main `a16acfc7` e CI pós-merge 52585592766 / distribuição 52585592805 aprovadas. Repositório público; release v0.1.0-pre-alpha.1 preservada. [Baseline e testes de caracterização](backend/F6C_0_BASELINE.md), [B01](adr/backend/B01-types-boundary.md) e [B02](adr/backend/B02-checked-invocation.md) são drafts de PoC; gate G0 depende de CI do PR e revisão. Dados fictícios confirmados. Próxima tarefa única após G0: E1a descriptor escalar interno, sem sintaxe nova. Nenhum servidor/DB/efeito novo. As informações abaixo são registros históricos, não comandos para reverter a publicação.
+
 Data: 27/12/2026 (F4c.3a–3b concluídas, bcb9e69 e CI #3 verde; F4c.4 validada, commit 0fc984c e CI #4 verde; F4c.5 aprovada no benchmark; aceite S3 e CI #5 aprovados (3ffbf24)).\
 Baseline: 4.0 | Spec: 0.1-draft | CLI/Core: 0.1.0.
 
