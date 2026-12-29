@@ -17,8 +17,8 @@ def notice_name(relative):
     # files and bundled third-party notices. Check any unusual layouts before
     # public redistribution: this inventory is not a legal compatibility review.
     name = relative.name.lower()
-    return (name.startswith(("license", "licence", "copying", "copyright", "notice", "unlicense", "third-party", "third_party", "readme"))
-            or any(part.lower() in {"licenses", "licences", "notices"} for part in relative.parts))
+    return (name.startswith(("license", "licence", "copying", "copyright", "notice", "unlicense", "third-party", "third_party", "authors", "credits", "attribution", "readme"))
+            or any(part.lower() in {"licenses", "licences", "notices", "legal"} for part in relative.parts))
 
 
 def collect_notices(metadata, dest):
@@ -50,6 +50,33 @@ def collect_notices(metadata, dest):
     return inventory
 
 
+def collect_toolchain_notices(dest):
+    """Preserve the installed Rust distribution's own runtime attribution.
+
+    The library copyright document may reference companion license files.
+    If the toolchain only has the whole-toolchain report, retain that instead.
+    Missing material fails the distribution candidate rather than inventing it.
+    """
+    sysroot = Path(subprocess.check_output(["rustc", "--print", "sysroot"], text=True).strip())
+    source = sysroot / "share" / "doc" / "rust"
+    target = dest / "third-party" / "rust-toolchain"
+    target.mkdir(parents=True)
+    for filename in ("LICENSE-MIT", "LICENSE-APACHE", "COPYRIGHT", "COPYRIGHT.html",
+                     "COPYRIGHT-library.html"):
+        if (source / filename).is_file():
+            shutil.copyfile(source / filename, target / filename)
+    if (source / "licenses").is_dir():
+        shutil.copytree(source / "licenses", target / "licenses")
+    if not ((target / "COPYRIGHT-library.html").is_file()
+            or (target / "COPYRIGHT.html").is_file()):
+        raise RuntimeError("Rust toolchain copyright report missing")
+    # Minimal profiles may ship the complete license texts inside COPYRIGHT.html
+    # or in its companion directory, rather than two top-level files.
+    (target / "TOOLCHAIN.txt").write_text(
+        subprocess.check_output(["rustc", "-Vv"], text=True), encoding="utf-8")
+    return sorted(p.relative_to(target).as_posix() for p in target.rglob("*") if p.is_file())
+
+
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -61,6 +88,7 @@ def main():
     p.add_argument("--platform", choices=("windows-x86_64", "linux-x86_64"), required=True)
     p.add_argument("--mode", choices=("standard", "experimental"), required=True)
     p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--include-toolchain-notices", action="store_true")
     args = p.parse_args()
     output = args.output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -81,11 +109,12 @@ def main():
             shutil.copyfile(ROOT / "docs/INSTALL.md", directory / "INSTALL.md")
         shutil.copytree(ROOT / "examples", directory / "examples")
         inventory = collect_notices(args.metadata, directory)
+        toolchain = collect_toolchain_notices(directory) if args.include_toolchain_notices else []
         info = {"commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
                 "version": subprocess.check_output([str(binary), "--version"], text=True).strip(),
                 "platform": args.platform, "mode": args.mode, "binary_sha256": sha(binary),
                 "status": "private candidate, not a signed public release",
-                "third_party_review_required": True}
+                "third_party_review_required": True, "rust_toolchain_notices": toolchain}
         (directory / "BUILD.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
         (directory / "LEIA-ME.txt").write_text(
             "Absoluta 0.1.0 — pré-alpha, candidato de distribuição.\n"
