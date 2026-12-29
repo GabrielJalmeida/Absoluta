@@ -53,7 +53,11 @@ def installed(folder, payload, mode, path_expected, assoc):
         assert sha(folder / name) == sha(payload / name), name
     assert get(STATE, "Mode")[0] == mode
     assert get(ENV, "Path")[0] == path_expected
+    icon = folder / "absoluta-file.ico"
+    assert icon.is_file()
+    assert icon.read_bytes()[:6] == b"\x00\x00\x01\x00\x07\x00"
     if assoc:
+        assert get(PROG + r"\DefaultIcon")[0] == str(icon) + ",0"
         command = get(PROG + r"\shell\open\command")[0]
         assert "notepad.exe" in command.lower() and '"%1"' in command, command
         assert "absoluta.exe" not in command.lower()
@@ -77,6 +81,7 @@ def uninstall(folder, log):
     while still_removing() and time.monotonic() < deadline:
         time.sleep(0.2)
     assert not still_removing(), "uninstaller cleanup did not finish"
+    assert not (folder / "absoluta-file.ico").exists()
     assert get(STATE, "InstallDir") is None
     assert get(STATE, "ManagedPath") is None
     assert get(EXT + r"\OpenWithProgids", "Absoluta.Source") is None
