@@ -80,7 +80,7 @@ cd absoluta-0.1.0-linux-x86_64-standard
 Keep the full directory for documentation, examples, licenses and dependency notices.
 No macOS package is provided yet.
 
-## Installation in Portuguese / Instalação em português
+## Instalação em português
 
 - **Windows x86-64:** baixe a variante `standard-setup.exe` e o arquivo
   `.sha256` da mesma release (antes da publicação, use os artifacts do workflow
@@ -103,3 +103,11 @@ No macOS package is provided yet.
   antigas de glibc e outras arquiteturas não são garantidas.
 
 A versão 0.1.0 é pré-alpha. Backend, servidor HTTP e APIs são trabalhos futuros.
+
+## Third-party notices
+
+Windows installers are built with [Inno Setup](https://jrsoftware.org/inno-setup)
+by Jordan Russell and Martijn Laan; see its [license](https://jrsoftware.org/files/is/license.txt).
+The installed package also preserves the original Rust runtime attribution and
+the discovered crate notices in `third-party/`. Absoluta's own dual license
+does not relicense third-party components.
