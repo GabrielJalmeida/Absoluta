@@ -1,14 +1,14 @@
 # Preparação da publicação — 0.1.0 pré-alpha
 
-A F5 foi encerrada em `637cbe43a91e7546ffc1b25070597d3f9996448a`, CI #55 verde. O autor aprovou a licença MIT OR Apache-2.0. Esta etapa não altera sintaxe, mecanismos de autorização, engine, versões fixadas nem lockfiles. Não é F6, publicação pública, release assinada ou autorização para crates.io.
+A F5 foi encerrada em `637cbe43a91e7546ffc1b25070597d3f9996448a`, CI #55 verde. O autor aprovou a licença MIT OR Apache-2.0 e a preservação do e-mail de autoria registrado no histórico. Esta etapa não altera sintaxe, mecanismos de autorização, engine, versões fixadas nem lockfiles. Não é F6, publicação pública, release assinada ou autorização para crates.io.
 
 ## Gates de publicação
 
 - [x] F5 encerrada, CI #55 verde.
 - [x] Licença de código e documentação próprios escolhida pelo autor (MIT OR Apache-2.0), arquivos e metadados adicionados.
 - [x] README de entrada, manual HTML, contribuição e política de segurança atualizados.
-- [ ] CI cumulativa do PR verde. Revisar a CI de candidatos de distribuição.
-- [ ] Conferir benchmark comparativo atual: validar `complete`, oráculos, commit, versões, máquina, amostras e medianas. Comparar operações equivalentes no mesmo ambiente. Não exigir vitória sobre Calamine; não misturar benchmark puro e ponta a ponta.
+- [x] CI cumulativa do PR #13 verde (CI #56: Windows/Linux, auditoria e perfis; macOS opcional ignorado). Preview #1: quatro jobs aprovados; integrado à main em `b6bfbbb`.
+- [x] Benchmark comparativo atual conferido: [parecer](PUBLICACAO_RESULTADOS.md) e [JSON integral](PUBLICACAO_BENCHMARK_WINDOWS.json). Calamine segue mais rápida nesse recorte hospedado; não misturar resultados de máquinas diferentes.
 - [ ] Revisar inventário de licenças/avisos de dependências, de código reaproveitado, assets e dados. Os ZIPs candidatos preservam arquivos de atribuição encontrados e a declaração de todos os crates de metadata, inclusive build/dev/transitivos; inventário não prova compatibilidade nem completude.
 - [ ] Executar varredura do histórico com checkout completo, avaliar todos os candidatos e limitações. Complementar com scanner de segredos adequado e revisão manual de branches, tags, commits (incluindo autor/e-mail), fixtures, ZIPs de baseline, docs de histórico, arquivos não rastreados, issues/PRs, logs e artifacts do Actions. Não tratar ausência de alertas como garantia; rotacionar credenciais expostas e bloquear abertura até solução de eventual histórico sensível.
 - [ ] Confirmar relatório de vulnerabilidades privado disponível ou estabelecer canal privado; nunca solicitar detalhes exploráveis em issue pública.
@@ -39,7 +39,7 @@ Se algum passo falhar, não avance nem publique resultados parciais como conclus
 
 ## Verificação de histórico e privacidade
 
-`python -B scripts/ci/review_history.py caminho-novo.json` em clone Git completo. O programa emite hashes de objetos e classes de achado, nunca os valores capturados. É triagem auxiliar com expressões regulares, inclui ZIP/XLSX limitados sem extrair; fixtures propositalmente malformadas podem causar limitações. Um candidato a segredo falha o job até decisão/revisão; resultados de privacidade e limitações exigem revisão humana. A busca cobre refs locais e HEAD, não todo conteúdo hospedado nem dados apagados da máquina. Preserve o relatório em privado.
+`python -B scripts/ci/review_history.py caminho-novo.json` em clone Git completo. O programa emite hashes de objetos e classes de achado, nunca os valores capturados. É triagem auxiliar com expressões regulares, inclui ZIP/XLSX limitados sem extrair; fixtures propositalmente malformadas podem causar limitações. Na triagem do PR #13, 78 commits e 852 blobs foram examinados, sem candidatos a segredo pelos padrões utilizados. O caminho sintético de um teste e quatro fixtures XLSX intencionalmente malformadas foram avaliados. Isso não conclui a revisão integral de conteúdo hospedado. Um candidato a segredo falha o job até decisão/revisão; resultados de privacidade e limitações exigem revisão humana. A busca cobre refs locais e HEAD, não todo conteúdo hospedado nem dados apagados da máquina. Preserve o relatório em privado.
 
 ## Distribuição
 
