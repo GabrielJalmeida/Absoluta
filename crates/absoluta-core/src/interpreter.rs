@@ -1,4 +1,6 @@
-use crate::checker::{CheckedExpr, CheckedExprKind, CheckedProgram, CheckedStmt, CheckedStmtKind};
+use crate::checker::{
+    CheckedExpr, CheckedExprKind, CheckedFunction, CheckedProgram, CheckedStmt, CheckedStmtKind,
+};
 use crate::diag::{Diagnostic, DiagnosticCode};
 pub use crate::host::RuntimeHost;
 use crate::host::{AuthorizedHost, CapabilitySet};
@@ -226,19 +228,7 @@ fn execute_program<'a>(
     // A branch may not execute. Its reserved slots must remain uninitialized.
     slots.resize_with(program.slot_types().len(), || None);
 
-    let mut interpreter = Interpreter {
-        program,
-        host,
-        slots,
-        active_calls: 0,
-        limits,
-        remaining_steps: limits.max_steps,
-        remaining_text_bytes: limits.max_total_text_bytes,
-        remaining_output_bytes: limits.max_output_bytes,
-        remaining_input_bytes: limits.max_total_input_bytes.min(MAX_TOTAL_INPUT_BYTES),
-        remaining_list_items: limits.max_total_list_items,
-        tables: TableRuntime::new(TableLimits::default()),
-    };
+    let mut interpreter = Interpreter::new(program, host, limits, slots);
 
     for statement in program.statements() {
         if matches!(interpreter.statement(statement, 0)?, Flow::Return(_)) {
@@ -249,7 +239,88 @@ fn execute_program<'a>(
     Ok(())
 }
 
-impl<H: RuntimeHost> Interpreter<'_, H> {
+// The private invocation route never accepts an adapter or grants. Even if
+// admission missed an effect, the authorized gateway has no authority, and
+// this inert adapter cannot perform external I/O.
+struct NoEffectsHost;
+
+impl RuntimeHost for NoEffectsHost {
+    fn emit_output(&mut self, _text: &str) -> Result<(), String> {
+        Err("output unavailable in pure invocation".into())
+    }
+}
+
+/// Private evaluator entry used only after the bundle checks in backend_invoke.
+/// Allocate no top-level slots and do not execute top-level code.
+pub(crate) fn execute_scalar_function(
+    program: &CheckedProgram,
+    function: &CheckedFunction,
+    arguments: Vec<Value>,
+    limits: RuntimeLimits,
+) -> Result<Value, Diagnostic> {
+    let span = function.span();
+    // Defense in depth: the caller's function must belong to this program.
+    if !program
+        .functions()
+        .get(function.id().index())
+        .is_some_and(|member| std::ptr::eq(member, function))
+    {
+        return Err(internal_error("foreign invocation function", span));
+    }
+    let mut adapter = NoEffectsHost;
+    let host = AuthorizedHost::new(&mut adapter, CapabilitySet::none());
+    let mut interpreter = Interpreter::new(program, host, limits, Vec::new());
+
+    // Charge the root call as an expression, then the frame and each
+    // materialized argument. Text input and subsequent copies share the
+    // same cumulative budget (no second, independent evaluator allowance).
+    let depth = descend(0, span)?;
+    interpreter.step(span)?;
+    let (mut slots, body_depth) =
+        interpreter.prepare_function_frame(function, arguments.len(), span, depth)?;
+    for (index, argument) in arguments.into_iter().enumerate() {
+        interpreter.step(span)?;
+        match &argument {
+            Value::Text(text) => charge_text(
+                text.len(),
+                limits.max_text_bytes,
+                &mut interpreter.remaining_text_bytes,
+                span,
+            )?,
+            Value::Int(_) | Value::Float(_) | Value::Bool(_) => {}
+            Value::Unit | Value::List(_) | Value::Table(_) | Value::Document(_) => {
+                return Err(internal_error("non-scalar invocation argument", span));
+            }
+        }
+        Interpreter::<NoEffectsHost>::push_function_argument(
+            function, &mut slots, index, argument, span,
+        )?;
+    }
+    interpreter.execute_function_frame(function, slots, span, body_depth)
+}
+
+impl<'a, H: RuntimeHost> Interpreter<'a, H> {
+    fn new(
+        program: &'a CheckedProgram,
+        host: AuthorizedHost<'a, H>,
+        limits: RuntimeLimits,
+        slots: Vec<Option<Value>>,
+    ) -> Self {
+        Self {
+            program,
+            host,
+            slots,
+            active_calls: 0,
+            limits,
+            remaining_steps: limits.max_steps,
+            remaining_text_bytes: limits.max_total_text_bytes,
+            remaining_output_bytes: limits.max_output_bytes,
+            remaining_input_bytes: limits.max_total_input_bytes.min(MAX_TOTAL_INPUT_BYTES),
+            remaining_list_items: limits.max_total_list_items,
+            tables: TableRuntime::new(TableLimits::default()),
+        }
+    }
+
     fn statement(&mut self, statement: &CheckedStmt, depth: usize) -> Result<Flow, Diagnostic> {
         let depth = descend(depth, statement.span)?;
         self.step(statement.span)?;
@@ -1119,9 +1190,31 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
             .get(callee.index())
             .ok_or_else(|| internal_error("invalid function reference", span))?;
 
-        if function.id() != callee
-            || args.len() != function.parameter_types().len()
-            || args.len() > function.slot_types().len()
+        if function.id() != callee {
+            return Err(internal_error("invalid checked function signature", span));
+        }
+        let (mut slots, body_depth) =
+            self.prepare_function_frame(function, args.len(), span, depth)?;
+
+        // Evaluate arguments exactly once, left to right, in the caller.
+        // Move their owned values into slots; reads of existing Text/List
+        // values already charge their copies in expression()/read_slot().
+        for (index, argument) in args.iter().enumerate() {
+            let value = self.expression(argument, depth)?;
+            Self::push_function_argument(function, &mut slots, index, value, argument.span)?;
+        }
+        self.execute_function_frame(function, slots, span, body_depth)
+    }
+
+    fn prepare_function_frame(
+        &mut self,
+        function: &CheckedFunction,
+        argument_count: usize,
+        span: Span,
+        depth: usize,
+    ) -> Result<(Vec<Option<Value>>, usize), Diagnostic> {
+        if argument_count != function.parameter_types().len()
+            || argument_count > function.slot_types().len()
         {
             return Err(internal_error("invalid checked function signature", span));
         }
@@ -1149,21 +1242,32 @@ impl<H: RuntimeHost> Interpreter<'_, H> {
             .try_reserve_exact(slot_count)
             .map_err(|_| limit_error("unable to allocate function frame", Some(span)))?;
 
-        // Evaluate arguments exactly once, left to right, in the caller.
-        // Move their owned values into slots; reads of existing Text/List
-        // values already charge their copies in expression()/read_slot().
-        for (index, (argument, expected)) in args.iter().zip(function.parameter_types()).enumerate()
-        {
-            let value = self.expression(argument, depth)?;
-            if value.ty() != *expected || function.slot_types().get(index) != Some(expected) {
-                return Err(internal_error(
-                    "invalid runtime argument type",
-                    argument.span,
-                ));
-            }
-            slots.push(Some(value));
+        Ok((slots, body_depth))
+    }
+
+    fn push_function_argument(
+        function: &CheckedFunction,
+        slots: &mut Vec<Option<Value>>,
+        index: usize,
+        value: Value,
+        span: Span,
+    ) -> Result<(), Diagnostic> {
+        let expected = function.parameter_types().get(index);
+        if expected != Some(&value.ty()) || function.slot_types().get(index) != expected {
+            return Err(internal_error("invalid runtime argument type", span));
         }
-        slots.resize_with(slot_count, || None);
+        slots.push(Some(value));
+        Ok(())
+    }
+
+    fn execute_function_frame(
+        &mut self,
+        function: &CheckedFunction,
+        mut slots: Vec<Option<Value>>,
+        span: Span,
+        body_depth: usize,
+    ) -> Result<Value, Diagnostic> {
+        slots.resize_with(function.slot_types().len(), || None);
 
         let caller_slots = std::mem::replace(&mut self.slots, slots);
         self.active_calls += 1;
@@ -1775,6 +1879,32 @@ mod tests {
         let checked = check_program(resolved)?;
 
         run_program(&checked, host, limits)
+    }
+
+    #[test]
+    fn scalar_evaluator_has_no_effect_authority_even_without_admission() {
+        for text in [
+            "fn hidden():\n    show 9",
+            "fn hidden():\n    ask int n",
+            "fn hidden():\n    return read(\"synthetic.txt\")",
+            "fn hidden():\n    save \"fixture\" to: \"out.txt\"",
+        ] {
+            let source =
+                SourceFile::from_bytes(FileId::new(1), "test.abs".into(), text.as_bytes().to_vec())
+                    .unwrap();
+            let program = check_program(
+                resolve_program(lower_program(parse_program(&source).unwrap())).unwrap(),
+            )
+            .unwrap();
+            let error = execute_scalar_function(
+                &program,
+                &program.functions()[0],
+                vec![],
+                RuntimeLimits::default(),
+            )
+            .unwrap_err();
+            assert_eq!(error.code, DiagnosticCode::CapabilityDenied);
+        }
     }
 
     #[test]

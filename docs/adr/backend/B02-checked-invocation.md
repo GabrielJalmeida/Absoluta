@@ -1,6 +1,11 @@
 # B02 — Bundle verificado e invocação
 
-**Status: PROPOSTO para E2a/E2b; não homologado.** Data: 29/12/2026.
+**Status: E2a PoC local experimental implementada, condicionada à CI;
+E2b PROPOSTO; não homologado como API pública.** Data: 29/12/2026.
+Ver [relatório E2a](../../backend/F6C_2_PURE_INVOCATION.md).
+A restrição temporária de artefato inteiro, allowlist estática de
+referências e host deny-all são o recorte técnico da PoC; sem novas
+decisões de sintaxe ou efeitos.
 Base: a16acfc7. Sem nova sintaxe, efeito, rede ou dependência.
 
 ## Problema
