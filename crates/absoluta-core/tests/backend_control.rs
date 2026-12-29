@@ -96,12 +96,7 @@ fn controlled_success_preserves_budget_and_arithmetic_errors() {
         Ok(integer(16))
     );
     assert_eq!(
-        bundle.invoke_controlled(
-            &entry,
-            vec![ScalarValue::Int(i64::MAX)],
-            limits,
-            control(),
-        ),
+        bundle.invoke_controlled(&entry, vec![ScalarValue::Int(i64::MAX)], limits, control(),),
         Err(InvokeError::Runtime(DiagnosticCode::ArithmeticOverflow))
     );
     assert_eq!(
