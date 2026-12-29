@@ -14,14 +14,14 @@
 </p>
 
 <p align="center"><a href="README.md">English</a> · <strong>Português (Brasil)</strong></p>
-<p align="center"><a href="#comece-aqui">Comece aqui</a> · <a href="#a-linguagem">Linguagem</a> · <a href="#dados-sem-complicação">Dados</a> · <a href="#ia-como-parte-da-linguagem">IA</a> · <a href="#roadmap">Roadmap</a></p>
+<p align="center"><a href="https://absoluta-manual.vercel.app/">Documentação</a> · <a href="#comece-aqui">Comece aqui</a> · <a href="#a-linguagem">Linguagem</a> · <a href="#dados-sem-complicação">Dados</a> · <a href="#ia-como-parte-da-linguagem">IA</a> · <a href="#roadmap">Roadmap</a></p>
 
 Criada por Gabriel José de Almeida, Absoluta é uma linguagem de propósito geral, concebida para reunir código legível, tipagem estática forte e efeitos explícitos. Aplicações backend são o próximo grande marco.
 
 > [!NOTE]
 > **0.1.0 · versão de desenvolvimento (pré-alpha).** Núcleo, dados, simulação e integração de IA já implementados. I/O real de arquivos e IA real são experimentais. Não é um sandbox, um serviço pronto para produção ou uma linguagem backend completa. A especificação ainda pode evoluir.
 
-[Manual HTML](docs/ABSOLUTA_MANUAL.html) · [Estado e histórico](docs/STATE.md) · [Roadmap backend](docs/ROADMAP_BACKEND.md) · [Contribuir](CONTRIBUTING.md) · [Segurança](SECURITY.md)
+[Documentação online (EN / PT-BR)](https://absoluta-manual.vercel.app/) · [Fonte HTML](docs/ABSOLUTA_MANUAL.html) · [Estado e histórico](docs/STATE.md) · [Roadmap backend](docs/ROADMAP_BACKEND.md) · [Contribuir](CONTRIBUTING.md) · [Segurança](SECURITY.md)
 
 | Capacidade | Estado atual de desenvolvimento |
 |---|---|
