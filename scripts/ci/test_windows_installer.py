@@ -1,6 +1,5 @@
 """Integration smoke for the actual Inno EXEs on a disposable Windows runner."""
 import argparse
-import json
 import os
 from pathlib import Path
 import shutil
@@ -66,9 +65,18 @@ def uninstall(folder, log):
     exe = next(folder.glob("unins*.exe"))
     run(exe, [], log)
     deadline = time.monotonic() + 30
-    while (folder / "absoluta.exe").exists() and time.monotonic() < deadline:
+    # The Inno uninstaller launches a temporary child; the original EXE can
+    # still exist after the initiating process has returned. Wait for all
+    # uninstaller-owned files, not only the main CLI, before reinstalling.
+    def still_removing():
+        return ((folder / "absoluta.exe").exists()
+                or any(folder.glob("unins*.exe"))
+                or any(folder.glob("unins*.dat"))
+                or (folder / "_unins-done.tmp").exists()
+                or get(STATE, "InstallDir") is not None)
+    while still_removing() and time.monotonic() < deadline:
         time.sleep(0.2)
-    assert not (folder / "absoluta.exe").exists(), "binary remains after uninstall"
+    assert not still_removing(), "uninstaller cleanup did not finish"
     assert get(STATE, "InstallDir") is None
     assert get(STATE, "ManagedPath") is None
     assert get(EXT + r"\OpenWithProgids", "Absoluta.Source") is None
@@ -128,7 +136,7 @@ def main():
             assert get(EXT)[0] == "Existing.Editor"
         finally:
             current = next(folder.glob("unins*.exe"), None)
-            if current:
+            if current and get(STATE, "InstallDir") is not None:
                 try:
                     run(current, [], logs / "cleanup.log")
                 finally:
