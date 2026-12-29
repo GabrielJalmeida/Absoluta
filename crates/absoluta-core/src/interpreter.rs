@@ -1,4 +1,5 @@
 use crate::backend_control::ControlExit;
+use crate::backend_usage::{BudgetCounter, BudgetLedger, InvocationUsage};
 use crate::checker::{
     CheckedExpr, CheckedExprKind, CheckedFunction, CheckedProgram, CheckedStmt, CheckedStmtKind,
 };
@@ -91,11 +92,7 @@ struct Interpreter<'a, H: RuntimeHost> {
     slots: Vec<Option<Value>>,
     active_calls: usize,
     limits: RuntimeLimits,
-    remaining_steps: usize,
-    remaining_text_bytes: usize,
-    remaining_output_bytes: usize,
-    remaining_input_bytes: usize,
-    remaining_list_items: usize,
+    budget: BudgetLedger,
     tables: TableRuntime,
     control: EvaluationControl<'a>,
 }
@@ -281,6 +278,11 @@ pub(crate) enum ScalarExecutionError {
     Control(ControlExit),
 }
 
+pub(crate) struct ScalarExecutionReport {
+    pub(crate) outcome: Result<Value, ScalarExecutionError>,
+    pub(crate) usage: Option<InvocationUsage>,
+}
+
 /// Private evaluator entry used only after the bundle checks in backend_invoke.
 /// Allocate no top-level slots and do not execute top-level code.
 pub(crate) fn execute_scalar_function(
@@ -289,7 +291,7 @@ pub(crate) fn execute_scalar_function(
     arguments: Vec<Value>,
     limits: RuntimeLimits,
     poll: Option<&dyn Fn() -> Option<ControlExit>>,
-) -> Result<Value, ScalarExecutionError> {
+) -> ScalarExecutionReport {
     let span = function.span();
     // Defense in depth: the caller's function must belong to this program.
     if !program
@@ -297,19 +299,26 @@ pub(crate) fn execute_scalar_function(
         .get(function.id().index())
         .is_some_and(|member| std::ptr::eq(member, function))
     {
-        return Err(ScalarExecutionError::Runtime(internal_error(
-            "foreign invocation function",
-            span,
-        )));
+        return ScalarExecutionReport {
+            outcome: Err(ScalarExecutionError::Runtime(internal_error(
+                "foreign invocation function",
+                span,
+            ))),
+            usage: None,
+        };
     }
     let mut adapter = NoEffectsHost;
     let host = AuthorizedHost::new(&mut adapter, CapabilitySet::none());
     let mut interpreter = Interpreter::new(program, host, limits, Vec::new());
     interpreter.control.poll = poll;
     let result = interpreter.scalar_call(function, arguments);
-    match interpreter.control.exit {
+    let outcome = match interpreter.control.exit {
         Some(reason) => Err(ScalarExecutionError::Control(reason)),
         None => result.map_err(ScalarExecutionError::Runtime),
+    };
+    ScalarExecutionReport {
+        outcome,
+        usage: Some(interpreter.budget.snapshot()),
     }
 }
 
@@ -326,11 +335,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             slots,
             active_calls: 0,
             limits,
-            remaining_steps: limits.max_steps,
-            remaining_text_bytes: limits.max_total_text_bytes,
-            remaining_output_bytes: limits.max_output_bytes,
-            remaining_input_bytes: limits.max_total_input_bytes.min(MAX_TOTAL_INPUT_BYTES),
-            remaining_list_items: limits.max_total_list_items,
+            budget: BudgetLedger::new(limits, MAX_TOTAL_INPUT_BYTES),
             tables: TableRuntime::new(TableLimits::default()),
             control: EvaluationControl::default(),
         }
@@ -354,7 +359,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 Value::Text(text) => charge_text(
                     text.len(),
                     self.limits.max_text_bytes,
-                    &mut self.remaining_text_bytes,
+                    &mut self.budget.text_bytes,
                     span,
                 )?,
                 Value::Int(_) | Value::Float(_) | Value::Bool(_) => {}
@@ -554,7 +559,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
 
     fn emit_prompt(&mut self, text: &str, span: Span) -> Result<(), Diagnostic> {
         charge(
-            &mut self.remaining_output_bytes,
+            &mut self.budget.console_output_bytes,
             text.len(),
             "runtime output limit exceeded",
             span,
@@ -567,12 +572,12 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             .limits
             .max_input_bytes
             .min(MAX_INPUT_BYTES)
-            .min(self.remaining_input_bytes);
+            .min(self.budget.console_input_bytes.remaining());
         if ty == ScalarType::Text {
             // Limit the allocation itself, not just the resulting Value.
             limit = limit
                 .min(self.limits.max_text_bytes)
-                .min(self.remaining_text_bytes);
+                .min(self.budget.text_bytes.remaining());
         }
         let bytes = self.host.read(limit, span)?.ok_or_else(|| {
             Diagnostic::error(
@@ -590,7 +595,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             ));
         }
         charge(
-            &mut self.remaining_input_bytes,
+            &mut self.budget.console_input_bytes,
             bytes.len(),
             "runtime cumulative input budget exceeded",
             span,
@@ -599,7 +604,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             charge_text(
                 bytes.len(),
                 self.limits.max_text_bytes,
-                &mut self.remaining_text_bytes,
+                &mut self.budget.text_bytes,
                 span,
             )?;
         }
@@ -681,7 +686,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             CheckedExprKind::Text(value) => materialize_text(
                 value,
                 self.limits.max_text_bytes,
-                &mut self.remaining_text_bytes,
+                &mut self.budget.text_bytes,
                 span,
             )?,
 
@@ -696,7 +701,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 let mut values = allocate_list(
                     items.len(),
                     self.limits.max_list_items,
-                    &mut self.remaining_list_items,
+                    &mut self.budget.list_items,
                     span,
                 )?;
                 for item in items {
@@ -817,7 +822,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                     charge_text(
                         length,
                         self.limits.max_text_bytes,
-                        &mut self.remaining_text_bytes,
+                        &mut self.budget.text_bytes,
                         span,
                     )?;
                 }
@@ -917,12 +922,12 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 let Value::Text(path) = self.expression(path, depth)? else {
                     return Err(internal_error("invalid read path type", span));
                 };
-                let max_bytes = self.limits.max_text_bytes.min(self.remaining_text_bytes);
+                let max_bytes = self.limits.max_text_bytes.min(self.budget.text_bytes.remaining());
                 let text = self.host.read_file(&path, max_bytes, span)?;
                 charge_text(
                     text.len(),
                     self.limits.max_text_bytes,
-                    &mut self.remaining_text_bytes,
+                    &mut self.budget.text_bytes,
                     span,
                 )?;
                 Ok(Value::Text(text))
@@ -966,7 +971,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         let max_bytes = self
             .limits
             .max_text_bytes
-            .min(self.remaining_text_bytes)
+            .min(self.budget.text_bytes.remaining())
             .min(self.tables.remaining().input_bytes)
             .min(crate::table::MAX_INPUT_BYTES);
         let value = if path.ends_with(".xlsx") {
@@ -981,7 +986,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             charge_text(
                 bytes.len(),
                 self.limits.max_text_bytes,
-                &mut self.remaining_text_bytes,
+                &mut self.budget.text_bytes,
                 span,
             )?;
             self.tables.inspect_xlsx(&bytes, sheet)
@@ -990,7 +995,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             charge_text(
                 text.len(),
                 self.limits.max_text_bytes,
-                &mut self.remaining_text_bytes,
+                &mut self.budget.text_bytes,
                 span,
             )?;
             match spec {
@@ -1023,10 +1028,10 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         };
         let text = self
             .tables
-            .show_document(value, view, self.remaining_output_bytes)
+            .show_document(value, view, self.budget.console_output_bytes.remaining())
             .map_err(|e| table_error(e, span))?;
         charge(
-            &mut self.remaining_output_bytes,
+            &mut self.budget.console_output_bytes,
             text.len(),
             "runtime output limit exceeded",
             span,
@@ -1070,14 +1075,14 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         let max_bytes = self
             .limits
             .max_text_bytes
-            .min(self.remaining_text_bytes)
+            .min(self.budget.text_bytes.remaining())
             .min(self.tables.remaining().input_bytes)
             .min(crate::table::MAX_INPUT_BYTES);
         let text = self.host.read_file(&path, max_bytes, span)?;
         charge_text(
             text.len(),
             self.limits.max_text_bytes,
-            &mut self.remaining_text_bytes,
+            &mut self.budget.text_bytes,
             span,
         )?;
         let value = match format {
@@ -1121,14 +1126,14 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         let max_bytes = self
             .limits
             .max_text_bytes
-            .min(self.remaining_text_bytes)
+            .min(self.budget.text_bytes.remaining())
             .min(self.tables.remaining().input_bytes)
             .min(crate::table::MAX_INPUT_BYTES);
         let bytes = self.host.read_xlsx(&path, max_bytes, span)?;
         charge_text(
             bytes.len(),
             self.limits.max_text_bytes,
-            &mut self.remaining_text_bytes,
+            &mut self.budget.text_bytes,
             span,
         )?;
         let value = self
@@ -1207,7 +1212,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 Some(span),
             )
         })?;
-        let max_bytes = self.limits.max_text_bytes.min(self.remaining_text_bytes);
+        let max_bytes = self.limits.max_text_bytes.min(self.budget.text_bytes.remaining());
         let bytes = match format {
             TableFormat::Csv => {
                 self.tables
@@ -1219,7 +1224,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         charge_text(
             bytes.len(),
             self.limits.max_text_bytes,
-            &mut self.remaining_text_bytes,
+            &mut self.budget.text_bytes,
             span,
         )?;
         String::from_utf8(bytes).map_err(|_| internal_error("invalid encoded table UTF-8", span))
@@ -1283,7 +1288,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         // Clearing and reserving a large frame repeatedly is work even if
         // most of its locals are never reached. Charge it before allocation.
         charge(
-            &mut self.remaining_steps,
+            &mut self.budget.steps,
             slot_count,
             "runtime execution step limit exceeded while allocating function frame",
             span,
@@ -1323,6 +1328,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
 
         let caller_slots = std::mem::replace(&mut self.slots, slots);
         self.active_calls += 1;
+        self.budget.enter_frame(self.active_calls);
         let flow = self.block(function.statements(), body_depth);
         // Restore the caller on success or failure. All budgets and the
         // output host remain shared; only variable slots are exchanged.
@@ -1373,7 +1379,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 Value::Text(value) => materialize_text(
                     value,
                     self.limits.max_text_bytes,
-                    &mut self.remaining_text_bytes,
+                    &mut self.budget.text_bytes,
                     target.span,
                 ),
                 _ => Err(internal_error("invalid list element", target.span)),
@@ -1411,7 +1417,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                     &mut text,
                     value,
                     self.limits.max_text_bytes,
-                    &mut self.remaining_text_bytes,
+                    &mut self.budget.text_bytes,
                     span,
                 )?,
                 TextPart::Value(expression) => {
@@ -1431,7 +1437,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                         &mut text,
                         &value,
                         self.limits.max_text_bytes,
-                        &mut self.remaining_text_bytes,
+                        &mut self.budget.text_bytes,
                         expression.span,
                     )?;
                 }
@@ -1457,7 +1463,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             Value::Text(value) => materialize_text(
                 value,
                 self.limits.max_text_bytes,
-                &mut self.remaining_text_bytes,
+                &mut self.budget.text_bytes,
                 span,
             ),
 
@@ -1465,11 +1471,11 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 let mut items = allocate_list(
                     list.items().len(),
                     self.limits.max_list_items,
-                    &mut self.remaining_list_items,
+                    &mut self.budget.list_items,
                     span,
                 )?;
                 charge(
-                    &mut self.remaining_steps,
+                    &mut self.budget.steps,
                     list.items().len(),
                     "runtime execution step limit exceeded",
                     span,
@@ -1484,7 +1490,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                         Value::Text(value) => materialize_text(
                             value,
                             self.limits.max_text_bytes,
-                            &mut self.remaining_text_bytes,
+                            &mut self.budget.text_bytes,
                             span,
                         )?,
                         _ => return Err(internal_error("invalid list element", span)),
@@ -1530,14 +1536,16 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 // The evaluation already charged list materialization. Also
                 // charge the rendering traversal before building its buffer.
                 charge(
-                    &mut self.remaining_steps,
+                    &mut self.budget.steps,
                     list.items().len(),
                     "runtime execution step limit exceeded",
                     span,
                 )?;
 
                 let max_bytes = self
-                    .remaining_output_bytes
+                    .budget
+                    .console_output_bytes
+                    .remaining()
                     .checked_sub(1)
                     .ok_or_else(|| limit_error("runtime output limit exceeded", Some(span)))?;
                 render_list(&list, max_bytes, span)?
@@ -1546,10 +1554,10 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             Value::Table(table) => {
                 let text = self
                     .tables
-                    .show_bounded(&table.value, self.remaining_output_bytes)
+                    .show_bounded(&table.value, self.budget.console_output_bytes.remaining())
                     .map_err(|e| table_error(e, span))?;
                 charge(
-                    &mut self.remaining_output_bytes,
+                    &mut self.budget.console_output_bytes,
                     text.len(),
                     "runtime output limit exceeded",
                     span,
@@ -1559,10 +1567,10 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             Value::Document(value) => {
                 let text = self
                     .tables
-                    .show_document(&value, DocumentView::Preview, self.remaining_output_bytes)
+                    .show_document(&value, DocumentView::Preview, self.budget.console_output_bytes.remaining())
                     .map_err(|e| table_error(e, span))?;
                 charge(
-                    &mut self.remaining_output_bytes,
+                    &mut self.budget.console_output_bytes,
                     text.len(),
                     "runtime output limit exceeded",
                     span,
@@ -1580,7 +1588,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             .ok_or_else(|| limit_error("output size overflow", Some(span)))?;
 
         charge(
-            &mut self.remaining_output_bytes,
+            &mut self.budget.console_output_bytes,
             length,
             "runtime output limit exceeded",
             span,
@@ -1597,7 +1605,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
     fn step(&mut self, span: Span) -> Result<(), Diagnostic> {
         self.control.checkpoint(span)?;
         charge(
-            &mut self.remaining_steps,
+            &mut self.budget.steps,
             1,
             "runtime execution step limit exceeded",
             span,
@@ -1790,7 +1798,7 @@ fn render_list(list: &ListValue, max_bytes: usize, span: Span) -> Result<String,
 fn allocate_list(
     length: usize,
     max_items: usize,
-    remaining: &mut usize,
+    remaining: &mut BudgetCounter,
     span: Span,
 ) -> Result<Vec<Value>, Diagnostic> {
     if length > max_items {
@@ -1813,7 +1821,7 @@ fn append_interpolation(
     output: &mut String,
     chunk: &str,
     max_bytes: usize,
-    remaining: &mut usize,
+    remaining: &mut BudgetCounter,
     span: Span,
 ) -> Result<(), Diagnostic> {
     if output
@@ -1841,7 +1849,7 @@ fn append_interpolation(
 fn materialize_text(
     text: &str,
     max_text_bytes: usize,
-    remaining: &mut usize,
+    remaining: &mut BudgetCounter,
     span: Span,
 ) -> Result<Value, Diagnostic> {
     charge_text(text.len(), max_text_bytes, remaining, span)?;
@@ -1860,7 +1868,7 @@ fn materialize_text(
 fn charge_text(
     length: usize,
     max_text_bytes: usize,
-    remaining: &mut usize,
+    remaining: &mut BudgetCounter,
     span: Span,
 ) -> Result<(), Diagnostic> {
     if length > max_text_bytes {
@@ -1876,16 +1884,16 @@ fn charge_text(
 }
 
 fn charge(
-    remaining: &mut usize,
+    remaining: &mut BudgetCounter,
     amount: usize,
     message: &str,
     span: Span,
 ) -> Result<(), Diagnostic> {
-    *remaining = remaining
-        .checked_sub(amount)
-        .ok_or_else(|| limit_error(message, Some(span)))?;
-
-    Ok(())
+    if remaining.try_charge(amount) {
+        Ok(())
+    } else {
+        Err(limit_error(message, Some(span)))
+    }
 }
 
 fn limit_error(message: &str, span: Option<Span>) -> Diagnostic {
@@ -1957,6 +1965,7 @@ mod tests {
                 RuntimeLimits::default(),
                 None,
             )
+            .outcome
             .unwrap_err();
             assert!(matches!(
                 error,
@@ -1982,24 +1991,26 @@ mod tests {
             polls.set(count);
             (count >= 12).then_some(ControlExit::Cancelled)
         };
-        let error = execute_scalar_function(
+        let interrupted = execute_scalar_function(
             &program,
             function,
             vec![],
             RuntimeLimits::default(),
             Some(&poll),
-        )
-        .unwrap_err();
+        );
         assert!(matches!(
-            error,
-            ScalarExecutionError::Control(ControlExit::Cancelled)
+            interrupted.outcome,
+            Err(ScalarExecutionError::Control(ControlExit::Cancelled))
         ));
         assert_eq!(polls.get(), 12);
-        assert_eq!(
-            execute_scalar_function(&program, function, vec![], RuntimeLimits::default(), None)
-                .unwrap(),
-            Value::Int(10)
-        );
+        let partial = interrupted.usage.unwrap();
+        assert!(partial.steps.charged > 0);
+        assert!(!partial.steps.denied_charge);
+        assert_eq!(partial.list_items.charged, 4);
+        let complete =
+            execute_scalar_function(&program, function, vec![], RuntimeLimits::default(), None);
+        assert_eq!(complete.outcome.unwrap(), Value::Int(10));
+        assert!(complete.usage.unwrap().steps.charged > partial.steps.charged);
     }
 
     #[test]
