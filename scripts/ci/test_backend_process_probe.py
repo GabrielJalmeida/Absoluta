@@ -153,6 +153,30 @@ class SupervisorTests(unittest.TestCase):
             result = self.run_mode("hang")
         self.assert_outcome(result, "supervisor_failed")
 
+    def test_admission_failure_reaps_without_input(self):
+        def reject(child):
+            self.assertIsNone(child.poll())
+            raise OSError("synthetic admission failure")
+        result = self.run_mode("echo", b"secret", admission=reject)
+        self.assert_outcome(result, "admission_failed")
+        self.assertEqual(result.observed_bytes, None)
+
+    def test_admission_success_before_input(self):
+        calls = []
+        def admit(child):
+            calls.append(child.pid)
+            self.assertIsNone(child.poll())
+        result = self.run_mode("echo", b"ok", admission=admit)
+        self.assert_outcome(result, "ok", b"ok")
+        self.assertEqual(len(calls), 1)
+
+    def test_admission_uses_original_deadline(self):
+        def admit(_child):
+            time.sleep(0.2)
+        result = self.run_mode("echo", b"secret", seconds=0.1, admission=admit)
+        self.assert_outcome(result, "deadline")
+        self.assertIsNone(result.body)
+
     def test_invalid_trusted_options(self):
         for limit in (-1, True):
             with self.assertRaises(ValueError):
