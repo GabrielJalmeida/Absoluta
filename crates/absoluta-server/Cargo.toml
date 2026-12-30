@@ -5,5 +5,17 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
 
+[features]
+default = []
+local-http = ["dep:axum", "dep:tokio", "dep:tower", "dep:http-body-util"]
+
 [dependencies]
 absoluta-core = { path = "../absoluta-core" }
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"], optional = true }
+tokio = { version = "=1.55.1", default-features = false, features = ["rt-multi-thread", "net", "time", "sync", "io-util", "macros"], optional = true }
+tower = { version = "=0.5.3", default-features = false, optional = true }
+http-body-util = { version = "=0.1.3", default-features = false, optional = true }
+
+[[example]]
+name = "local_http"
+required-features = ["local-http"]
