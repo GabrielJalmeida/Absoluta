@@ -595,4 +595,117 @@ mod tests {
             io::ErrorKind::TimedOut
         );
     }
+
+    fn isolated_state() -> (AppState, mpsc::Receiver<Job>) {
+        let (send, receive) = mpsc::channel(1);
+        (
+            AppState {
+                host: "127.0.0.1:1".into(),
+                jobs: send,
+                flight: Arc::new(Semaphore::new(1)),
+                accepting: Mutex::new(true),
+            },
+            receive,
+        )
+    }
+
+    fn queued_job(
+        state: &AppState,
+        token: CancellationToken,
+    ) -> (Job, oneshot::Receiver<Result<Reply, DispatchError>>) {
+        let (reply, receive) = oneshot::channel();
+        let job = Job {
+            path: "/multiply",
+            body: Bytes::from_static(b"[6,7]"),
+            token,
+            deadline: Instant::now() + REQUEST_TIME,
+            reply,
+            permit: state.flight.clone().try_acquire_owned().unwrap(),
+        };
+        (job, receive)
+    }
+
+    #[test]
+    fn abandoned_request_signals_control_but_job_retains_reservation() {
+        let (state, mut receive) = isolated_state();
+        let cancellation = CancelOnDrop(CancellationToken::new());
+        let (job, result) = queued_job(&state, cancellation.0.clone());
+        state.enqueue(job).unwrap();
+        drop(result);
+        drop(cancellation);
+        assert_eq!(state.flight.available_permits(), 0);
+        assert!(state.flight.clone().try_acquire_owned().is_err());
+        let job = receive.try_recv().unwrap();
+        assert!(job.token.is_cancelled());
+        assert_eq!(job.body, Bytes::from_static(b"[6,7]"));
+        assert_eq!(state.flight.available_permits(), 0);
+        drop(job);
+        assert_eq!(state.flight.available_permits(), 1);
+    }
+
+    #[test]
+    fn shutdown_prevents_a_late_enqueue_and_returns_its_permit() {
+        let (state, mut receive) = isolated_state();
+        assert!(state.ready());
+        let (job, _) = queued_job(&state, CancellationToken::new());
+        // A handler can own a permit before shutdown. Closing admission
+        // first must prevent it from entering the worker afterwards.
+        state.close();
+        assert!(!state.ready());
+        assert!(matches!(
+            state.enqueue(job),
+            Err(AdmissionError::Unavailable)
+        ));
+        assert!(matches!(
+            receive.try_recv(),
+            Err(mpsc::error::TryRecvError::Empty)
+        ));
+        assert_eq!(state.flight.available_permits(), 1);
+    }
+
+    #[test]
+    fn missing_worker_fails_readiness_and_releases_refused_job() {
+        let (state, receive) = isolated_state();
+        let (job, _) = queued_job(&state, CancellationToken::new());
+        drop(receive);
+        assert!(!state.ready());
+        assert!(matches!(
+            state.enqueue(job),
+            Err(AdmissionError::Unavailable)
+        ));
+        assert_eq!(state.flight.available_permits(), 1);
+    }
+
+    #[tokio::test]
+    async fn all_gateway_failures_have_fixed_redacted_http_contracts() {
+        use DispatchError::*;
+        let cases = [
+            (NotReady, 503, "not-ready"),
+            (NotFound, 404, "route"),
+            (MethodNotAllowed, 405, "method"),
+            (UnexpectedBody, 400, "input"),
+            (UnsupportedMediaType, 415, "media"),
+            (InvalidInput, 400, "input"),
+            (RequestTooLarge, 413, "request-limit"),
+            (ResponseTooLarge, 500, "internal"),
+            (ExecutionFailed, 422, "execution"),
+            (Control(ControlExit::Cancelled), 503, "not-ready"),
+            (Control(ControlExit::DeadlineExceeded), 504, "deadline"),
+            (Internal, 500, "internal"),
+        ];
+        for (failure, status, code) in cases {
+            let response = reply_response(Err(failure));
+            assert_eq!(response.status().as_u16(), status);
+            assert_eq!(
+                response.headers().get(header::CONTENT_TYPE).unwrap(),
+                "application/json"
+            );
+            if status == 405 {
+                assert_eq!(response.headers().get(header::ALLOW).unwrap(), "POST");
+            }
+            let bytes = to_bytes(response.into_body(), 128).await.unwrap();
+            let expected = format!(r#"{{"error":"{code}"}}"#);
+            assert_eq!(bytes.as_ref(), expected.as_bytes());
+        }
+    }
 }
