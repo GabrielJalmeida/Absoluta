@@ -23,10 +23,17 @@ def fixture(mode):
         except MemoryError:
             result = b"denied"
     elif mode == "cpu":
-        until = time.monotonic() + 5
+        # A five-second wall interval need not consume even one CPU second
+        # on a busy CI runner. Target process CPU time, with a separate
+        # finite wall guard. Guard exit is not proof of quota enforcement.
+        cpu_until = time.process_time() + 3
+        wall_until = time.monotonic() + 12
         n = 0
-        while time.monotonic() < until:
-            n = (n * 1_664_525 + 1_013_904_223) & 0xFFFFFFFF
+        while time.process_time() < cpu_until:
+            if time.monotonic() >= wall_until:
+                return 4
+            for _ in range(4096):
+                n = (n * 1_664_525 + 1_013_904_223) & 0xFFFFFFFF
         result = b"complete"
     else:
         return 3
@@ -57,6 +64,18 @@ class ResourceTests(unittest.TestCase):
         recovery, evidence = execute(command("small"), b"run", BOTH)
         verify_attached(evidence, BOTH)
         verify_success(recovery, b"allocated")
+
+    def test_cpu_verifier_rejects_clean_exit_and_ambiguous_failure(self):
+        from backend_process_probe import Outcome
+
+        evidence = {"mechanism": "windows_job", "accounting": {
+            "terminated_due_to_limit": 0, "user_cpu_100ns": 9_000_000}}
+        with self.assertRaises(AssertionError):
+            verify_cpu_exit(Outcome("ok", b"complete", True, True, 0, 8, 0), evidence)
+        with self.assertRaises(AssertionError):
+            verify_cpu_exit(Outcome("worker_failed", None, True, True, 4, 0, 0), evidence)
+        with self.assertRaises(AssertionError):
+            verify_cpu_exit(Outcome("deadline", None, True, True, 1, 0, 0), evidence)
 
     def test_no_gate_no_resource_work(self):
         result, evidence = execute(command("large"), b"bad", MEMORY)
