@@ -50,14 +50,23 @@ fn main() -> ExitCode {
         Some("small") => memory(SMALL),
         Some("large") => memory(LARGE),
         Some("cpu") => cpu(),
+        // E4.4c: gated, finite uncooperative fixture for occupied slots.
+        Some("hold") => {
+            let mut stdout = io::stdout().lock();
+            if stdout
+                .write_all(b"started")
+                .and_then(|()| stdout.flush())
+                .is_err()
+            {
+                return ExitCode::from(3);
+            }
+            std::thread::sleep(Duration::from_secs(30));
+            return ExitCode::from(4);
+        }
         _ => return ExitCode::from(2),
     };
     let mut stdout = io::stdout().lock();
-    if stdout
-        .write_all(result)
-        .and_then(|()| stdout.flush())
-        .is_err()
-    {
+    if stdout.write_all(result).and_then(|()| stdout.flush()).is_err() {
         return ExitCode::from(3);
     }
     ExitCode::SUCCESS
