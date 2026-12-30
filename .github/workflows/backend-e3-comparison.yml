@@ -1,0 +1,61 @@
+name: Absoluta E3 comparison
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'crates/absoluta-core/**'
+      - 'scripts/ci/backend_e3_comparison.py'
+      - 'scripts/ci/backend_control_profile.py'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/backend-e3-comparison.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: absoluta-e3-comparison-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  compare:
+    name: E3 comparison / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Fetch pinned dependencies
+        run: cargo fetch --locked
+      - name: Validate E3 functional contract before measuring
+        run: cargo test -p absoluta-core --test backend_execution_contract --release --locked --offline -- --test-threads=1
+      - name: Paired experiment (Linux)
+        if: runner.os == 'Linux'
+        run: python3 -B scripts/ci/backend_e3_comparison.py --output "$RUNNER_TEMP/backend-e3"
+      - name: Paired experiment (Windows)
+        if: runner.os == 'Windows'
+        run: python -B scripts/ci/backend_e3_comparison.py --output "$RUNNER_TEMP/backend-e3"
+      - name: Retain raw benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: backend-e3-comparison-${{ matrix.os }}
+          path: ${{ runner.temp }}/backend-e3/
+          if-no-files-found: warn
+          retention-days: 14
