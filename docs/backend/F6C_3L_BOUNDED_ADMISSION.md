@@ -57,3 +57,40 @@ autoridades (rede, filesystem, privilégios). Python é apenas harness
 reutilizado; nenhum contrato externo, nova dependência ou sintaxe.
 Sem efeitos reais, DB, HTTP ou release. G3a permanece aberto; E3
 comparará A/B/C apenas após evidência de controle suficiente, conforme B03.
+
+## Incidente de CPU do Windows e revisão E4.4b-v2 (30/12/2026)
+
+O CI 52678700531 falhou no fixture CPU Python no Windows, sem diagnóstico
+contábil. Após trocar o alvo de wall-clock por tempo de CPU de processo
+com guard finito e separar as etapas de CI (sem ignorar falhas), o CI
+52679736779 produziu evidência independente: [incidente verificado](evidence/E4_4B_CPU_REGRESSION.json).
+E4.4c passou 7/7 cenários e 4/4 filhos recolhidos por host nesse head,
+mas E4.4b Windows falhou: o worker Rust saiu normalmente com 4,96875 s de
+CPU user apesar do readback de 1 s, sem término por limite. O motivo do
+comportamento do mecanismo nativo não foi determinado; não homologar o
+limite somente por readback ou pela rodada verde anterior.
+
+A revisão E4.4b-v2 mantém os controles nativos sem afrouxá-los. No
+Windows, todas as invocações CPU-limited consultam a contabilidade do
+Job Object próprio durante o loop do supervisor. Ao observar ≥1 s
+user-time enquanto o filho está ativo, solicitam TerminateJobObject
+com código de saída reservado 97 e confirmam a saída. Falha de consulta,
+status inválido, corrida sem prova ou término não confirmado não é
+aceite; bytes de sucesso acima do limite são descartados no fechamento.
+A prova CPU só aceita término nativo com contagem de limite ou término
+pelo monitor com amostra e código confirmado, filho recolhido, zero
+saída e CPU contabilizada entre 1 e 2 s. O teto de 2 s é critério de
+aceite experimental, **não garantia física**. Poll nominal 2 ms não
+limita o atraso de escalonamento nem o overshoot; medir no CI. Linux
+continua exigindo SIGXCPU, sem fallback. Quotas de admissão usam a mesma
+camada. Monitor de teste falhando resulta em cleanup/rejeição, nunca
+sucesso. O relatório v2 diferencia as duas atribuições; artefatos v1
+históricos não são substituídos.
+
+36 testes Python locais aprovados no Linux (incluindo fakes de API
+Windows e negativos de overshoot), Windows real e novo CI pendentes.
+Sem mudança de gramática, core, dependências ou escolha de executor.
+A integração continua bloqueada até CI/distribuição e revisão dos quatro
+artefatos; G3a continua aberto.
+
+Referência: [Microsoft — Job Object basic limit information](https://learn.microsoft.com/windows/win32/api/winnt/ns-winnt-jobobject_basic_limit_information) e [TerminateJobObject](https://learn.microsoft.com/windows/win32/api/jobapi2/nf-jobapi2-terminatejobobject).
