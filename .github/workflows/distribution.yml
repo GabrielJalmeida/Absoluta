@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/distribution.yml'
+      - '.github/workflows/ci.yml'
+      - 'scripts/ci/backend_*.py'
+      - 'scripts/ci/test_backend_*.py'
       - 'packaging/**'
       - 'scripts/ci/distribution.py'
       - 'scripts/ci/test_windows_installer.py'
@@ -28,6 +31,9 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/distribution.yml'
+      - '.github/workflows/ci.yml'
+      - 'scripts/ci/backend_*.py'
+      - 'scripts/ci/test_backend_*.py'
       - 'packaging/**'
       - 'scripts/ci/distribution.py'
       - 'scripts/ci/test_windows_installer.py'
