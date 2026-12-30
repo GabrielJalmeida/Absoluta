@@ -177,6 +177,16 @@ class SupervisorTests(unittest.TestCase):
         self.assert_outcome(result, "deadline")
         self.assertIsNone(result.body)
 
+    def test_monitor_error_fails_closed_and_reaps(self):
+        def monitor(child):
+            raise OSError("synthetic monitor failure")
+        result = self.run_mode("hang", monitor=monitor)
+        self.assert_outcome(result, "monitor_failed")
+
+    def test_monitor_invalid_status_fails_closed(self):
+        result = self.run_mode("hang", monitor=lambda child: "ok")
+        self.assert_outcome(result, "monitor_failed")
+
     def test_invalid_trusted_options(self):
         for limit in (-1, True):
             with self.assertRaises(ValueError):
