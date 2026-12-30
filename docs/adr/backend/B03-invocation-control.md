@@ -1,6 +1,6 @@
 # B03 — Controle e execução limitada
 
-**Status: F6c.3a / E4 integrada no PR #27; F6c.3b integrada no PR #28; F6c.3c / E5a.1 integrada no PR #29; F6c.3d / E5a.2 integrada no PR #30; F6c.3e / E4.1 integrada no PR #31; F6c.3f / E4.2a integrada no PR #32; F6c.3g / E4.2b integrada no PR #33; F6c.3h / E4.3a em validação.** 29/12/2026.
+**Status: F6c.3a / E4 integrada no PR #27; F6c.3b integrada no PR #28; F6c.3c / E5a.1 integrada no PR #29; F6c.3d / E5a.2 integrada no PR #30; F6c.3e / E4.1 integrada no PR #31; F6c.3f / E4.2a integrada no PR #32; F6c.3g / E4.2b integrada no PR #33; F6c.3h / E4.3a integrada no PR #34; F6c.3i / E4.3b em validação.** 29/12/2026.
 Não homologa API pública, scheduler, I/O, quotas globais nem isolamento.
 Base: `8a95c556`. [Relatório de controle](../../backend/F6C_3A_INVOCATION_CONTROL.md).
 [Ledger lógico e relatório de uso](../../backend/F6C_3B_BUDGET_LEDGER.md).
@@ -10,6 +10,7 @@ Base: `8a95c556`. [Relatório de controle](../../backend/F6C_3A_INVOCATION_CONTR
 [Resultados E4.1 e probes E4.2a](../../backend/F6C_3F_BOUNDARY_CONTAINMENT.md).
 [Protocolo E4.2b de texto e frames](../../backend/F6C_3G_BOUNDARY_PROFILE.md).
 [Codec escalar E4.3a e resultados E4.2b](../../backend/F6C_3H_SCALAR_JSON_CODEC.md).
+[Protocolo E4.3b de perfil do codec](../../backend/F6C_3I_CODEC_PROFILE.md).
 
 ## Problema
 
@@ -104,6 +105,16 @@ validados separadamente; entrada materializada. Writer limitado por
 bytes serializados e sem retorno parcial, controle cooperativo no
 scanner e writer. Erros redigidos. Sem wire público, runtime/loader
 novo, efeito ou servidor. Medição física/lag e G3a ainda pendentes.
+
+## E4.3b — Perfil do codec
+
+Quatro fixtures independentes (decode/encode Int e Text com escapes
+nos tetos experimentais), cinco processos por workload/OS. Custo
+isolado por chamada, cancelamento com bracket temporal e deadline
+absoluto em chamadas consecutivas, classificação conservadora de
+overlap da chamada interrompida, raw + RSS/HWM e metadados. Não
+atribuir um sinal entre chamadas à preempção interna. Sem SLO,
+teto físico, ranking de hosts ou conclusão G3a antes da revisão.
 
 ## Próximas evidências
 
