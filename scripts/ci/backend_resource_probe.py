@@ -299,17 +299,20 @@ def verify_attached(evidence, limits):
 
 
 def verify_cpu_exit(result, evidence):
-    assert result.status == "worker_failed" and result.body is None
-    assert result.spawned and result.reaped and result.observed_bytes == 0
-    assert result.exit_code is not None and result.exit_code != 0
+    # Retain redacted outcome and accounting even if the unit fixture
+    # fails before the separate Rust report is produced.
+    diagnostic = json.dumps({"outcome": summary(result), "quota": evidence})
+    assert result.status == "worker_failed" and result.body is None, diagnostic
+    assert result.spawned and result.reaped and result.observed_bytes == 0, diagnostic
+    assert result.exit_code is not None and result.exit_code != 0, diagnostic
     if evidence["mechanism"] == "linux_prlimit":
         # SIGXCPU is the specific soft-budget signal. Ambiguous SIGKILL,
         # supervisor timeout and arbitrary crashes are NOT accepted.
-        assert result.exit_code == -signal.SIGXCPU
+        assert result.exit_code == -signal.SIGXCPU, diagnostic
     else:
         # Windows exit code alone is not proof of a limit violation.
-        assert evidence["accounting"]["terminated_due_to_limit"] == 1
-        assert evidence["accounting"]["user_cpu_100ns"] >= CPU_USER_TICKS
+        assert evidence["accounting"]["terminated_due_to_limit"] == 1, diagnostic
+        assert evidence["accounting"]["user_cpu_100ns"] >= CPU_USER_TICKS, diagnostic
 
 
 def real_probes(worker, invocation_worker, rows):
