@@ -487,3 +487,52 @@ async fn repeated_disconnected_bodies_release_admission_and_recover() {
     }
     server.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn aborting_caller_signals_supervisor_and_releases_listener() {
+    let server = Server::start().await;
+    let mut held = hold_body(&server).await;
+    let mut idle = TcpStream::connect(server.addr).await.unwrap();
+    let Server {
+        addr,
+        mut shutdown,
+        task,
+    } = server;
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+    // Keep the ordinary shutdown sender alive: only caller abandonment
+    // should stop the service. A detached supervisor observes this signal.
+    timeout(Duration::from_secs(8), shutdown.closed())
+        .await
+        .expect("supervisor did not observe caller abandonment");
+    for socket in [&mut held, &mut idle] {
+        let mut bytes = Vec::new();
+        let result = timeout(Duration::from_secs(8), socket.read_to_end(&mut bytes))
+            .await
+            .expect("socket survived supervisor shutdown");
+        if let Err(error) = result {
+            assert!(matches!(
+                error.kind(),
+                std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
+            ));
+        }
+        assert!(!bytes.starts_with(b"HTTP/1.1 200 "));
+    }
+    assert!(TcpStream::connect(addr).await.is_err());
+
+    let fresh = Server::start().await;
+    let reply = fresh.request("POST", "/multiply", "[6,7]", "application/json").await;
+    status(&reply, 200);
+    assert_eq!(payload(&reply), "42");
+    fresh.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dropping_shutdown_sender_still_observes_graceful_cleanup() {
+    let server = Server::start().await;
+    let _held = hold_body(&server).await;
+    let Server { addr, shutdown, task } = server;
+    drop(shutdown);
+    timeout(Duration::from_secs(10), task).await.unwrap().unwrap().unwrap();
+    assert!(TcpStream::connect(addr).await.is_err());
+}

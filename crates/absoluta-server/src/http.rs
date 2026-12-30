@@ -122,7 +122,9 @@ impl AsyncWrite for BoundedIo {
     }
 
     fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.get_mut().stream).poll_shutdown(cx)
+        let this = self.get_mut();
+        this.poll_expiry(cx)?;
+        Pin::new(&mut this.stream).poll_shutdown(cx)
     }
 }
 
@@ -171,33 +173,29 @@ enum AdmissionError {
 
 struct AppState {
     host: String,
-    jobs: mpsc::Sender<Job>,
     flight: Arc<Semaphore>,
-    // Short critical sections only; no I/O or await while locked. This is
-    // the linearization point between final admission and shutdown.
-    accepting: Mutex<bool>,
+    // The only sender is owned by the admission gate. Closing it also
+    // disconnects the worker, even if connection tasks retain AppState.
+    // Short critical sections only: no I/O or await while locked.
+    jobs: Mutex<Option<mpsc::Sender<Job>>>,
 }
 
 impl AppState {
     fn ready(&self) -> bool {
-        self.accepting.lock().is_ok_and(|open| *open) && !self.jobs.is_closed()
+        self.jobs
+            .lock()
+            .is_ok_and(|sender| sender.as_ref().is_some_and(|jobs| !jobs.is_closed()))
     }
 
     fn close(&self) {
-        if let Ok(mut open) = self.accepting.lock() {
-            *open = false;
-        }
+        let mut sender = self.jobs.lock().unwrap_or_else(|error| error.into_inner());
+        drop(sender.take());
     }
 
     fn enqueue(&self, job: Job) -> Result<(), AdmissionError> {
-        let open = self
-            .accepting
-            .lock()
-            .map_err(|_| AdmissionError::Unavailable)?;
-        if !*open {
-            return Err(AdmissionError::Unavailable);
-        }
-        self.jobs.try_send(job).map_err(|error| match error {
+        let sender = self.jobs.lock().map_err(|_| AdmissionError::Unavailable)?;
+        let jobs = sender.as_ref().ok_or(AdmissionError::Unavailable)?;
+        jobs.try_send(job).map_err(|error| match error {
             mpsc::error::TrySendError::Full(_) => AdmissionError::Busy,
             mpsc::error::TrySendError::Closed(_) => AdmissionError::Unavailable,
         })
@@ -557,12 +555,40 @@ async fn join_worker(handle: thread::JoinHandle<()>) -> io::Result<()> {
 }
 
 /// Run the fixed synthetic fixture on a kernel-selected IPv4 loopback port.
-/// Caller must signal shutdown (or drop its sender) and await this future.
+/// Signal shutdown (or drop its sender) and await this future to observe
+/// cleanup and worker join. Dropping this future also signals its private
+/// supervisor to drain, provided the Tokio runtime remains running.
+/// Aborting the caller does not itself await or report cleanup.
 /// A ready address is published only after all checked routes pass boot.
 /// This is not a configurable listener, public API contract or sandbox.
 pub async fn serve_fixture(
     ready: oneshot::Sender<SocketAddr>,
     shutdown: oneshot::Receiver<()>,
+) -> io::Result<()> {
+    let (owner, abandoned) = oneshot::channel();
+    let supervisor = tokio::spawn(serve_supervised(ready, shutdown, abandoned));
+    // Dropping a Tokio JoinHandle detaches the supervisor, not its worker.
+    // The owner sender remains live until the caller completes or is dropped.
+    let result = supervisor.await;
+    drop(owner);
+    result.map_err(|_| io::Error::other("local supervisor task failed"))?
+}
+
+async fn shutdown_requested(
+    shutdown: &mut oneshot::Receiver<()>,
+    abandoned: &mut oneshot::Receiver<()>,
+) {
+    tokio::select! {
+        biased;
+        _ = abandoned => {},
+        _ = shutdown => {},
+    }
+}
+
+async fn serve_supervised(
+    ready: oneshot::Sender<SocketAddr>,
+    mut shutdown: oneshot::Receiver<()>,
+    mut abandoned: oneshot::Receiver<()>,
 ) -> io::Result<()> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let addr = listener.local_addr()?;
@@ -576,27 +602,38 @@ pub async fn serve_fixture(
     let handle = thread::Builder::new()
         .name("absoluta-local-1".into())
         .spawn(move || worker(receive, boot))?;
-    if !matches!(booted.await, Ok(true)) {
+    // Prefer a previously observed stop over readiness. If stopping during
+    // boot, disconnect the channel and still join the dedicated worker.
+    let boot_result = tokio::select! {
+        biased;
+        _ = shutdown_requested(&mut shutdown, &mut abandoned) => None,
+        result = booted => Some(matches!(result, Ok(true))),
+    };
+    if boot_result != Some(true) {
+        drop(listener);
         drop(send);
         join_worker(handle).await?;
-        return Err(io::Error::other("local fixture boot failed"));
+        return if boot_result.is_none() {
+            Ok(())
+        } else {
+            Err(io::Error::other("local fixture boot failed"))
+        };
     }
     let state = Arc::new(AppState {
         host: addr.to_string(),
-        jobs: send,
         flight: Arc::new(Semaphore::new(1)),
-        accepting: Mutex::new(true),
+        jobs: Mutex::new(Some(send)),
     });
     if ready.send(addr).is_err() {
         state.close();
-        drop(state);
+        drop(listener);
         join_worker(handle).await?;
         return Err(io::Error::other("ready receiver dropped"));
     }
     let draining = state.clone();
     let result = axum::serve(listener, router(state.clone()))
         .with_graceful_shutdown(async move {
-            let _ = shutdown.await;
+            shutdown_requested(&mut shutdown, &mut abandoned).await;
             draining.close();
         })
         .await;
@@ -610,7 +647,7 @@ pub async fn serve_fixture(
 mod tests {
     use super::*;
     use axum::body::to_bytes;
-    use tokio::io::AsyncReadExt;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::time::timeout;
 
     #[tokio::test]
@@ -658,14 +695,73 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn all_eight_socket_slots_are_reserved_until_io_drops() {
+        let inner = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let addr = inner.local_addr().unwrap();
+        let slots = Arc::new(Semaphore::new(CONNECTIONS));
+        let mut listener = BoundedListener {
+            inner,
+            slots: slots.clone(),
+            lifetime: CONNECTION_TIME,
+        };
+        let mut clients = Vec::new();
+        let mut accepted = Vec::new();
+        for _ in 0..CONNECTIONS {
+            clients.push(TcpStream::connect(addr).await.unwrap());
+            accepted.push(listener.accept().await.0);
+        }
+        assert_eq!(slots.available_permits(), 0);
+        clients.push(TcpStream::connect(addr).await.unwrap());
+        assert!(
+            timeout(Duration::from_millis(50), listener.accept())
+                .await
+                .is_err()
+        );
+        assert_eq!(slots.available_permits(), 0);
+        drop(accepted.pop().unwrap());
+        accepted.push(timeout(Duration::from_secs(2), listener.accept()).await.unwrap().0);
+        assert_eq!(slots.available_permits(), 0);
+        drop(accepted);
+        assert_eq!(slots.available_permits(), CONNECTIONS);
+    }
+
+    #[tokio::test]
+    async fn expired_connection_refuses_every_io_path() {
+        let inner = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let addr = inner.local_addr().unwrap();
+        let slots = Arc::new(Semaphore::new(1));
+        let mut listener = BoundedListener {
+            inner,
+            slots: slots.clone(),
+            lifetime: Duration::from_millis(50),
+        };
+        let _client = TcpStream::connect(addr).await.unwrap();
+        let (mut stream, _) = listener.accept().await;
+        let mut byte = [0];
+        assert_eq!(
+            timeout(Duration::from_secs(2), stream.read(&mut byte))
+                .await
+                .unwrap()
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::TimedOut
+        );
+        assert_eq!(stream.write(b"x").await.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        assert_eq!(stream.flush().await.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        assert_eq!(stream.shutdown().await.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        assert_eq!(slots.available_permits(), 0);
+        drop(stream);
+        assert_eq!(slots.available_permits(), 1);
+    }
+
     fn isolated_state() -> (AppState, mpsc::Receiver<Job>) {
         let (send, receive) = mpsc::channel(1);
         (
             AppState {
                 host: "127.0.0.1:1".into(),
-                jobs: send,
                 flight: Arc::new(Semaphore::new(1)),
-                accepting: Mutex::new(true),
+                jobs: Mutex::new(Some(send)),
             },
             receive,
         )
@@ -720,9 +816,64 @@ mod tests {
         ));
         assert!(matches!(
             receive.try_recv(),
-            Err(mpsc::error::TryRecvError::Empty)
+            Err(mpsc::error::TryRecvError::Disconnected)
         ));
         assert_eq!(state.flight.available_permits(), 1);
+    }
+
+    #[test]
+    fn closed_admission_disconnects_worker_even_with_live_state_clones() {
+        let (state, mut receive) = isolated_state();
+        let state = Arc::new(state);
+        let retained = state.clone();
+        let (job, _) = queued_job(&state, CancellationToken::new());
+        state.enqueue(job).unwrap();
+        state.close();
+        state.close();
+        assert!(!retained.ready());
+        let job = receive.try_recv().unwrap();
+        assert_eq!(retained.flight.available_permits(), 0);
+        drop(job);
+        assert_eq!(retained.flight.available_permits(), 1);
+        assert!(matches!(receive.try_recv(), Err(mpsc::error::TryRecvError::Disconnected)));
+        let (job, _) = queued_job(&retained, CancellationToken::new());
+        assert!(matches!(retained.enqueue(job), Err(AdmissionError::Unavailable)));
+        assert_eq!(retained.flight.available_permits(), 1);
+    }
+
+    #[tokio::test]
+    async fn owner_lost_during_boot_never_publishes_readiness() {
+        let (ready, address) = oneshot::channel();
+        let (_shutdown, stop) = oneshot::channel();
+        let (owner, abandoned) = oneshot::channel();
+        drop(owner);
+        timeout(Duration::from_secs(10), serve_supervised(ready, stop, abandoned))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(address.await.is_err());
+    }
+
+    #[tokio::test]
+    async fn abandoned_supervisor_drains_and_joins_with_a_live_socket() {
+        let (ready, address) = oneshot::channel();
+        let (_shutdown, stop) = oneshot::channel();
+        let (owner, abandoned) = oneshot::channel();
+        let supervisor = tokio::spawn(serve_supervised(ready, stop, abandoned));
+        let addr = timeout(Duration::from_secs(5), address).await.unwrap().unwrap();
+        let mut client = TcpStream::connect(addr).await.unwrap();
+        let raw = format!(
+            "POST /multiply HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nContent-Length: 5\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n"
+        );
+        client.write_all(raw.as_bytes()).await.unwrap();
+        let mut interim = [0; 25];
+        timeout(Duration::from_secs(5), client.read_exact(&mut interim)).await.unwrap().unwrap();
+        assert_eq!(&interim, b"HTTP/1.1 100 Continue\r\n\r\n");
+        // An admitted but incomplete body cannot keep the worker alive.
+        client.write_all(b"[").await.unwrap();
+        drop(owner);
+        timeout(Duration::from_secs(10), supervisor).await.unwrap().unwrap().unwrap();
+        assert!(TcpStream::connect(addr).await.is_err());
     }
 
     #[test]
