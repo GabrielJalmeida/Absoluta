@@ -2,6 +2,8 @@
 
 30/12/2026. PR #42 head `3129f3a61845d8584006f2c22c9831dc0c1b65da`,
 test merge `184b76094bbf01b68fe6d1e55e3964849eb0dcc6`.
+PR #42 integrado na main `0645049225619135e5a6ff2ca192719424ca32d0`
+após 15/15 CI, 3/3 distribuição, 2/2 comparação.
 [Protocolo pré-registrado](F6C_4C_EXECUTOR_COMPARISON.md).
 [CI](https://github.com/GabrielJalmeida/Absoluta/actions/runs/52759726339),
 [distribuição](https://github.com/GabrielJalmeida/Absoluta/actions/runs/52759726373),
