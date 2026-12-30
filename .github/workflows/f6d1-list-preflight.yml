@@ -25,7 +25,7 @@ jobs:
         run: |
           cargo fmt --all
           git --no-pager diff -- crates/absoluta-core/src/backend_compound.rs crates/absoluta-core/src/backend_contract.rs crates/absoluta-core/src/lib.rs crates/absoluta-core/src/interpreter.rs crates/absoluta-core/src/backend_codec.rs crates/absoluta-core/src/backend_codec/compound.rs crates/absoluta-core/tests/backend_compound.rs
-          python -c "import hashlib,pathlib; [print(p,hashlib.sha256(pathlib.Path(p).read_bytes().replace(bytes([13,10]),bytes([10]))).hexdigest()) for p in ["crates/absoluta-core/src/backend_compound.rs","crates/absoluta-core/src/backend_contract.rs","crates/absoluta-core/src/lib.rs","crates/absoluta-core/src/interpreter.rs","crates/absoluta-core/src/backend_codec.rs","crates/absoluta-core/src/backend_codec/compound.rs","crates/absoluta-core/tests/backend_compound.rs"]]"
+          python -c "import hashlib,pathlib; [print(p,hashlib.sha256(pathlib.Path(p).read_bytes().replace(bytes([13,10]),bytes([10]))).hexdigest()) for p in ['crates/absoluta-core/src/backend_compound.rs','crates/absoluta-core/src/backend_contract.rs','crates/absoluta-core/src/lib.rs','crates/absoluta-core/src/interpreter.rs','crates/absoluta-core/src/backend_codec.rs','crates/absoluta-core/src/backend_codec/compound.rs','crates/absoluta-core/tests/backend_compound.rs']]"
           cargo fmt --all -- --check
       - name: Targeted debug tests
         run: cargo test -p absoluta-core --test backend_compound --locked --offline

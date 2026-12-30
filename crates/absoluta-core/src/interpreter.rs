@@ -327,7 +327,15 @@ pub(crate) fn execute_simulated_output_function(
         grants = grants.with(crate::Effect::ConsoleWrite);
     }
     let host = AuthorizedHost::new(adapter, grants);
-    execute_scalar_with_host(program, function, arguments, limits, Some(poll), host, false)
+    execute_scalar_with_host(
+        program,
+        function,
+        arguments,
+        limits,
+        Some(poll),
+        host,
+        false,
+    )
 }
 
 fn execute_scalar_with_host<'a, H: RuntimeHost>(

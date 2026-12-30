@@ -6,12 +6,12 @@ use super::{
     BoundedWriter, CodecError, CodecLimits, Cursor, MAX_ARGUMENTS, MAX_REQUEST_BYTES,
     MAX_RESPONSE_BYTES, checkpoint, parse_scalar,
 };
+use crate::RuntimeLimits;
 use crate::backend_compound::{
     CompoundContract, DataBudget, DataError, DataKind, DataReturn, DataValue,
 };
 use crate::backend_contract::{ScalarKind, ScalarValue};
 use crate::backend_control::InvocationControl;
-use crate::RuntimeLimits;
 use std::io::Write;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,11 +22,15 @@ pub enum CompoundCodecError {
 }
 
 impl From<CodecError> for CompoundCodecError {
-    fn from(error: CodecError) -> Self { Self::Scalar(error) }
+    fn from(error: CodecError) -> Self {
+        Self::Scalar(error)
+    }
 }
 
 impl From<DataError> for CompoundCodecError {
-    fn from(error: DataError) -> Self { Self::Data(error) }
+    fn from(error: DataError) -> Self {
+        Self::Data(error)
+    }
 }
 
 fn scalar(
@@ -77,7 +81,10 @@ fn list(
         }
     }
     cursor.expect(b']', control)?;
-    Ok(DataValue::List { element: kind, items })
+    Ok(DataValue::List {
+        element: kind,
+        items,
+    })
 }
 
 /// Reject malformed JSON, nested containers, coercions and excess data
@@ -98,13 +105,21 @@ pub fn decode_arguments(
     let expected = contract.parameters();
     let parameter_limit = codec.max_arguments.min(MAX_ARGUMENTS);
     if expected.len() > parameter_limit {
-        return Err(CodecError::ParameterLimit { limit: parameter_limit }.into());
+        return Err(CodecError::ParameterLimit {
+            limit: parameter_limit,
+        }
+        .into());
     }
-    let mut cursor = Cursor { bytes: body, pos: 0 };
+    let mut cursor = Cursor {
+        bytes: body,
+        pos: 0,
+    };
     cursor.skip_ws(control)?;
     cursor.expect(b'[', control)?;
     let mut arguments = Vec::new();
-    arguments.try_reserve_exact(expected.len()).map_err(|_| CodecError::Allocation)?;
+    arguments
+        .try_reserve_exact(expected.len())
+        .map_err(|_| CodecError::Allocation)?;
     let mut budget = DataBudget::new(runtime);
     for (index, &kind) in expected.iter().enumerate() {
         checkpoint(control)?;
@@ -117,7 +132,9 @@ pub fn decode_arguments(
             cursor.skip_ws(control)?;
         }
         let value = match kind {
-            DataKind::Scalar(kind) => DataValue::Scalar(scalar(&mut cursor, index, kind, &mut budget, control)?),
+            DataKind::Scalar(kind) => {
+                DataValue::Scalar(scalar(&mut cursor, index, kind, &mut budget, control)?)
+            }
             DataKind::List(kind) => list(&mut cursor, index, kind, &mut budget, control)?,
         };
         arguments.push(value);
@@ -129,7 +146,10 @@ pub fn decode_arguments(
         if matches!(cursor.peek(), None | Some(b']')) || expected.is_empty() {
             return Err(CodecError::InvalidJson.into());
         }
-        return Err(CodecError::ExtraArgument { expected: expected.len() }.into());
+        return Err(CodecError::ExtraArgument {
+            expected: expected.len(),
+        }
+        .into());
     }
     if expected.is_empty() && cursor.peek().is_some_and(|byte| byte != b']') {
         return Err(CodecError::ExtraArgument { expected: 0 }.into());
@@ -155,7 +175,9 @@ fn write_scalar(writer: &mut BoundedWriter<'_>, value: &ScalarValue) -> Result<(
 }
 
 fn bytes(writer: &mut BoundedWriter<'_>, data: &[u8]) -> Result<(), CodecError> {
-    writer.write_all(data).map_err(|_| writer.failure.unwrap_or(CodecError::Encoding))
+    writer
+        .write_all(data)
+        .map_err(|_| writer.failure.unwrap_or(CodecError::Encoding))
 }
 
 /// Validate the complete typed result and serialize into a bounded private
@@ -182,7 +204,9 @@ pub fn encode_return(
             bytes(&mut writer, b"[")?;
             for (index, item) in items.iter().enumerate() {
                 checkpoint(control)?;
-                if index != 0 { bytes(&mut writer, b",")?; }
+                if index != 0 {
+                    bytes(&mut writer, b",")?;
+                }
                 write_scalar(&mut writer, item)?;
             }
             bytes(&mut writer, b"]")?;
