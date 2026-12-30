@@ -216,12 +216,60 @@ fn error_contract(response: &str, expected_status: u16, code: &str, allow: Optio
 async fn wire_errors_are_redacted_and_headers_consistent() {
     let server = Server::start().await;
     let cases = [
-        ("POST", "/health", "", "application/json", 405, "method", Some("GET")),
-        ("GET", "/multiply", "", "application/json", 405, "method", Some("POST")),
-        ("POST", "/unknown", "[]", "application/json", 404, "route", None),
-        ("POST", "/multiply", "[6,7]", "text/plain", 415, "media", None),
-        ("POST", "/multiply", r#"["synthetic",7]"#, "application/json", 400, "input", None),
-        ("POST", "/fail", "[9223372036854775807]", "application/json", 422, "execution", None),
+        (
+            "POST",
+            "/health",
+            "",
+            "application/json",
+            405,
+            "method",
+            Some("GET"),
+        ),
+        (
+            "GET",
+            "/multiply",
+            "",
+            "application/json",
+            405,
+            "method",
+            Some("POST"),
+        ),
+        (
+            "POST",
+            "/unknown",
+            "[]",
+            "application/json",
+            404,
+            "route",
+            None,
+        ),
+        (
+            "POST",
+            "/multiply",
+            "[6,7]",
+            "text/plain",
+            415,
+            "media",
+            None,
+        ),
+        (
+            "POST",
+            "/multiply",
+            r#"["synthetic",7]"#,
+            "application/json",
+            400,
+            "input",
+            None,
+        ),
+        (
+            "POST",
+            "/fail",
+            "[9223372036854775807]",
+            "application/json",
+            422,
+            "execution",
+            None,
+        ),
     ];
     for (method, path, body, media, status, code, allow) in cases {
         let response = server.request(method, path, body, media).await;
@@ -240,7 +288,9 @@ async fn fixed_and_chunked_bodies_respect_exact_byte_limit() {
     let server = Server::start().await;
     let padding = " ".repeat(65536 - 5);
     let body = format!("[6,7]{padding}");
-    let result = server.request("POST", "/multiply", &body, "application/json").await;
+    let result = server
+        .request("POST", "/multiply", &body, "application/json")
+        .await;
     status(&result, 200);
     assert_eq!(payload(&result), "42");
 

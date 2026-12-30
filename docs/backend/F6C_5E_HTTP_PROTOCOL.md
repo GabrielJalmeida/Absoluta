@@ -80,3 +80,15 @@ Sem nova dependência, Cargo.lock ou sintaxe .abs. Nenhuma permissão
 externa, dados reais, publicação, OpenAPI, autenticação, DB ou
 exposição externa. Não fechar E7a/G3: revisar evidência de fronteira
 HTTP e contenção/lifecycle ainda abertos. G4/G6 abertos.
+
+## Pré-verificação
+
+[Preflight 52791467664](https://github.com/GabrielJalmeida/Absoluta/actions/runs/52791467664)
+na branch de probe (única diferença: workflow temporário), executa
+rustfmt, Clippy, debug/release e três repetições TCP por SO. A formatação
+observada no Linux foi aplicada ao candidato e conferida por SHA-256
+(normalização LF): http.rs 83d5b61b48ba4331b57fdefa62931fc46347676b334510d43bb96b1ac6f7d856;
+local_http.rs 6b6d1d5a587215576499f08ebcc793dcef0a51f8eb395fbe5ed9ddd96a3871b2.
+Linux 98 execuções de testes aprovadas; Windows ainda em validação
+no momento do preparo deste commit. Acompanhar o resultado e CI
+integral do PR antes de integrar. Não mesclar o workflow temporário.

@@ -754,11 +754,17 @@ mod tests {
         }
         for value in ["", "+5", "-1", "5, 5", "5x", "18446744073709551616"] {
             headers.insert(header::CONTENT_LENGTH, HeaderValue::from_static(value));
-            assert_eq!(RequestFraming::from_headers(&headers), Err(WireError::Input));
+            assert_eq!(
+                RequestFraming::from_headers(&headers),
+                Err(WireError::Input)
+            );
         }
         headers.insert(header::CONTENT_LENGTH, HeaderValue::from_static("5"));
         headers.append(header::CONTENT_LENGTH, HeaderValue::from_static("5"));
-        assert_eq!(RequestFraming::from_headers(&headers), Err(WireError::Input));
+        assert_eq!(
+            RequestFraming::from_headers(&headers),
+            Err(WireError::Input)
+        );
 
         headers.clear();
         for value in ["chunked", "CHUNKED"] {
@@ -770,18 +776,39 @@ mod tests {
         }
         for value in ["gzip", "gzip, chunked", "chunked, chunked", ""] {
             headers.insert(header::TRANSFER_ENCODING, HeaderValue::from_static(value));
-            assert_eq!(RequestFraming::from_headers(&headers), Err(WireError::Input));
+            assert_eq!(
+                RequestFraming::from_headers(&headers),
+                Err(WireError::Input)
+            );
         }
-        headers.insert(header::TRANSFER_ENCODING, HeaderValue::from_static("chunked"));
-        headers.append(header::TRANSFER_ENCODING, HeaderValue::from_static("chunked"));
-        assert_eq!(RequestFraming::from_headers(&headers), Err(WireError::Input));
+        headers.insert(
+            header::TRANSFER_ENCODING,
+            HeaderValue::from_static("chunked"),
+        );
+        headers.append(
+            header::TRANSFER_ENCODING,
+            HeaderValue::from_static("chunked"),
+        );
+        assert_eq!(
+            RequestFraming::from_headers(&headers),
+            Err(WireError::Input)
+        );
         headers.remove(header::TRANSFER_ENCODING);
-        headers.insert(header::TRANSFER_ENCODING, HeaderValue::from_static("chunked"));
+        headers.insert(
+            header::TRANSFER_ENCODING,
+            HeaderValue::from_static("chunked"),
+        );
         headers.insert(header::CONTENT_LENGTH, HeaderValue::from_static("5"));
-        assert_eq!(RequestFraming::from_headers(&headers), Err(WireError::Input));
+        assert_eq!(
+            RequestFraming::from_headers(&headers),
+            Err(WireError::Input)
+        );
         headers.remove(header::CONTENT_LENGTH);
         headers.insert(header::TRAILER, HeaderValue::from_static("x-fixture"));
-        assert_eq!(RequestFraming::from_headers(&headers), Err(WireError::Input));
+        assert_eq!(
+            RequestFraming::from_headers(&headers),
+            Err(WireError::Input)
+        );
     }
 
     #[tokio::test]
@@ -804,7 +831,13 @@ mod tests {
             Err(WireError::RequestLimit)
         );
         assert_eq!(
-            read_body(Body::from("abc"), RequestFraming::Fixed(3), 3, Instant::now()).await,
+            read_body(
+                Body::from("abc"),
+                RequestFraming::Fixed(3),
+                3,
+                Instant::now()
+            )
+            .await,
             Err(WireError::Deadline)
         );
 
