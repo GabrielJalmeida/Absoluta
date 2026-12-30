@@ -546,3 +546,79 @@ async fn dropping_shutdown_sender_still_observes_graceful_cleanup() {
         .unwrap();
     assert!(TcpStream::connect(addr).await.is_err());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn closure_mixed_tcp_waves_preserve_admission_health_and_results() {
+    let server = Server::start().await;
+    let raw = format!(
+        "POST /multiply HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: 5\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n",
+        server.addr
+    );
+    // Eight waves. The held request is causally admitted via 100 Continue,
+    // not by assuming a TCP connect implies admission. Six concurrent
+    // attempts plus the held connection stay within the eight-slot ceiling.
+    for n in 1..=8 {
+        let mut held = hold_body(&server).await;
+        let (health_a, busy_a, health_b, busy_b, health_c, busy_c) = tokio::join!(
+            server.request("GET", "/health", "", "text/plain"),
+            server.raw(&raw),
+            server.request("GET", "/health", "", "text/plain"),
+            server.raw(&raw),
+            server.request("GET", "/health", "", "text/plain"),
+            server.raw(&raw),
+        );
+        for response in [health_a, health_b, health_c] {
+            status(&response, 200);
+            assert_eq!(payload(&response), r#"{"status":"ok"}"#);
+        }
+        for response in [busy_a, busy_b, busy_c] {
+            error_contract(&response, 503, "busy", None);
+        }
+        held.write_all(format!("{n},7]").as_bytes()).await.unwrap();
+        let answer = read_response(&mut held).await;
+        status(&answer, 200);
+        assert_eq!(payload(&answer), (n * 7).to_string());
+        let marker = format!("wave-{n}");
+        let response = server
+            .request(
+                "POST",
+                "/echo",
+                &format!(r#"["{marker}"]"#),
+                "application/json",
+            )
+            .await;
+        status(&response, 200);
+        assert_eq!(payload(&response), format!(r#""{marker}""#));
+    }
+    server.stop().await;
+    // Every wave: one initial refusal, 6 concurrent attempts, 1 held
+    // invocation result, and 1 echo. Count only observed final responses.
+    println!("F6C_E7A_MIXED waves=8 health=24 busy=32 multiply=8 echo=8 clean_shutdown=1");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn closure_independent_instances_and_restart_do_not_share_admission() {
+    // Two separate local fixtures, each with its own listener and worker.
+    let first = Server::start().await;
+    let second = Server::start().await;
+    assert_ne!(first.addr, second.addr);
+    let held = hold_body(&first).await;
+    let second_reply = second
+        .request("POST", "/multiply", "[3,4]", "application/json")
+        .await;
+    status(&second_reply, 200);
+    assert_eq!(payload(&second_reply), "12");
+    drop(held);
+    first.stop().await;
+    let third = Server::start().await;
+    let (reply_second, reply_third) = tokio::join!(
+        second.request("POST", "/echo", r#"["second"]"#, "application/json"),
+        third.request("POST", "/echo", r#"["third"]"#, "application/json"),
+    );
+    status(&reply_second, 200);
+    assert_eq!(payload(&reply_second), r#""second""#);
+    status(&reply_third, 200);
+    assert_eq!(payload(&reply_third), r#""third""#);
+    second.stop().await;
+    third.stop().await;
+}

@@ -194,3 +194,18 @@ controle de efeitos em simulação, sem porta externa. E3: comparar A
 (workers síncronos limitados), B (bridge) e C (yield) sob protocolo
 pré-registrado; só escolher executor por resultado e gates. Não
 adotar Tokio/Axum ou outra dependência como decisão definitiva aqui.
+
+## Revisão final — F6c.6 (30/12/2026)
+
+[Comparação E3](../../backend/F6C_4_E3_RESULTS.md): 60 processos,
+12.000 sucessos, 240 cancelamentos. B misto -0,42% Linux/-1,17%
+Windows; C +3,86%/+5,39%, aquém do limiar ≥25% pré-aprovado e com
+p99 misto pior. **A permanece baseline do recorte de servidor
+local**, 1 worker síncrono, sem promoção de B/C ou I/O longo.
+[Fechamento F6c](../../backend/F6C_6_GATE_REVIEW.md) vincula seleção,
+cancelamento, budget, resultados, saturação e lifecycle ao aceite
+G3 restrito a Perfil A puro e loopback, condicionado ao preflight,
+CI+distribuição e merge. G3 ampliado permanece bloqueado para I/O
+real, agregação, quotas físicas, scheduler/pool, runtime teardown
+e produção. Reavaliar E3/E4 após carga representativa, sem relaxar
+invariantes. Sem nova sintaxe, dependências ou autoridade.
