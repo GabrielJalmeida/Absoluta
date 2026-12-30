@@ -178,7 +178,10 @@ fn cancel(fixture: &Fixture) -> Interrupted {
         });
         let (attempt, completed) = until_exit(fixture, &control);
         let (before, after) = signal.join().unwrap();
-        assert_eq!(attempt.result, Err(CodecError::Control(ControlExit::Cancelled)));
+        assert_eq!(
+            attempt.result,
+            Err(CodecError::Control(ControlExit::Cancelled))
+        );
         Interrupted {
             origin,
             before,
