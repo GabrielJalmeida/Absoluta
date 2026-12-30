@@ -16,7 +16,7 @@ jobs:
         run: |
           cp Cargo.lock old.lock
           cargo check -p absoluta-server --features local-http
-          cargo metadata --format-version 1 --locked > metadata.json
+          cargo metadata --format-version 1 --features absoluta-server/local-http --locked > metadata.json
           python3 - <<'PY'
           import base64, json, hashlib, pathlib, tomllib
           old = {(p["name"], p["version"]):p for p in tomllib.loads(pathlib.Path("old.lock").read_text())["package"]}
