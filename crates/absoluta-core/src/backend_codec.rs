@@ -38,19 +38,47 @@ impl Default for CodecLimits {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CodecError {
     Control(ControlExit),
-    RequestLimit { limit: usize },
-    ResponseLimit { limit: usize },
-    ParameterLimit { limit: usize },
+    RequestLimit {
+        limit: usize,
+    },
+    ResponseLimit {
+        limit: usize,
+    },
+    ParameterLimit {
+        limit: usize,
+    },
     InvalidJson,
-    MissingArgument { index: usize },
-    ExtraArgument { expected: usize },
-    ArgumentType { index: usize, expected: ScalarKind },
-    IntegerRange { index: usize },
-    FloatRange { index: usize },
-    ArgumentTextLimit { index: usize, limit: usize },
-    TotalArgumentTextLimit { index: usize, limit: usize },
-    ReturnType { expected: ReturnKind, actual: ReturnKind },
-    ReturnTextLimit { limit: usize },
+    MissingArgument {
+        index: usize,
+    },
+    ExtraArgument {
+        expected: usize,
+    },
+    ArgumentType {
+        index: usize,
+        expected: ScalarKind,
+    },
+    IntegerRange {
+        index: usize,
+    },
+    FloatRange {
+        index: usize,
+    },
+    ArgumentTextLimit {
+        index: usize,
+        limit: usize,
+    },
+    TotalArgumentTextLimit {
+        index: usize,
+        limit: usize,
+    },
+    ReturnType {
+        expected: ReturnKind,
+        actual: ReturnKind,
+    },
+    ReturnTextLimit {
+        limit: usize,
+    },
     Allocation,
     Encoding,
 }
@@ -147,11 +175,13 @@ fn parse_scalar(
     let mismatch = CodecError::ArgumentType { index, expected };
     match token.first().copied() {
         Some(b'"') if expected == ScalarKind::Text => {
-            let text = serde_json::from_slice::<String>(token).map_err(|_| CodecError::InvalidJson)?;
+            let text =
+                serde_json::from_slice::<String>(token).map_err(|_| CodecError::InvalidJson)?;
             Ok(ScalarValue::Text(text))
         }
         Some(b't' | b'f') if expected == ScalarKind::Bool => {
-            let value = serde_json::from_slice::<bool>(token).map_err(|_| CodecError::InvalidJson)?;
+            let value =
+                serde_json::from_slice::<bool>(token).map_err(|_| CodecError::InvalidJson)?;
             Ok(ScalarValue::Bool(value))
         }
         Some(b'-' | b'0'..=b'9') => {
@@ -205,7 +235,10 @@ pub fn decode_arguments(
         });
     }
 
-    let mut cursor = Cursor { bytes: body, pos: 0 };
+    let mut cursor = Cursor {
+        bytes: body,
+        pos: 0,
+    };
     cursor.skip_ws(control)?;
     cursor.expect(b'[', control)?;
     let mut arguments = Vec::new();
@@ -368,10 +401,8 @@ mod tests {
     #[test]
     fn writer_refuses_whole_chunk_and_latches_cancel_at_write_boundary() {
         let token = CancellationToken::new();
-        let control = InvocationControl::new(
-            token.clone(),
-            Instant::now() + Duration::from_secs(60),
-        );
+        let control =
+            InvocationControl::new(token.clone(), Instant::now() + Duration::from_secs(60));
         let mut writer = BoundedWriter {
             bytes: Vec::new(),
             limit: 4,
@@ -403,10 +434,8 @@ mod tests {
     #[test]
     fn scanner_observes_control_at_chunk_boundary() {
         let token = CancellationToken::new();
-        let control = InvocationControl::new(
-            token.clone(),
-            Instant::now() + Duration::from_secs(60),
-        );
+        let control =
+            InvocationControl::new(token.clone(), Instant::now() + Duration::from_secs(60));
         let bytes = [b' '; POLL_INTERVAL];
         let mut cursor = Cursor {
             bytes: &bytes,
