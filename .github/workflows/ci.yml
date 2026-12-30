@@ -290,6 +290,46 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  backend-process-probe:
+    name: E4.4a direct-child lifecycle / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Build synthetic Rust worker
+        run: |
+          cargo fetch --locked
+          cargo build -p absoluta-core --example backend_process_worker --release --locked --offline
+      - name: Direct-child fault probes (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          python3 -B -m unittest discover -s scripts/ci -p test_backend_process_probe.py -v
+          python3 -B scripts/ci/backend_process_probe.py --output "$RUNNER_TEMP/backend-process-probe/report.json"
+      - name: Direct-child fault probes (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          python -B -m unittest discover -s scripts/ci -p test_backend_process_probe.py -v
+          python -B scripts/ci/backend_process_probe.py --output "$RUNNER_TEMP/backend-process-probe/report.json"
+      - name: Retain E4.4a probe evidence (including failed runs)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: backend-process-probe-${{ matrix.os }}
+          path: ${{ runner.temp }}/backend-process-probe/
+          if-no-files-found: warn
+          retention-days: 14
+
   dependency-audit:
     name: Dependency audit / ubuntu-24.04
     runs-on: ubuntu-24.04
