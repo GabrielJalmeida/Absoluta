@@ -1,0 +1,99 @@
+"""Test the actual host quota adapter with only bounded synthetic children."""
+import pathlib
+import sys
+import time
+import unittest
+
+from backend_resource_probe import (
+    BOTH, CPU, MEMORY, LARGE_BYTES, SMALL_BYTES, execute, quota_for,
+    verify_attached, verify_cpu_exit, verify_success,
+)
+
+
+def fixture(mode):
+    # Gate is prerequisite; no resource workload happens before it.
+    if sys.stdin.buffer.read(4) != b"run":
+        return 2
+    if mode in ("small", "large"):
+        try:
+            data = bytearray(SMALL_BYTES if mode == "small" else LARGE_BYTES)
+            for index in range(0, len(data), 4096):
+                data[index] = 1
+            result = b"allocated"
+        except MemoryError:
+            result = b"denied"
+    elif mode == "cpu":
+        until = time.monotonic() + 5
+        n = 0
+        while time.monotonic() < until:
+            n = (n * 1_664_525 + 1_013_904_223) & 0xFFFFFFFF
+        result = b"complete"
+    else:
+        return 3
+    sys.stdout.buffer.write(result)
+    sys.stdout.buffer.flush()
+    return 0
+
+
+def command(mode):
+    return (sys.executable, str(pathlib.Path(__file__).resolve()), "--fixture", mode)
+
+
+class ResourceTests(unittest.TestCase):
+    def test_control_and_memory_enforcement(self):
+        baseline, _ = execute(command("large"), b"run")
+        verify_success(baseline, b"allocated")
+        below, evidence = execute(command("small"), b"run", MEMORY)
+        verify_attached(evidence, MEMORY)
+        verify_success(below, b"allocated")
+        above, evidence = execute(command("large"), b"run", MEMORY)
+        verify_attached(evidence, MEMORY)
+        verify_success(above, b"denied")
+
+    def test_cpu_enforcement_and_recovery(self):
+        result, evidence = execute(command("cpu"), b"run", CPU)
+        verify_attached(evidence, CPU)
+        verify_cpu_exit(result, evidence)
+        recovery, evidence = execute(command("small"), b"run", BOTH)
+        verify_attached(evidence, BOTH)
+        verify_success(recovery, b"allocated")
+
+    def test_no_gate_no_resource_work(self):
+        result, evidence = execute(command("large"), b"bad", MEMORY)
+        verify_attached(evidence, MEMORY)
+        self.assertEqual(result.status, "worker_failed")
+        self.assertEqual(result.exit_code, 2)
+        self.assertTrue(result.reaped)
+        self.assertEqual(result.observed_bytes, 0)
+        self.assertIsNone(result.body)
+
+    def test_unsupported_os_does_not_fallback(self):
+        from unittest.mock import patch
+        with patch("backend_resource_probe.sys.platform", "unsupported"):
+            with self.assertRaises(OSError):
+                quota_for(BOTH)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux prlimit only")
+    def test_inherited_stricter_limits_fail_closed(self):
+        import resource
+        from backend_process_probe import supervise
+        import threading
+
+        quota = quota_for(MEMORY)
+        def stricter_before_attach(child):
+            # Same owned child; simulate a lower inherited ceiling.
+            resource.prlimit(child.pid, resource.RLIMIT_AS, (64 * 1024 * 1024,) * 2)
+            quota.attach(child)
+
+        result = supervise(command("large"), b"run", time.monotonic() + 5,
+                           threading.Event(), admission=stricter_before_attach)
+        self.assertEqual(result.status, "admission_failed")
+        self.assertTrue(result.reaped)
+        self.assertIsNone(result.body)
+        self.assertFalse(quota.evidence()["attached"])
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--fixture":
+        raise SystemExit(fixture(sys.argv[2]))
+    unittest.main()
