@@ -38,3 +38,39 @@ jobs:
         run: cargo clippy -p absoluta-server --features local-http --all-targets --locked --offline -- -D warnings
       - name: Test the real local sockets and gateway
         run: cargo test -p absoluta-server --features local-http --locked --offline -- --nocapture
+      - name: Smoke the real example executable over loopback
+        run: |
+          cargo build -p absoluta-server --features local-http --example local_http --locked --offline
+          python3 - <<'PY'
+          import http.client, json, queue, re, subprocess, threading
+          proc = subprocess.Popen(["target/debug/examples/local_http"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+          lines = queue.Queue()
+          def collect():
+              for line in proc.stdout:
+                  lines.put(line.rstrip())
+          threading.Thread(target=collect, daemon=True).start()
+          try:
+              line = lines.get(timeout=10)
+              print("DEMO_BOOT", line)
+              match = re.fullmatch(r"Experimental Absoluta backend: http://127\.0\.0\.1:(\d+)", line)
+              assert match and 0 < int(match[1]) <= 65535, line
+              port = int(match[1])
+              for method,path,body,expected in [("GET","/health",None,{"status":"ok"}),("POST","/multiply","[6,7]",42)]:
+                  conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                  try:
+                      conn.request(method,path,body=body,headers={"Content-Type":"application/json","Connection":"close"})
+                      response=conn.getresponse()
+                      result=json.loads(response.read())
+                      print("DEMO_RESPONSE",method,path,response.status,json.dumps(result))
+                      assert response.status == 200 and result == expected
+                  finally:
+                      conn.close()
+              proc.stdin.write("\n")
+              proc.stdin.flush()
+              assert proc.wait(timeout=10)==0
+              print("DEMO_EXIT",proc.returncode)
+          finally:
+              if proc.poll() is None:
+                  proc.kill()
+                  proc.wait(timeout=5)
+          PY
