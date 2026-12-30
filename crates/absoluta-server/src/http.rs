@@ -21,14 +21,14 @@ use absoluta_core::{
     resolve_program,
 };
 use axum::Router;
-use axum::body::{Body, Bytes, to_bytes};
+use axum::body::{Body, Bytes};
 use axum::extract::{Request as HttpRequest, State};
 use axum::http::{HeaderMap, HeaderValue, Method as HttpMethod, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::any;
 use axum::serve::Listener;
-use http_body_util::LengthLimitError;
+use http_body_util::{BodyExt, LengthLimitError, Limited};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
@@ -273,55 +273,67 @@ fn json(status: StatusCode, body: Body) -> Response {
     response
 }
 
-fn error(status: StatusCode, code: &'static str) -> Response {
-    // Only calls with fixed ASCII codes in this module; never input text.
-    json(status, Body::from(format!(r#"{{"error":"{code}"}}"#)))
+/// Fixed experimental response vocabulary. No caller data may become an
+/// error code, status or Allow header. This is not a stable public schema.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WireError {
+    LocalOnly,
+    Input,
+    Route,
+    MethodGet,
+    MethodPost,
+    Media,
+    RequestLimit,
+    Execution,
+    Internal,
+    Busy,
+    NotReady,
+    Deadline,
 }
 
-fn unavailable() -> Response {
-    error(StatusCode::SERVICE_UNAVAILABLE, "not-ready")
-}
-
-fn busy() -> Response {
-    error(StatusCode::SERVICE_UNAVAILABLE, "busy")
-}
-
-fn deadline_error() -> Response {
-    error(StatusCode::GATEWAY_TIMEOUT, "deadline")
-}
-
-fn method_error(allowed: &'static str) -> Response {
-    let mut response = error(StatusCode::METHOD_NOT_ALLOWED, "method");
-    response
-        .headers_mut()
-        .insert(header::ALLOW, HeaderValue::from_static(allowed));
-    response
+impl WireError {
+    fn response(self) -> Response {
+        let (status, code, allow) = match self {
+            Self::LocalOnly => (StatusCode::BAD_REQUEST, "local-only", None),
+            Self::Input => (StatusCode::BAD_REQUEST, "input", None),
+            Self::Route => (StatusCode::NOT_FOUND, "route", None),
+            Self::MethodGet => (StatusCode::METHOD_NOT_ALLOWED, "method", Some("GET")),
+            Self::MethodPost => (StatusCode::METHOD_NOT_ALLOWED, "method", Some("POST")),
+            Self::Media => (StatusCode::UNSUPPORTED_MEDIA_TYPE, "media", None),
+            Self::RequestLimit => (StatusCode::PAYLOAD_TOO_LARGE, "request-limit", None),
+            Self::Execution => (StatusCode::UNPROCESSABLE_ENTITY, "execution", None),
+            Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "internal", None),
+            Self::Busy => (StatusCode::SERVICE_UNAVAILABLE, "busy", None),
+            Self::NotReady => (StatusCode::SERVICE_UNAVAILABLE, "not-ready", None),
+            Self::Deadline => (StatusCode::GATEWAY_TIMEOUT, "deadline", None),
+        };
+        let mut response = json(status, Body::from(format!(r#"{{"error":"{code}"}}"#)));
+        if let Some(allow) = allow {
+            response
+                .headers_mut()
+                .insert(header::ALLOW, HeaderValue::from_static(allow));
+        }
+        response
+    }
 }
 
 fn reply_response(result: Result<Reply, DispatchError>) -> Response {
-    match result {
-        Ok(Reply::Value(bytes)) => json(StatusCode::OK, Body::from(bytes)),
-        Ok(Reply::Healthy) => json(StatusCode::OK, Body::from(r#"{"status":"ok"}"#)),
+    let failure = match result {
+        Ok(Reply::Value(bytes)) => return json(StatusCode::OK, Body::from(bytes)),
+        Ok(Reply::Healthy) => return json(StatusCode::OK, Body::from(r#"{"status":"ok"}"#)),
         Err(DispatchError::NotReady | DispatchError::Control(ControlExit::Cancelled)) => {
-            unavailable()
+            WireError::NotReady
         }
-        Err(DispatchError::Control(ControlExit::DeadlineExceeded)) => deadline_error(),
-        Err(DispatchError::NotFound) => error(StatusCode::NOT_FOUND, "route"),
-        Err(DispatchError::MethodNotAllowed) => method_error("POST"),
-        Err(DispatchError::UnsupportedMediaType) => {
-            error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "media")
-        }
-        Err(DispatchError::UnexpectedBody | DispatchError::InvalidInput) => {
-            error(StatusCode::BAD_REQUEST, "input")
-        }
-        Err(DispatchError::RequestTooLarge) => {
-            error(StatusCode::PAYLOAD_TOO_LARGE, "request-limit")
-        }
-        Err(DispatchError::ExecutionFailed) => error(StatusCode::UNPROCESSABLE_ENTITY, "execution"),
-        Err(DispatchError::ResponseTooLarge | DispatchError::Internal) => {
-            error(StatusCode::INTERNAL_SERVER_ERROR, "internal")
-        }
-    }
+        Err(DispatchError::Control(ControlExit::DeadlineExceeded)) => WireError::Deadline,
+        Err(DispatchError::NotFound) => WireError::Route,
+        Err(DispatchError::MethodNotAllowed) => WireError::MethodPost,
+        Err(DispatchError::UnsupportedMediaType) => WireError::Media,
+        Err(DispatchError::UnexpectedBody | DispatchError::InvalidInput) => WireError::Input,
+        Err(DispatchError::RequestTooLarge) => WireError::RequestLimit,
+        Err(DispatchError::ExecutionFailed) => WireError::Execution,
+        Err(DispatchError::ResponseTooLarge | DispatchError::Internal) => WireError::Internal,
+    };
+    failure.response()
 }
 
 fn one_header(headers: &HeaderMap, name: header::HeaderName) -> Option<&HeaderValue> {
@@ -347,7 +359,7 @@ async fn boundaries(
         || request.headers().contains_key(header::ORIGIN)
         || request.headers().contains_key(header::UPGRADE)
     {
-        error(StatusCode::BAD_REQUEST, "local-only")
+        WireError::LocalOnly.response()
     } else {
         next.run(request).await
     };
@@ -360,68 +372,101 @@ async fn boundaries(
     response
 }
 
-#[derive(Clone, Copy)]
-enum BodyFailure {
-    Limit,
-    Invalid,
-    Deadline,
+/// Validate the framing metadata still visible after Hyper's HTTP parser.
+/// Hyper may reject or normalize fields before this boundary; never claim
+/// to see raw wire headers here. The fixture accepts fixed length or a
+/// single chunked coding, not advertised trailer fields or other codings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RequestFraming {
+    Fixed(u64),
+    Chunked,
 }
 
-impl BodyFailure {
-    fn response(self) -> Response {
+impl RequestFraming {
+    fn from_headers(headers: &HeaderMap) -> Result<Self, WireError> {
+        let has_length = headers.contains_key(header::CONTENT_LENGTH);
+        let has_transfer = headers.contains_key(header::TRANSFER_ENCODING);
+        if (has_length && has_transfer) || headers.contains_key(header::TRAILER) {
+            return Err(WireError::Input);
+        }
+        if has_length {
+            let length = one_header(headers, header::CONTENT_LENGTH).ok_or(WireError::Input)?;
+            let bytes = length.as_bytes();
+            if bytes.is_empty() || !bytes.iter().all(u8::is_ascii_digit) {
+                return Err(WireError::Input);
+            }
+            let length = length
+                .to_str()
+                .ok()
+                .and_then(|value| value.parse::<u64>().ok())
+                .ok_or(WireError::Input)?;
+            return Ok(Self::Fixed(length));
+        }
+        if has_transfer {
+            let coding = one_header(headers, header::TRANSFER_ENCODING).ok_or(WireError::Input)?;
+            return if coding.as_bytes().eq_ignore_ascii_case(b"chunked") {
+                Ok(Self::Chunked)
+            } else {
+                Err(WireError::Input)
+            };
+        }
+        // HTTP request bodies without framing have zero bytes.
+        Ok(Self::Fixed(0))
+    }
+
+    fn accepts(self, bytes: usize) -> bool {
         match self {
-            Self::Limit => error(StatusCode::PAYLOAD_TOO_LARGE, "request-limit"),
-            Self::Invalid => error(StatusCode::BAD_REQUEST, "input"),
-            Self::Deadline => deadline_error(),
+            Self::Fixed(length) => length == bytes as u64,
+            Self::Chunked => true,
         }
     }
 }
 
-fn declared_length(headers: &HeaderMap) -> Option<u64> {
-    one_header(headers, header::CONTENT_LENGTH)?
-        .to_str()
-        .ok()?
-        .parse()
-        .ok()
-}
-
-async fn read_body(body: Body, limit: usize, deadline: Instant) -> Result<Bytes, BodyFailure> {
-    match timeout_at(deadline.into(), to_bytes(body, limit)).await {
-        Err(_) => Err(BodyFailure::Deadline),
-        Ok(Ok(bytes)) => {
+async fn read_body(
+    body: Body,
+    framing: RequestFraming,
+    limit: usize,
+    deadline: Instant,
+) -> Result<Bytes, WireError> {
+    // Keep the existing byte cap and original deadline. Unlike to_bytes,
+    // inspecting Collected lets the adapter refuse delivered trailers.
+    match timeout_at(deadline.into(), Limited::new(body, limit).collect()).await {
+        Err(_) => Err(WireError::Deadline),
+        Ok(Ok(collected)) => {
+            if collected.trailers().is_some() {
+                return Err(WireError::Input);
+            }
+            let bytes = collected.to_bytes();
             if Instant::now() >= deadline {
-                Err(BodyFailure::Deadline)
+                Err(WireError::Deadline)
+            } else if !framing.accepts(bytes.len()) {
+                Err(WireError::Input)
             } else {
                 Ok(bytes)
             }
         }
-        Ok(Err(error)) => {
-            if std::error::Error::source(&error)
-                .is_some_and(|source| source.is::<LengthLimitError>())
-            {
-                Err(BodyFailure::Limit)
-            } else {
-                Err(BodyFailure::Invalid)
-            }
-        }
+        Ok(Err(error)) if error.is::<LengthLimitError>() => Err(WireError::RequestLimit),
+        Ok(Err(_)) => Err(WireError::Input),
     }
 }
 
 async fn health(State(state): State<Arc<AppState>>, request: HttpRequest) -> Response {
     let deadline = Instant::now() + REQUEST_TIME;
     if request.uri().path_and_query().map(|value| value.as_str()) != Some(HEALTH_PATH) {
-        return error(StatusCode::NOT_FOUND, "route");
+        return WireError::Route.response();
     }
     if request.method() != HttpMethod::GET {
-        return method_error("GET");
+        return WireError::MethodGet.response();
     }
-    if declared_length(request.headers()).is_some_and(|length| length != 0) {
-        return error(StatusCode::BAD_REQUEST, "input");
+    // The health check requires a known empty body; chunked requests are
+    // unnecessary here and cannot make readiness wait for a terminator.
+    if RequestFraming::from_headers(request.headers()) != Ok(RequestFraming::Fixed(0)) {
+        return WireError::Input.response();
     }
-    match read_body(request.into_body(), 1, deadline).await {
-        Ok(bytes) if bytes.is_empty() && state.ready() => reply_response(Ok(Reply::Healthy)),
-        Ok(bytes) if bytes.is_empty() => unavailable(),
-        Ok(_) | Err(BodyFailure::Limit) => error(StatusCode::BAD_REQUEST, "input"),
+    match read_body(request.into_body(), RequestFraming::Fixed(0), 1, deadline).await {
+        Ok(_) if state.ready() => reply_response(Ok(Reply::Healthy)),
+        Ok(_) => WireError::NotReady.response(),
+        Err(WireError::RequestLimit) => WireError::Input.response(),
         Err(failure) => failure.response(),
     }
 }
@@ -435,29 +480,33 @@ async fn invoke(State(state): State<Arc<AppState>>, request: HttpRequest) -> Res
         .map(|route| route.path)
         .find(|&name| Some(name) == path)
     else {
-        return error(StatusCode::NOT_FOUND, "route");
+        return WireError::Route.response();
     };
     if request.method() != HttpMethod::POST {
-        return method_error("POST");
+        return WireError::MethodPost.response();
     }
     if !state.ready() {
-        return unavailable();
+        return WireError::NotReady.response();
     }
-    if declared_length(request.headers()).is_some_and(|length| length > REQUEST_BYTES as u64) {
-        return error(StatusCode::PAYLOAD_TOO_LARGE, "request-limit");
+    let framing = match RequestFraming::from_headers(request.headers()) {
+        Ok(framing) => framing,
+        Err(failure) => return failure.response(),
+    };
+    if matches!(framing, RequestFraming::Fixed(length) if length > REQUEST_BYTES as u64) {
+        return WireError::RequestLimit.response();
     }
     if !one_header(request.headers(), header::CONTENT_TYPE)
         .is_some_and(|value| value.as_bytes() == b"application/json")
         || request.headers().contains_key(header::CONTENT_ENCODING)
     {
-        return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "media");
+        return WireError::Media.response();
     }
     // No waiting queue of materialized bodies. A spare connection may return
     // Busy even while the admitted caller is still sending its body.
     let Ok(permit) = state.flight.clone().try_acquire_owned() else {
-        return busy();
+        return WireError::Busy.response();
     };
-    let body = match read_body(request.into_body(), REQUEST_BYTES, deadline).await {
+    let body = match read_body(request.into_body(), framing, REQUEST_BYTES, deadline).await {
         Ok(body) => body,
         Err(failure) => return failure.response(),
     };
@@ -473,19 +522,19 @@ async fn invoke(State(state): State<Arc<AppState>>, request: HttpRequest) -> Res
     };
     if let Err(error) = state.enqueue(job) {
         return match error {
-            AdmissionError::Busy => busy(),
-            AdmissionError::Unavailable => unavailable(),
+            AdmissionError::Busy => WireError::Busy.response(),
+            AdmissionError::Unavailable => WireError::NotReady.response(),
         };
     }
     match timeout_at(deadline.into(), result).await {
         Ok(Ok(outcome)) if Instant::now() < deadline => reply_response(outcome),
-        Ok(Err(_)) => unavailable(),
-        Ok(Ok(_)) | Err(_) => deadline_error(),
+        Ok(Err(_)) => WireError::NotReady.response(),
+        Ok(Ok(_)) | Err(_) => WireError::Deadline.response(),
     }
 }
 
 async fn unknown() -> Response {
-    error(StatusCode::NOT_FOUND, "route")
+    WireError::Route.response()
 }
 
 fn router(state: Arc<AppState>) -> Router {
@@ -560,6 +609,7 @@ pub async fn serve_fixture(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::body::to_bytes;
     use tokio::io::AsyncReadExt;
     use tokio::time::timeout;
 
@@ -686,6 +736,124 @@ mod tests {
             Err(AdmissionError::Unavailable)
         ));
         assert_eq!(state.flight.available_permits(), 1);
+    }
+
+    #[test]
+    fn framing_checks_visible_header_values_without_guessing() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(
+            RequestFraming::from_headers(&headers),
+            Ok(RequestFraming::Fixed(0))
+        );
+        for (value, expected) in [("0", 0), ("0005", 5), ("65536", 65536)] {
+            headers.insert(header::CONTENT_LENGTH, HeaderValue::from_static(value));
+            assert_eq!(
+                RequestFraming::from_headers(&headers),
+                Ok(RequestFraming::Fixed(expected))
+            );
+        }
+        for value in ["", "+5", "-1", "5, 5", "5x", "18446744073709551616"] {
+            headers.insert(header::CONTENT_LENGTH, HeaderValue::from_static(value));
+            assert_eq!(RequestFraming::from_headers(&headers), Err(WireError::Input));
+        }
+        headers.insert(header::CONTENT_LENGTH, HeaderValue::from_static("5"));
+        headers.append(header::CONTENT_LENGTH, HeaderValue::from_static("5"));
+        assert_eq!(RequestFraming::from_headers(&headers), Err(WireError::Input));
+
+        headers.clear();
+        for value in ["chunked", "CHUNKED"] {
+            headers.insert(header::TRANSFER_ENCODING, HeaderValue::from_static(value));
+            assert_eq!(
+                RequestFraming::from_headers(&headers),
+                Ok(RequestFraming::Chunked)
+            );
+        }
+        for value in ["gzip", "gzip, chunked", "chunked, chunked", ""] {
+            headers.insert(header::TRANSFER_ENCODING, HeaderValue::from_static(value));
+            assert_eq!(RequestFraming::from_headers(&headers), Err(WireError::Input));
+        }
+        headers.insert(header::TRANSFER_ENCODING, HeaderValue::from_static("chunked"));
+        headers.append(header::TRANSFER_ENCODING, HeaderValue::from_static("chunked"));
+        assert_eq!(RequestFraming::from_headers(&headers), Err(WireError::Input));
+        headers.remove(header::TRANSFER_ENCODING);
+        headers.insert(header::TRANSFER_ENCODING, HeaderValue::from_static("chunked"));
+        headers.insert(header::CONTENT_LENGTH, HeaderValue::from_static("5"));
+        assert_eq!(RequestFraming::from_headers(&headers), Err(WireError::Input));
+        headers.remove(header::CONTENT_LENGTH);
+        headers.insert(header::TRAILER, HeaderValue::from_static("x-fixture"));
+        assert_eq!(RequestFraming::from_headers(&headers), Err(WireError::Input));
+    }
+
+    #[tokio::test]
+    async fn body_collection_checks_length_limit_deadline_and_delivered_trailers() {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        assert_eq!(
+            read_body(Body::from("abc"), RequestFraming::Fixed(3), 3, deadline).await,
+            Ok(Bytes::from_static(b"abc"))
+        );
+        assert_eq!(
+            read_body(Body::from("abc"), RequestFraming::Fixed(2), 3, deadline).await,
+            Err(WireError::Input)
+        );
+        assert_eq!(
+            read_body(Body::from("abc"), RequestFraming::Fixed(4), 3, deadline).await,
+            Err(WireError::Input)
+        );
+        assert_eq!(
+            read_body(Body::from("abcd"), RequestFraming::Chunked, 3, deadline).await,
+            Err(WireError::RequestLimit)
+        );
+        assert_eq!(
+            read_body(Body::from("abc"), RequestFraming::Fixed(3), 3, Instant::now()).await,
+            Err(WireError::Deadline)
+        );
+
+        let mut trailers = HeaderMap::new();
+        trailers.insert("x-fixture", HeaderValue::from_static("synthetic"));
+        let body = http_body_util::Full::new(Bytes::from_static(b"abc"))
+            .with_trailers(async { Some(Ok(trailers)) });
+        assert_eq!(
+            read_body(Body::new(body), RequestFraming::Chunked, 3, deadline).await,
+            Err(WireError::Input)
+        );
+    }
+
+    #[tokio::test]
+    async fn all_wire_errors_have_exact_contract_and_only_methods_have_allow() {
+        let cases = [
+            (WireError::LocalOnly, 400, "local-only", None),
+            (WireError::Input, 400, "input", None),
+            (WireError::Route, 404, "route", None),
+            (WireError::MethodGet, 405, "method", Some("GET")),
+            (WireError::MethodPost, 405, "method", Some("POST")),
+            (WireError::Media, 415, "media", None),
+            (WireError::RequestLimit, 413, "request-limit", None),
+            (WireError::Execution, 422, "execution", None),
+            (WireError::Internal, 500, "internal", None),
+            (WireError::Busy, 503, "busy", None),
+            (WireError::NotReady, 503, "not-ready", None),
+            (WireError::Deadline, 504, "deadline", None),
+        ];
+        for (failure, status, code, allow) in cases {
+            let response = failure.response();
+            assert_eq!(response.status().as_u16(), status);
+            assert_eq!(
+                response.headers().get(header::CONTENT_TYPE).unwrap(),
+                "application/json"
+            );
+            assert_eq!(
+                response
+                    .headers()
+                    .get(header::ALLOW)
+                    .map(|value| value.to_str().unwrap()),
+                allow
+            );
+            let bytes = to_bytes(response.into_body(), 128).await.unwrap();
+            assert_eq!(
+                bytes.as_ref(),
+                format!(r#"{{"error":"{code}"}}"#).as_bytes()
+            );
+        }
     }
 
     #[tokio::test]
