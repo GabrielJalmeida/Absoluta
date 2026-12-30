@@ -3,6 +3,7 @@
 members = [
 	"crates/absoluta-core",
 	"crates/absoluta-cli",
+	"crates/absoluta-server",
 ]
 
 # Preserve the audited isolated codec workspace while the Core uses it as a path dependency.
