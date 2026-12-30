@@ -53,7 +53,11 @@ fn main() -> ExitCode {
         _ => return ExitCode::from(2),
     };
     let mut stdout = io::stdout().lock();
-    if stdout.write_all(result).and_then(|()| stdout.flush()).is_err() {
+    if stdout
+        .write_all(result)
+        .and_then(|()| stdout.flush())
+        .is_err()
+    {
         return ExitCode::from(3);
     }
     ExitCode::SUCCESS
