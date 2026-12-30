@@ -1,6 +1,6 @@
 # B03 — Controle e execução limitada
 
-**Status: F6c.3a / E4 integrada no PR #27; F6c.3b integrada no PR #28; F6c.3c / E5a.1 integrada no PR #29; F6c.3d / E5a.2 integrada no PR #30; F6c.3e / E4.1 integrada no PR #31; F6c.3f / E4.2a integrada no PR #32; F6c.3g / E4.2b integrada no PR #33; F6c.3h / E4.3a integrada no PR #34; F6c.3i / E4.3b integrada no PR #35; F6c.3j / E4.4a integrada no PR #36; F6c.3k / E4.4b em validação.** 30/12/2026.
+**Status: F6c.3a / E4 integrada no PR #27; F6c.3b integrada no PR #28; F6c.3c / E5a.1 integrada no PR #29; F6c.3d / E5a.2 integrada no PR #30; F6c.3e / E4.1 integrada no PR #31; F6c.3f / E4.2a integrada no PR #32; F6c.3g / E4.2b integrada no PR #33; F6c.3h / E4.3a integrada no PR #34; F6c.3i / E4.3b integrada no PR #35; F6c.3j / E4.4a integrada no PR #36; F6c.3k / E4.4b integrada no PR #37; F6c.3l / E4.4c em validação.** 30/12/2026.
 Não homologa API pública, scheduler, I/O, quotas globais nem isolamento.
 Base: `8a95c556`. [Relatório de controle](../../backend/F6C_3A_INVOCATION_CONTROL.md).
 [Ledger lógico e relatório de uso](../../backend/F6C_3B_BUDGET_LEDGER.md).
@@ -150,6 +150,19 @@ RSS, CPU rate ou wall-clock. Pares com controle não limitado por
 esta PoC, carga abaixo/acima e recuperação real com ambas quotas.
 Não cobre startup pré-admissão, árvores, quotas agregadas,
 privilégios/filesystem/rede, nem sandbox; G3a aberto.
+
+E4.4b integrada; [resultados conferidos](../../backend/evidence/E4_4B_RESULTS.json):
+12/12 cenários em Linux/Windows, 12 filhos recolhidos, CI e distribuição verdes.
+
+## E4.4c — Admissão concorrente limitada
+
+[Protocolo](../../backend/F6C_3L_BOUNDED_ADMISSION.md): dois slots,
+dois tickets FIFO, bytes retidos limitados, deadline absoluto antes
+da fila, cancelamento/expiração sem spawn, recusa sem retry.
+A reserva só é liberada após limpeza conhecida; incerteza envenena
+o pool experimental. Quotas individuais compostas, não quota física
+global, sem threads de transporte, isolamento de árvore/startup,
+sandbox ou escolha de executor. G3a/E3 ainda abertos.
 
 ## Próximas evidências
 
