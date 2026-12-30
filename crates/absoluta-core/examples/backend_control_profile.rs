@@ -33,7 +33,8 @@ fn checked() -> CheckedProgram {
         "fn heavy(int n) -> int:\n    total = n\n    for outer in [{numbers}]:\n        for middle in [{numbers}]:\n            for item in [{numbers}]:\n                total = total + item\n    total\nfn small(int n) -> int:\n    n * 2"
     );
     let source =
-        SourceFile::from_bytes(FileId::new(1), "synthetic.abs".into(), source.into_bytes()).unwrap();
+        SourceFile::from_bytes(FileId::new(1), "synthetic.abs".into(), source.into_bytes())
+            .unwrap();
     check_program(resolve_program(lower_program(parse_program(&source).unwrap())).unwrap()).unwrap()
 }
 
@@ -106,7 +107,11 @@ fn benign_batch(bundle: &PureBundle<'_>, small: &PureEntrypoint<'_>) -> BenignBa
 fn classify(call: &TimedInvocation, expected: ControlExit) -> &'static str {
     match &call.report.outcome {
         Err(InvokeError::Control(reason)) if *reason == expected => {
-            if call.report.usage.is_some_and(|usage| usage.steps.charged > 0) {
+            if call
+                .report
+                .usage
+                .is_some_and(|usage| usage.steps.charged > 0)
+            {
                 "active"
             } else {
                 "before_work"
@@ -144,7 +149,9 @@ fn cancel_sample(
         (handle.join().unwrap(), signal, neighbor)
     });
     let classification = classify(&call, ControlExit::Cancelled);
-    let full_overlap = neighbor.as_ref().map(|b| call.start <= b.start && b.end <= call.end);
+    let full_overlap = neighbor
+        .as_ref()
+        .map(|b| call.start <= b.start && b.end <= call.end);
     let lag = (classification == "active")
         .then(|| since(call.end, signal))
         .flatten();
@@ -164,7 +171,10 @@ fn cancel_sample(
             "neighbor_latency_ns": neighbor.map(|b| b.latencies),
         })
     );
-    assert_ne!(classification, "unexpected", "unexpected cancellation outcome");
+    assert_ne!(
+        classification, "unexpected",
+        "unexpected cancellation outcome"
+    );
     if classification == "active" {
         assert!(lag.is_some(), "cancel observation must follow signal");
     }
@@ -231,7 +241,11 @@ fn budget_probes(bundle: &PureBundle<'_>, heavy: &PureEntrypoint<'_>, small: &Pu
             InvocationControl::new(CancellationToken::new(), Instant::now() + WATCHDOG),
         );
         let usage = call.report.usage.unwrap();
-        let counter = if category == "steps" { usage.steps } else { usage.list_items };
+        let counter = if category == "steps" {
+            usage.steps
+        } else {
+            usage.list_items
+        };
         println!(
             "{}",
             json!({
@@ -243,7 +257,10 @@ fn budget_probes(bundle: &PureBundle<'_>, heavy: &PureEntrypoint<'_>, small: &Pu
                 "logical_limit_error": call.report.outcome == Err(InvokeError::Runtime(DiagnosticCode::RuntimeLimit)),
             })
         );
-        assert_eq!(call.report.outcome, Err(InvokeError::Runtime(DiagnosticCode::RuntimeLimit)));
+        assert_eq!(
+            call.report.outcome,
+            Err(InvokeError::Runtime(DiagnosticCode::RuntimeLimit))
+        );
         assert!(counter.denied_charge);
         assert!(counter.charged <= counter.limit);
         // Independent call must still succeed after exhausting the heavy one.
