@@ -5,12 +5,15 @@ linguagem de propósito geral com vocação backend, além de automação,
 dados e IA explícita. Desenvolver aplicações completas é parte do
 caminho principal, não uma extensão opcional esquecida no backlog.
 
-**Estado:** direção e trilha F6c–F6h aprovadas; implementação planejada.
-Contratos, sintaxe, tecnologias, recorte de versões e métricas numéricas
-ainda dependem de pesquisa, protótipos, ADR e aprovação. O checkpoint técnico é o gate F5 de IA, dados e aperfeiçoamento, com
-[parecer de fechamento](F5_ACEITE.md). A preparação do repositório para
-publicação e do guia HTML precede F6, conforme decisão do autor. Não há servidor HTTP, banco de dados ou
-backend pronto para produção comprovado.
+**Estado (30/12/2026):** F0–F5.7 concluídas no recorte aprovado.
+Servidor HTTP experimental implementado (F6c, loopback e fixtures);
+[gate de fechamento](backend/F6C_6_GATE_REVIEW.md) condicionado à CI,
+distribuição e merge; [F6d.0](backend/F6D_0_TYPE_BASELINE.md) inicia
+caracterização de tipos existentes, sem ampliar sintaxe ou wire.
+Contratos definitivos, tecnologias de produção, escopo de versões e
+métricas dependem de evidência, ADR e aprovação. Não há banco integrado,
+backend de produção homologado ou autorização de tráfego externo.
+[Estado detalhado](STATE.md) e [fechamento F5](F5_ACEITE.md).
 
 ## 1. Identidade
 
