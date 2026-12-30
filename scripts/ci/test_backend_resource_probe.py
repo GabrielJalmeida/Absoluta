@@ -5,7 +5,8 @@ import time
 import unittest
 
 from backend_resource_probe import (
-    BOTH, CPU, MEMORY, LARGE_BYTES, SMALL_BYTES, execute, quota_for,
+    BOTH, CPU, MEMORY, LARGE_BYTES, SMALL_BYTES, CPU_USER_TICKS, WATCHDOG_EXIT_CODE,
+    WindowsQuota, execute, finish_outcome, quota_for,
     verify_attached, verify_cpu_exit, verify_success,
 )
 
@@ -69,13 +70,65 @@ class ResourceTests(unittest.TestCase):
         from backend_process_probe import Outcome
 
         evidence = {"mechanism": "windows_job", "accounting": {
-            "terminated_due_to_limit": 0, "user_cpu_100ns": 9_000_000}}
+            "terminated_due_to_limit": 0, "user_cpu_100ns": 11_000_000, "active_processes": 0}}
         with self.assertRaises(AssertionError):
             verify_cpu_exit(Outcome("ok", b"complete", True, True, 0, 8, 0), evidence)
         with self.assertRaises(AssertionError):
             verify_cpu_exit(Outcome("worker_failed", None, True, True, 4, 0, 0), evidence)
         with self.assertRaises(AssertionError):
             verify_cpu_exit(Outcome("deadline", None, True, True, 1, 0, 0), evidence)
+
+    def test_watchdog_distinguishes_measured_termination_from_noncompliance(self):
+        from backend_process_probe import Outcome
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        q = WindowsQuota.__new__(WindowsQuota)
+        q.limits, q.attached, q.job = CPU, True, object()
+        q.watchdog = {"enabled": True, "sample_user_cpu_100ns": None,
+                      "termination_requested": False}
+        q.kernel = SimpleNamespace(TerminateJobObject=Mock(return_value=True))
+        q.Accounting = object
+        accounting = SimpleNamespace(TotalProcesses=1, ActiveProcesses=1,
+                                     TotalUserTime=CPU_USER_TICKS - 1)
+        q.query = Mock(return_value=accounting)
+        child = SimpleNamespace(wait=Mock(return_value=WATCHDOG_EXIT_CODE))
+        self.assertIsNone(q.monitor(child))
+        q.kernel.TerminateJobObject.assert_not_called()
+        accounting.TotalUserTime = CPU_USER_TICKS + 100
+        self.assertEqual(q.monitor(child), "cpu_limit")
+        q.kernel.TerminateJobObject.assert_called_once_with(q.job, WATCHDOG_EXIT_CODE)
+        child.wait.assert_called_once_with(timeout=1)
+        evidence = {"mechanism": "windows_job", "watchdog": dict(q.watchdog),
+                    "accounting": {"terminated_due_to_limit": 0, "active_processes": 0,
+                                   "user_cpu_100ns": CPU_USER_TICKS + 200}}
+        limited = Outcome("cpu_limit", None, True, True, WATCHDOG_EXIT_CODE, 0, 0)
+        verify_cpu_exit(limited, evidence)
+        evidence["accounting"]["user_cpu_100ns"] = 50_000_000
+        with self.assertRaises(AssertionError):
+            verify_cpu_exit(limited, evidence)
+        q.evidence = Mock(return_value=evidence)
+        result, _ = finish_outcome(q, Outcome("ok", b"complete", True, True, 0, 8, 0))
+        self.assertEqual(result.status, "cpu_uncontained")
+        self.assertIsNone(result.body)
+
+    def test_watchdog_termination_failure_is_not_attributed_to_quota(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        q = WindowsQuota.__new__(WindowsQuota)
+        q.limits, q.attached, q.job = CPU, True, object()
+        q.watchdog = {"enabled": True, "sample_user_cpu_100ns": None,
+                      "termination_requested": False}
+        q.kernel = SimpleNamespace(TerminateJobObject=Mock(return_value=False))
+        q.Accounting = object
+        q.query = Mock(return_value=SimpleNamespace(TotalProcesses=1, ActiveProcesses=1,
+                                                    TotalUserTime=CPU_USER_TICKS))
+        child = SimpleNamespace(wait=Mock())
+        with self.assertRaises(OSError):
+            q.monitor(child)
+        self.assertFalse(q.watchdog["termination_requested"])
+        child.wait.assert_not_called()
 
     def test_no_gate_no_resource_work(self):
         result, evidence = execute(command("large"), b"bad", MEMORY)
