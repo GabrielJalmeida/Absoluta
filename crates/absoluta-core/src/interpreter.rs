@@ -2054,6 +2054,73 @@ mod tests {
     }
 
     #[test]
+    fn scalar_control_sweep_covers_large_text_and_nested_frames() {
+        const DEPTH: usize = 8;
+        const TEXT_BYTES: usize = 64 * 1024;
+        let mut text = String::from("fn layer0(text n) -> text:\n    n");
+        for layer in 1..DEPTH {
+            text.push_str(&format!(
+                "\nfn layer{layer}(text n) -> text:\n    layer{}(n)",
+                layer - 1
+            ));
+        }
+        let source =
+            SourceFile::from_bytes(FileId::new(1), "test.abs".into(), text.into_bytes()).unwrap();
+        let program =
+            check_program(resolve_program(lower_program(parse_program(&source).unwrap())).unwrap())
+                .unwrap();
+        let function = &program.functions()[DEPTH - 1];
+        let value = || "é".repeat(TEXT_BYTES / 2);
+        let input = || vec![Value::Text(value())];
+        let limits = RuntimeLimits::default();
+        let polls = std::cell::Cell::new(0usize);
+        let count = || {
+            polls.set(polls.get() + 1);
+            None
+        };
+        let complete = execute_scalar_function(&program, function, input(), limits, Some(&count));
+        assert_eq!(complete.outcome.unwrap(), Value::Text(value()));
+        let full = complete.usage.unwrap();
+        let checkpoints = polls.get();
+        assert!(checkpoints > DEPTH);
+        assert_eq!(full.frames_entered, DEPTH);
+        assert_eq!(full.peak_call_depth, DEPTH);
+        assert!(full.text_bytes.charged >= 2 * TEXT_BYTES);
+
+        for reason in [ControlExit::Cancelled, ControlExit::DeadlineExceeded] {
+            let mut interrupted_in_nested_work = false;
+            for stop in 1..=checkpoints {
+                polls.set(0);
+                let poll = || {
+                    polls.set(polls.get() + 1);
+                    (polls.get() >= stop).then_some(reason)
+                };
+                let partial =
+                    execute_scalar_function(&program, function, input(), limits, Some(&poll));
+                assert!(matches!(
+                    partial.outcome,
+                    Err(ScalarExecutionError::Control(observed)) if observed == reason
+                ));
+                assert_eq!(polls.get(), stop);
+                let usage = partial.usage.unwrap();
+                assert!(usage.steps.charged <= full.steps.charged);
+                assert!(usage.text_bytes.charged <= full.text_bytes.charged);
+                assert!(usage.frames_entered <= full.frames_entered);
+                assert!(usage.peak_call_depth <= full.peak_call_depth);
+                assert!(!usage.steps.denied_charge);
+                assert!(!usage.text_bytes.denied_charge);
+                interrupted_in_nested_work |=
+                    usage.peak_call_depth >= DEPTH / 2 && usage.text_bytes.charged >= 2 * TEXT_BYTES;
+            }
+            assert!(interrupted_in_nested_work);
+        }
+
+        let recovered = execute_scalar_function(&program, function, input(), limits, None);
+        assert_eq!(recovered.outcome.unwrap(), Value::Text(value()));
+        assert_eq!(recovered.usage.unwrap(), full);
+    }
+
+    #[test]
     fn executes_simulated_catalog_entry_using_generic_calls() {
         let mut host = SpyHost::default();
         run(
