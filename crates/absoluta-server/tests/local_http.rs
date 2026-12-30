@@ -194,6 +194,196 @@ async fn local_boundary_rejects_foreign_host_origin_upgrade_and_duplicate_media(
     server.stop().await;
 }
 
+fn error_contract(response: &str, expected_status: u16, code: &str, allow: Option<&str>) {
+    status(response, expected_status);
+    assert_eq!(payload(response), format!(r#"{{"error":"{code}"}}"#));
+    let headers = response.split_once("\r\n\r\n").unwrap().0;
+    let values = |name: &str| {
+        headers
+            .lines()
+            .filter_map(|line| line.split_once(':'))
+            .filter(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.trim())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(values("content-type"), vec!["application/json"]);
+    assert_eq!(values("cache-control"), vec!["no-store"]);
+    assert_eq!(values("connection"), vec!["close"]);
+    assert_eq!(values("allow"), allow.into_iter().collect::<Vec<_>>());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wire_errors_are_redacted_and_headers_consistent() {
+    let server = Server::start().await;
+    let cases = [
+        (
+            "POST",
+            "/health",
+            "",
+            "application/json",
+            405,
+            "method",
+            Some("GET"),
+        ),
+        (
+            "GET",
+            "/multiply",
+            "",
+            "application/json",
+            405,
+            "method",
+            Some("POST"),
+        ),
+        (
+            "POST",
+            "/unknown",
+            "[]",
+            "application/json",
+            404,
+            "route",
+            None,
+        ),
+        (
+            "POST",
+            "/multiply",
+            "[6,7]",
+            "text/plain",
+            415,
+            "media",
+            None,
+        ),
+        (
+            "POST",
+            "/multiply",
+            r#"["synthetic",7]"#,
+            "application/json",
+            400,
+            "input",
+            None,
+        ),
+        (
+            "POST",
+            "/fail",
+            "[9223372036854775807]",
+            "application/json",
+            422,
+            "execution",
+            None,
+        ),
+    ];
+    for (method, path, body, media, status, code, allow) in cases {
+        let response = server.request(method, path, body, media).await;
+        error_contract(&response, status, code, allow);
+    }
+    let result = server
+        .request("POST", "/multiply", "[6,7]", "application/json")
+        .await;
+    status(&result, 200);
+    assert_eq!(payload(&result), "42");
+    server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fixed_and_chunked_bodies_respect_exact_byte_limit() {
+    let server = Server::start().await;
+    let padding = " ".repeat(65536 - 5);
+    let body = format!("[6,7]{padding}");
+    let result = server
+        .request("POST", "/multiply", &body, "application/json")
+        .await;
+    status(&result, 200);
+    assert_eq!(payload(&result), "42");
+
+    let raw = format!(
+        "POST /multiply HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\n[6,7]\r\n{:x}\r\n{padding}\r\n0\r\n\r\n",
+        server.addr,
+        padding.len()
+    );
+    let result = server.raw(&raw).await;
+    status(&result, 200);
+    assert_eq!(payload(&result), "42");
+    let too_large = format!("{body} ");
+    let raw = format!(
+        "POST /multiply HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        server.addr,
+        too_large.len()
+    );
+    error_contract(&server.raw(&raw).await, 413, "request-limit", None);
+    server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn health_and_advertised_trailers_are_refused_before_body_poll() {
+    let server = Server::start().await;
+    // No body/terminator is sent. Both must produce the final 400 without
+    // the interim 100 that would indicate the handler started reading.
+    let requests = [
+        format!(
+            "GET /health HTTP/1.1\r\nHost: {}\r\nTransfer-Encoding: chunked\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n",
+            server.addr
+        ),
+        format!(
+            "POST /multiply HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nTrailer: x-fixture\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n",
+            server.addr
+        ),
+    ];
+    for raw in requests {
+        error_contract(&server.raw(&raw).await, 400, "input", None);
+    }
+    let response = server.request("GET", "/health", "", "text/plain").await;
+    status(&response, 200);
+    let response = server
+        .request("POST", "/multiply", "[6,7]", "application/json")
+        .await;
+    status(&response, 200);
+    assert_eq!(payload(&response), "42");
+    server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn malformed_transport_is_rejected_and_fresh_connection_recovers() {
+    let server = Server::start().await;
+    let cases = [
+        "Content-Length: invalid\r\n\r\n",
+        "Content-Length: 5\r\nContent-Length: 6\r\n\r\n",
+        "Transfer-Encoding: gzip\r\n\r\n",
+        "Transfer-Encoding: chunked\r\n\r\nz\r\n",
+    ];
+    for suffix in cases {
+        let raw = format!(
+            "POST /multiply HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nConnection: close\r\n{suffix}",
+            server.addr
+        );
+        let mut socket = TcpStream::connect(server.addr).await.unwrap();
+        socket.write_all(raw.as_bytes()).await.unwrap();
+        let mut bytes = Vec::new();
+        let read = timeout(Duration::from_secs(8), socket.read_to_end(&mut bytes))
+            .await
+            .expect("malformed connection was not closed");
+        if let Err(error) = read {
+            assert!(matches!(
+                error.kind(),
+                std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
+            ));
+        }
+        // Hyper may reject before the Axum handler; parser responses need
+        // not use our JSON contract. A closed connection is also refusal.
+        assert!(
+            bytes.is_empty()
+                || bytes.starts_with(b"HTTP/1.1 400 ")
+                || bytes.starts_with(b"HTTP/1.1 501 "),
+            "{:?}",
+            String::from_utf8_lossy(&bytes)
+        );
+        let good = server
+            .request("POST", "/multiply", "[6,7]", "application/json")
+            .await;
+        status(&good, 200);
+        assert_eq!(payload(&good), "42");
+    }
+    server.stop().await;
+}
+
 async fn read_continue(socket: &mut TcpStream) {
     // Test client only: consume exactly one bounded interim header, never
     // discard the final response. Hyper emits 100 when the body is polled;
