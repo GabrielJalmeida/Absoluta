@@ -210,6 +210,46 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  backend-boundary-profile:
+    name: E4.2b text and frame profile / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Build synthetic text and frame example
+        run: |
+          cargo fetch --locked
+          cargo build -p absoluta-core --example backend_boundary_profile --release --locked --offline
+      - name: Independent release probes (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          python3 -B -m unittest discover -s scripts/ci -p test_backend_boundary_profile.py -v
+          python3 -B scripts/ci/backend_boundary_profile.py --output "$RUNNER_TEMP/backend-boundary-profile"
+      - name: Independent release probes (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          python -B -m unittest discover -s scripts/ci -p test_backend_boundary_profile.py -v
+          python -B scripts/ci/backend_boundary_profile.py --output "$RUNNER_TEMP/backend-boundary-profile"
+      - name: Retain raw E4.2b evidence (including failed runs)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: backend-boundary-profile-${{ matrix.os }}
+          path: ${{ runner.temp }}/backend-boundary-profile/
+          if-no-files-found: warn
+          retention-days: 14
+
   dependency-audit:
     name: Dependency audit / ubuntu-24.04
     runs-on: ubuntu-24.04
