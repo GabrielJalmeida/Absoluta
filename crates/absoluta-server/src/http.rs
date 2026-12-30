@@ -708,4 +708,45 @@ mod tests {
             assert_eq!(bytes.as_ref(), expected.as_bytes());
         }
     }
+
+    #[tokio::test]
+    async fn dedicated_worker_rejects_controlled_jobs_recovers_and_joins() {
+        let (state, receive) = isolated_state();
+        let (boot, booted) = oneshot::channel();
+        let handle = thread::spawn(move || worker(receive, boot));
+        assert!(timeout(Duration::from_secs(5), booted).await.unwrap().unwrap());
+
+        let token = CancellationToken::new();
+        token.cancel();
+        let (job, result) = queued_job(&state, token);
+        state.enqueue(job).unwrap();
+        assert_eq!(
+            timeout(Duration::from_secs(5), result).await.unwrap().unwrap(),
+            Err(DispatchError::Control(ControlExit::Cancelled))
+        );
+        assert_eq!(state.flight.available_permits(), 1);
+
+        let (mut job, result) = queued_job(&state, CancellationToken::new());
+        job.deadline = Instant::now();
+        state.enqueue(job).unwrap();
+        assert_eq!(
+            timeout(Duration::from_secs(5), result).await.unwrap().unwrap(),
+            Err(DispatchError::Control(ControlExit::DeadlineExceeded))
+        );
+        assert_eq!(state.flight.available_permits(), 1);
+
+        let (job, result) = queued_job(&state, CancellationToken::new());
+        state.enqueue(job).unwrap();
+        assert_eq!(
+            timeout(Duration::from_secs(5), result).await.unwrap().unwrap(),
+            Ok(Reply::Value(b"42".to_vec()))
+        );
+        assert_eq!(state.flight.available_permits(), 1);
+        state.close();
+        drop(state);
+        timeout(Duration::from_secs(5), join_worker(handle))
+            .await
+            .unwrap()
+            .unwrap();
+    }
 }
