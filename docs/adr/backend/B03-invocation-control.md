@@ -1,6 +1,6 @@
 # B03 — Controle e execução limitada
 
-**Status: F6c.3a / E4 integrada no PR #27; F6c.3b integrada no PR #28; F6c.3c / E5a.1 integrada no PR #29; F6c.3d / E5a.2 integrada no PR #30; F6c.3e / E4.1 integrada no PR #31; F6c.3f / E4.2a em validação.** 29/12/2026.
+**Status: F6c.3a / E4 integrada no PR #27; F6c.3b integrada no PR #28; F6c.3c / E5a.1 integrada no PR #29; F6c.3d / E5a.2 integrada no PR #30; F6c.3e / E4.1 integrada no PR #31; F6c.3f / E4.2a integrada no PR #32; F6c.3g / E4.2b em validação.** 29/12/2026.
 Não homologa API pública, scheduler, I/O, quotas globais nem isolamento.
 Base: `8a95c556`. [Relatório de controle](../../backend/F6C_3A_INVOCATION_CONTROL.md).
 [Ledger lógico e relatório de uso](../../backend/F6C_3B_BUDGET_LEDGER.md).
@@ -8,6 +8,7 @@ Base: `8a95c556`. [Relatório de controle](../../backend/F6C_3A_INVOCATION_CONTR
 [Replay estrito fake](../../backend/F6C_3D_STRICT_FAKE_REPLAY.md).
 [Protocolo E4.1 de contenção](../../backend/F6C_3E_CONTAINMENT_PROFILE.md).
 [Resultados E4.1 e probes E4.2a](../../backend/F6C_3F_BOUNDARY_CONTAINMENT.md).
+[Protocolo E4.2b de texto e frames](../../backend/F6C_3G_BOUNDARY_PROFILE.md).
 
 ## Problema
 
@@ -81,7 +82,16 @@ contabilização de cópias, depth 12, chamadas simultâneas, sweep de
 cancel/deadline em cada checkpoint de cadeia de oito frames. Hook
 privado, sem alteração de semântica ou medição de tempo no sweep.
 Não cobre cancelamento dentro de uma única operação de cópia nem
-alocação antes da fronteira. Perfil temporal E4.2b e codec pendentes.
+alocação antes da fronteira. E4.2a integrada com CI integral verde.
+
+## E4.2b — Perfil temporal de texto e frames
+
+Duas cargas sintéticas e independentes: comparações UTF-8 de 256 KiB e
+cadeias acíclicas de 12 helpers. Cinco processos por workload/OS, referência
+integral, cancel/deadline, vizinho e overlap, ledger por amostra e RSS.
+Separar trabalho-alvo ativo de trabalho inicial, pré-work e completo;
+sem meta de lag, sem ranking Windows/Linux, sem teto físico. Evidência
+pendente, codec e G3a ainda em aberto.
 
 ## Próximas evidências
 
