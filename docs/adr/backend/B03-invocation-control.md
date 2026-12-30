@@ -1,6 +1,6 @@
 # B03 — Controle e execução limitada
 
-**Status: F6c.3a / E4 integrada no PR #27; F6c.3b integrada no PR #28; F6c.3c / E5a.1 integrada no PR #29; F6c.3d / E5a.2 integrada no PR #30; F6c.3e / E4.1 integrada no PR #31; F6c.3f / E4.2a integrada no PR #32; F6c.3g / E4.2b em validação.** 29/12/2026.
+**Status: F6c.3a / E4 integrada no PR #27; F6c.3b integrada no PR #28; F6c.3c / E5a.1 integrada no PR #29; F6c.3d / E5a.2 integrada no PR #30; F6c.3e / E4.1 integrada no PR #31; F6c.3f / E4.2a integrada no PR #32; F6c.3g / E4.2b integrada no PR #33; F6c.3h / E4.3a em validação.** 29/12/2026.
 Não homologa API pública, scheduler, I/O, quotas globais nem isolamento.
 Base: `8a95c556`. [Relatório de controle](../../backend/F6C_3A_INVOCATION_CONTROL.md).
 [Ledger lógico e relatório de uso](../../backend/F6C_3B_BUDGET_LEDGER.md).
@@ -9,6 +9,7 @@ Base: `8a95c556`. [Relatório de controle](../../backend/F6C_3A_INVOCATION_CONTR
 [Protocolo E4.1 de contenção](../../backend/F6C_3E_CONTAINMENT_PROFILE.md).
 [Resultados E4.1 e probes E4.2a](../../backend/F6C_3F_BOUNDARY_CONTAINMENT.md).
 [Protocolo E4.2b de texto e frames](../../backend/F6C_3G_BOUNDARY_PROFILE.md).
+[Codec escalar E4.3a e resultados E4.2b](../../backend/F6C_3H_SCALAR_JSON_CODEC.md).
 
 ## Problema
 
@@ -90,8 +91,19 @@ Duas cargas sintéticas e independentes: comparações UTF-8 de 256 KiB e
 cadeias acíclicas de 12 helpers. Cinco processos por workload/OS, referência
 integral, cancel/deadline, vizinho e overlap, ledger por amostra e RSS.
 Separar trabalho-alvo ativo de trabalho inicial, pré-work e completo;
-sem meta de lag, sem ranking Windows/Linux, sem teto físico. Evidência
-pendente, codec e G3a ainda em aberto.
+sem meta de lag, sem ranking Windows/Linux, sem teto físico. E4.2b
+integrada com ambos os perfis válidos; 20 processos, 2.760 registros;
+resumos/hashes versionados. G3a permanece aberto.
+
+## E4.3a — Fronteira experimental de codec
+
+JSON posicional plano escalar por ScalarContract; sem objetos/listas
+aninhados, null como argumento ou coerção. Tetos de ensaio de 64 KiB
+request, 256 KiB resposta e 64 argumentos, bytes UTF-8 decodificados
+validados separadamente; entrada materializada. Writer limitado por
+bytes serializados e sem retorno parcial, controle cooperativo no
+scanner e writer. Erros redigidos. Sem wire público, runtime/loader
+novo, efeito ou servidor. Medição física/lag e G3a ainda pendentes.
 
 ## Próximas evidências
 

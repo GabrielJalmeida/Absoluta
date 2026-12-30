@@ -10,6 +10,7 @@ mod syntax;
 mod token;
 
 pub mod ai;
+pub mod backend_codec;
 pub mod backend_contract;
 pub mod backend_control;
 pub mod backend_fake_output;
