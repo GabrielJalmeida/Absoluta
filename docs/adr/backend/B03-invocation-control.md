@@ -1,6 +1,6 @@
 # B03 — Controle e execução limitada
 
-**Status: F6c.3a / E4 integrada no PR #27; F6c.3b integrada no PR #28; F6c.3c / E5a.1 integrada no PR #29; F6c.3d / E5a.2 integrada no PR #30; F6c.3e / E4.1 integrada no PR #31; F6c.3f / E4.2a integrada no PR #32; F6c.3g / E4.2b integrada no PR #33; F6c.3h / E4.3a integrada no PR #34; F6c.3i / E4.3b em validação.** 29/12/2026.
+**Status: F6c.3a / E4 integrada no PR #27; F6c.3b integrada no PR #28; F6c.3c / E5a.1 integrada no PR #29; F6c.3d / E5a.2 integrada no PR #30; F6c.3e / E4.1 integrada no PR #31; F6c.3f / E4.2a integrada no PR #32; F6c.3g / E4.2b integrada no PR #33; F6c.3h / E4.3a integrada no PR #34; F6c.3i / E4.3b integrada no PR #35; F6c.3j / E4.4a em validação.** 30/12/2026.
 Não homologa API pública, scheduler, I/O, quotas globais nem isolamento.
 Base: `8a95c556`. [Relatório de controle](../../backend/F6C_3A_INVOCATION_CONTROL.md).
 [Ledger lógico e relatório de uso](../../backend/F6C_3B_BUDGET_LEDGER.md).
@@ -11,6 +11,7 @@ Base: `8a95c556`. [Relatório de controle](../../backend/F6C_3A_INVOCATION_CONTR
 [Protocolo E4.2b de texto e frames](../../backend/F6C_3G_BOUNDARY_PROFILE.md).
 [Codec escalar E4.3a e resultados E4.2b](../../backend/F6C_3H_SCALAR_JSON_CODEC.md).
 [Protocolo E4.3b de perfil do codec](../../backend/F6C_3I_CODEC_PROFILE.md).
+[Ciclo de vida do filho direto E4.4a](../../backend/F6C_3J_PROCESS_LIFECYCLE.md).
 
 ## Problema
 
@@ -114,7 +115,24 @@ isolado por chamada, cancelamento com bracket temporal e deadline
 absoluto em chamadas consecutivas, classificação conservadora de
 overlap da chamada interrompida, raw + RSS/HWM e metadados. Não
 atribuir um sinal entre chamadas à preempção interna. Sem SLO,
-teto físico, ranking de hosts ou conclusão G3a antes da revisão.
+teto físico, ranking de hosts ou conclusão G3a. E4.3b integrada;
+40/40 processos válidos, 4.120 registros, 2.817 amostras RSS/HWM;
+[resultados e hashes](../../backend/evidence/E4_3B_RESULTS.json) conferidos e versionados.
+
+## E4.4a — Ciclo de vida de filho direto
+
+Um worker Rust fixo com PureBundle e codec já validados, supervisão
+experimental Python stdlib sem shell. Entrada por pipe limitada,
+leitor retém no máximo teto + sentinela, threads de I/O separadas,
+deadline absoluto do operador, kill/wait/join e resposta apenas
+em sucesso completo. Ensaios de falha parcial, excesso, filho
+não cooperativo com stdin bloqueada, vizinho e recuperação.
+Nenhuma fonte/símbolo/grant/comando vindo dos dados. Somente filho
+direto confiável sem descendentes/handles transferidos; sem
+quota RSS/CPU, Job Object/cgroup, isolamento de autoridade ou
+garantia de wall-clock, e falha de cleanup explícita. Não define
+executor de produção. G3a aberto; contenção de recursos do SO
+e comparação E3 ainda pendentes.
 
 ## Próximas evidências
 
