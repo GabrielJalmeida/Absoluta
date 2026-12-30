@@ -38,8 +38,7 @@ fn invoke() -> Result<(), ()> {
     )
     .map_err(|_| ())?;
     let program = check_program(
-        resolve_program(lower_program(parse_program(&source).map_err(|_| ())?))
-            .map_err(|_| ())?,
+        resolve_program(lower_program(parse_program(&source).map_err(|_| ())?)).map_err(|_| ())?,
     )
     .map_err(|_| ())?;
     let function = &program.functions()[0];
@@ -55,7 +54,12 @@ fn invoke() -> Result<(), ()> {
     let arguments =
         decode_arguments(entry.contract(), &body, codec, limits, &control).map_err(|_| ())?;
     let result = bundle
-        .invoke_controlled(&entry, arguments, limits, InvocationControl::new(token, guard))
+        .invoke_controlled(
+            &entry,
+            arguments,
+            limits,
+            InvocationControl::new(token, guard),
+        )
         .map_err(|_| ())?;
     let bytes =
         encode_return(entry.contract(), &result, codec, limits, &control).map_err(|_| ())?;
