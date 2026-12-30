@@ -1,0 +1,321 @@
+{
+  "protocol": "E4.4b-v1",
+  "ci_run_id": 52676725951,
+  "distribution_run_id": 52676725956,
+  "tested_head_sha": "6b0e165c7a7d0c04eddfc71b885b44d4d1b29d7c",
+  "tested_merge_sha": "cb2b47157626db24382771a835004a0efff0da15",
+  "verified_scenarios": 12,
+  "reaped_children": 12,
+  "hosts": {
+    "linux": {
+      "artifact_id": 18209962082,
+      "artifact_sha256": "62d4e5bd406d59dcc8129613cb35178c311ca5bf5b28e3cce96722b4f3f93e00",
+      "report": {
+        "protocol": "E4.4b-v1",
+        "git_sha": "cb2b47157626db24382771a835004a0efff0da15",
+        "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+        "runner_os": "Linux",
+        "worker_sha256": "91edc48cce8b90a7be38bc93ffa91237c156050c75f08f4a6f53f031b25a3e2c",
+        "invocation_worker_sha256": "bf39588577308094196c1ac8a5f05b81ea327b314df398fefac9b42b20b9d59e",
+        "collector_sha256": "f771a7c6299c60c801df4ec94ffee33a90f5b1d005cd9a2a9321043d54720522",
+        "supervisor_sha256": "f77ce98bd133c9ebe3f25ea5ebdf10a3138372aa01b50b2d136d5015c62066a3",
+        "policy": {
+          "memory_bytes": 100663296,
+          "cpu_soft_seconds_linux": 1,
+          "cpu_hard_seconds_linux": 2,
+          "cpu_user_100ns_windows": 10000000
+        },
+        "complete": true,
+        "scenarios": {
+          "memory_control": {
+            "outcome": {
+              "status": "ok",
+              "spawned": true,
+              "reaped": true,
+              "exit_code": 0,
+              "observed_bytes": 9,
+              "elapsed_ns": 64734065
+            },
+            "quota": {
+              "mechanism": "control_no_added_quota"
+            }
+          },
+          "memory_under": {
+            "outcome": {
+              "status": "ok",
+              "spawned": true,
+              "reaped": true,
+              "exit_code": 0,
+              "observed_bytes": 9,
+              "elapsed_ns": 4788729
+            },
+            "quota": {
+              "mechanism": "linux_prlimit",
+              "attached": true,
+              "readback": {
+                "address_space": [
+                  100663296,
+                  100663296
+                ]
+              },
+              "failure": null
+            }
+          },
+          "memory_over": {
+            "outcome": {
+              "status": "ok",
+              "spawned": true,
+              "reaped": true,
+              "exit_code": 0,
+              "observed_bytes": 6,
+              "elapsed_ns": 2711695
+            },
+            "quota": {
+              "mechanism": "linux_prlimit",
+              "attached": true,
+              "readback": {
+                "address_space": [
+                  100663296,
+                  100663296
+                ]
+              },
+              "failure": null
+            }
+          },
+          "cpu_control": {
+            "outcome": {
+              "status": "ok",
+              "spawned": true,
+              "reaped": true,
+              "exit_code": 0,
+              "observed_bytes": 8,
+              "elapsed_ns": 5002561744
+            },
+            "quota": {
+              "mechanism": "control_no_added_quota"
+            }
+          },
+          "cpu_over": {
+            "outcome": {
+              "status": "worker_failed",
+              "spawned": true,
+              "reaped": true,
+              "exit_code": -24,
+              "observed_bytes": 0,
+              "elapsed_ns": 1190595868
+            },
+            "quota": {
+              "mechanism": "linux_prlimit",
+              "attached": true,
+              "readback": {
+                "core_bytes": [
+                  0,
+                  0
+                ],
+                "cpu_seconds": [
+                  1,
+                  2
+                ]
+              },
+              "failure": null
+            }
+          },
+          "invoke_recovery": {
+            "outcome": {
+              "status": "ok",
+              "spawned": true,
+              "reaped": true,
+              "exit_code": 0,
+              "observed_bytes": 2,
+              "elapsed_ns": 2801762
+            },
+            "quota": {
+              "mechanism": "linux_prlimit",
+              "attached": true,
+              "readback": {
+                "address_space": [
+                  100663296,
+                  100663296
+                ],
+                "core_bytes": [
+                  0,
+                  0
+                ],
+                "cpu_seconds": [
+                  1,
+                  2
+                ]
+              },
+              "failure": null
+            }
+          }
+        },
+        "note": "trusted input-gated direct child; VA vs commit, CPU time vs user CPU; no sandbox"
+      }
+    },
+    "windows": {
+      "artifact_id": 18209916878,
+      "artifact_sha256": "e69f3742a1a61703a8d02a05f0603637349eac5b41aa9b507b8e2ebeae3f2843",
+      "report": {
+        "protocol": "E4.4b-v1",
+        "git_sha": "cb2b47157626db24382771a835004a0efff0da15",
+        "platform": "Windows-2025Server-10.0.26100-SP0",
+        "runner_os": "Windows",
+        "worker_sha256": "24ea536e9dd2a72cb2efae51aa08830d15bb27148d367b0d38625180a5311d77",
+        "invocation_worker_sha256": "1e43355a09c13c58728e1a20681019fb55a975d36912bf788f90d0c7834d6604",
+        "collector_sha256": "a3ecfca6aea73f7028899e239b008555440b11bbc901b5ddd589cc2a8111c618",
+        "supervisor_sha256": "8835ecda8a6d326f7771b553f34812c7eec9eb220467db949994ccfdbb1ac602",
+        "policy": {
+          "memory_bytes": 100663296,
+          "cpu_soft_seconds_linux": 1,
+          "cpu_hard_seconds_linux": 2,
+          "cpu_user_100ns_windows": 10000000
+        },
+        "complete": true,
+        "scenarios": {
+          "memory_control": {
+            "outcome": {
+              "status": "ok",
+              "spawned": true,
+              "reaped": true,
+              "exit_code": 0,
+              "observed_bytes": 9,
+              "elapsed_ns": 63000000
+            },
+            "quota": {
+              "mechanism": "control_no_added_quota"
+            }
+          },
+          "memory_under": {
+            "outcome": {
+              "status": "ok",
+              "spawned": true,
+              "reaped": true,
+              "exit_code": 0,
+              "observed_bytes": 9,
+              "elapsed_ns": 15000000
+            },
+            "quota": {
+              "mechanism": "windows_job",
+              "attached": true,
+              "readback": {
+                "flags": 8448,
+                "process_commit_bytes": 100663296,
+                "user_cpu_100ns": 0
+              },
+              "failure": null,
+              "accounting": {
+                "total_processes": 1,
+                "active_processes": 0,
+                "terminated_due_to_limit": 0,
+                "user_cpu_100ns": 0,
+                "kernel_cpu_100ns": 0,
+                "peak_process_commit_bytes": 9117696
+              }
+            }
+          },
+          "memory_over": {
+            "outcome": {
+              "status": "ok",
+              "spawned": true,
+              "reaped": true,
+              "exit_code": 0,
+              "observed_bytes": 6,
+              "elapsed_ns": 0
+            },
+            "quota": {
+              "mechanism": "windows_job",
+              "attached": true,
+              "readback": {
+                "flags": 8448,
+                "process_commit_bytes": 100663296,
+                "user_cpu_100ns": 0
+              },
+              "failure": null,
+              "accounting": {
+                "total_processes": 1,
+                "active_processes": 0,
+                "terminated_due_to_limit": 0,
+                "user_cpu_100ns": 0,
+                "kernel_cpu_100ns": 0,
+                "peak_process_commit_bytes": 802816
+              }
+            }
+          },
+          "cpu_control": {
+            "outcome": {
+              "status": "ok",
+              "spawned": true,
+              "reaped": true,
+              "exit_code": 0,
+              "observed_bytes": 8,
+              "elapsed_ns": 5016000000
+            },
+            "quota": {
+              "mechanism": "control_no_added_quota"
+            }
+          },
+          "cpu_over": {
+            "outcome": {
+              "status": "worker_failed",
+              "spawned": true,
+              "reaped": true,
+              "exit_code": 3221225540,
+              "observed_bytes": 0,
+              "elapsed_ns": 1234000000
+            },
+            "quota": {
+              "mechanism": "windows_job",
+              "attached": true,
+              "readback": {
+                "flags": 8194,
+                "process_commit_bytes": 0,
+                "user_cpu_100ns": 10000000
+              },
+              "failure": null,
+              "accounting": {
+                "total_processes": 1,
+                "active_processes": 0,
+                "terminated_due_to_limit": 1,
+                "user_cpu_100ns": 11875000,
+                "kernel_cpu_100ns": 312500,
+                "peak_process_commit_bytes": 679936
+              }
+            }
+          },
+          "invoke_recovery": {
+            "outcome": {
+              "status": "ok",
+              "spawned": true,
+              "reaped": true,
+              "exit_code": 0,
+              "observed_bytes": 2,
+              "elapsed_ns": 0
+            },
+            "quota": {
+              "mechanism": "windows_job",
+              "attached": true,
+              "readback": {
+                "flags": 8450,
+                "process_commit_bytes": 100663296,
+                "user_cpu_100ns": 10000000
+              },
+              "failure": null,
+              "accounting": {
+                "total_processes": 1,
+                "active_processes": 0,
+                "terminated_due_to_limit": 0,
+                "user_cpu_100ns": 0,
+                "kernel_cpu_100ns": 312500,
+                "peak_process_commit_bytes": 872448
+              }
+            }
+          }
+        },
+        "note": "trusted input-gated direct child; VA vs commit, CPU time vs user CPU; no sandbox"
+      }
+    }
+  },
+  "verification": "ZIP SHA-256 and CRC, commit/source digests LF/CRLF, policy and exact readback, scenario set/status/counts/exit/reap, Linux SIGXCPU and Windows job accounting. Rust probe asserts concrete output; evidence is redacted.",
+  "limitations": "Trusted input-gated child after startup, single scenario run per host, Linux VA vs Windows commit, Linux CPU vs Windows user CPU; no aggregate quota, hard wall-clock, process tree, authority sandbox, OS ranking, or G3a closure."
+}

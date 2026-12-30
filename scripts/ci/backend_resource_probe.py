@@ -16,12 +16,14 @@ import sys
 import threading
 import time
 
-from backend_process_probe import supervise, summary
+from backend_process_probe import POLL, supervise, summary
 
 MEMORY_BYTES = 96 * 1024 * 1024
 CPU_SOFT_SECONDS = 1
 CPU_HARD_SECONDS = 2
 CPU_USER_TICKS = 10_000_000
+CPU_EVIDENCE_MAX_TICKS = 20_000_000
+WATCHDOG_EXIT_CODE = 97
 SMALL_BYTES = 8 * 1024 * 1024
 LARGE_BYTES = 128 * 1024 * 1024
 
@@ -77,6 +79,9 @@ class LinuxQuota:
     def evidence(self):
         return {"mechanism": "linux_prlimit", "attached": self.attached,
                 "readback": self.readback, "failure": self.failure}
+
+    def monitor(self, child):
+        return None
 
     def close(self):
         pass
@@ -159,6 +164,8 @@ class WindowsQuota:
         k.OpenProcess.restype = wintypes.HANDLE
         k.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
         k.AssignProcessToJobObject.restype = wintypes.BOOL
+        k.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        k.TerminateJobObject.restype = wintypes.BOOL
         k.CloseHandle.argtypes = [wintypes.HANDLE]
         k.CloseHandle.restype = wintypes.BOOL
         self.ctypes = ctypes
@@ -169,6 +176,8 @@ class WindowsQuota:
         self.attached = False
         self.failure = None
         self.readback = {}
+        self.watchdog = {"enabled": limits.cpu, "sample_user_cpu_100ns": None,
+                         "termination_requested": False}
         self.job = k.CreateJobObjectW(None, None)
         if not self.job:
             raise OSError("CreateJobObjectW failed")
@@ -224,12 +233,41 @@ class WindowsQuota:
                 self.failure = {"stage": "close_process", "winerror": self.ctypes.get_last_error()}
                 raise OSError("CloseHandle failed")
 
+    def monitor(self, child):
+        if not self.limits.cpu:
+            return None
+        if not self.attached:
+            raise OSError("monitor without successful admission")
+        accounting = self.query(self.BASIC_ACCOUNTING, self.Accounting)
+        if int(accounting.TotalProcesses) != 1 or int(accounting.ActiveProcesses) > 1:
+            raise OSError("unexpected job process count")
+        if (int(accounting.ActiveProcesses) == 0
+                or int(accounting.TotalUserTime) < CPU_USER_TICKS):
+            return None
+        self.watchdog["sample_user_cpu_100ns"] = int(accounting.TotalUserTime)
+        # The owned, unnamed job contains only this gated direct child.
+        # Keep the kernel process-time limit; this independent measured
+        # termination path runs on every CPU-limited Windows invocation.
+        if not self.kernel.TerminateJobObject(self.job, WATCHDOG_EXIT_CODE):
+            raise OSError("TerminateJobObject watchdog failed")
+        self.watchdog["termination_requested"] = True
+        # Confirm termination before the generic supervisor can issue its
+        # own kill and erase the attribution. Kernel termination may race.
+        code = child.wait(timeout=1)
+        if code == WATCHDOG_EXIT_CODE:
+            return "cpu_limit"
+        # Generic worker failure remains acceptable only with independent
+        # Job Object evidence of native termination. A clean exit over
+        # budget is rejected at final accounting below.
+        return None
+
     def evidence(self):
         accounting = self.query(self.BASIC_ACCOUNTING, self.Accounting)
         extended = self.query(self.EXTENDED_LIMIT, self.ExtendedLimits)
         return {
             "mechanism": "windows_job", "attached": self.attached,
             "readback": self.readback, "failure": self.failure,
+            "watchdog": dict(self.watchdog),
             "accounting": {
                 "total_processes": int(accounting.TotalProcesses),
                 "active_processes": int(accounting.ActiveProcesses),
@@ -262,10 +300,22 @@ def execute(command, body, limits=None):
         return result, {"mechanism": "control_no_added_quota"}
     quota = quota_for(limits)
     try:
-        result = supervise(command, body, deadline, threading.Event(), admission=quota.attach)
-        return result, quota.evidence()
+        result = supervise(command, body, deadline, threading.Event(), admission=quota.attach,
+                           monitor=quota.monitor)
+        return finish_outcome(quota, result)
     finally:
         quota.close()
+
+
+def finish_outcome(quota, result):
+    evidence = quota.evidence()
+    # No successful bytes may escape if final accounting shows that a CPU
+    # limit was exceeded between samples or the native control did not fire.
+    if (quota.limits.cpu and evidence["mechanism"] == "windows_job"
+            and result.status == "ok"
+            and evidence["accounting"]["user_cpu_100ns"] >= CPU_USER_TICKS):
+        result = dataclasses.replace(result, status="cpu_uncontained", body=None)
+    return result, evidence
 
 
 def verify_success(result, body):
@@ -294,22 +344,34 @@ def verify_attached(evidence, limits):
             "user_cpu_100ns": CPU_USER_TICKS if limits.cpu else 0,
         }
         assert evidence["accounting"]["total_processes"] == 1
+        assert evidence["watchdog"]["enabled"] is limits.cpu
     else:
         raise AssertionError("unexpected quota mechanism")
 
 
 def verify_cpu_exit(result, evidence):
-    assert result.status == "worker_failed" and result.body is None
-    assert result.spawned and result.reaped and result.observed_bytes == 0
-    assert result.exit_code is not None and result.exit_code != 0
+    diagnostic = json.dumps({"outcome": summary(result), "quota": evidence})
+    assert result.body is None, diagnostic
+    assert result.spawned and result.reaped and result.observed_bytes == 0, diagnostic
+    assert result.exit_code is not None and result.exit_code != 0, diagnostic
     if evidence["mechanism"] == "linux_prlimit":
-        # SIGXCPU is the specific soft-budget signal. Ambiguous SIGKILL,
-        # supervisor timeout and arbitrary crashes are NOT accepted.
-        assert result.exit_code == -signal.SIGXCPU
+        # SIGXCPU is the specific soft-budget signal; no ambiguous SIGKILL.
+        assert result.status == "worker_failed", diagnostic
+        assert result.exit_code == -signal.SIGXCPU, diagnostic
+    elif evidence["mechanism"] == "windows_job":
+        accounting = evidence["accounting"]
+        assert CPU_USER_TICKS <= accounting["user_cpu_100ns"] <= CPU_EVIDENCE_MAX_TICKS, diagnostic
+        assert accounting["active_processes"] == 0, diagnostic
+        if result.status == "cpu_limit":
+            watchdog = evidence["watchdog"]
+            assert watchdog["termination_requested"] is True, diagnostic
+            assert CPU_USER_TICKS <= watchdog["sample_user_cpu_100ns"] <= accounting["user_cpu_100ns"], diagnostic
+            assert result.exit_code == WATCHDOG_EXIT_CODE, diagnostic
+        else:
+            assert result.status == "worker_failed", diagnostic
+            assert accounting["terminated_due_to_limit"] == 1, diagnostic
     else:
-        # Windows exit code alone is not proof of a limit violation.
-        assert evidence["accounting"]["terminated_due_to_limit"] == 1
-        assert evidence["accounting"]["user_cpu_100ns"] >= CPU_USER_TICKS
+        raise AssertionError(diagnostic)
 
 
 def real_probes(worker, invocation_worker, rows):
@@ -355,7 +417,7 @@ def main():
     def digest(path):
         return hashlib.sha256(path.read_bytes()).hexdigest()
     report = {
-        "protocol": "E4.4b-v1",
+        "protocol": "E4.4b-v2",
         "git_sha": subprocess.check_output(("git", "rev-parse", "HEAD"), text=True).strip(),
         "platform": platform.platform(), "runner_os": os.environ.get("RUNNER_OS"),
         "worker_sha256": digest(worker), "invocation_worker_sha256": digest(invocation),
@@ -363,9 +425,12 @@ def main():
         "supervisor_sha256": digest(pathlib.Path(__file__).with_name("backend_process_probe.py")),
         "policy": {"memory_bytes": MEMORY_BYTES, "cpu_soft_seconds_linux": CPU_SOFT_SECONDS,
                    "cpu_hard_seconds_linux": CPU_HARD_SECONDS,
-                   "cpu_user_100ns_windows": CPU_USER_TICKS},
+                   "cpu_user_100ns_windows": CPU_USER_TICKS,
+                   "cpu_evidence_max_100ns_windows": CPU_EVIDENCE_MAX_TICKS,
+                   "windows_watchdog_exit_code": WATCHDOG_EXIT_CODE,
+                   "supervisor_nominal_poll_seconds": POLL},
         "complete": False, "scenarios": rows,
-        "note": "trusted input-gated direct child; VA vs commit, CPU time vs user CPU; no sandbox",
+        "note": "trusted gated direct child; Windows native limit and polling watchdog; measured ceilings only; no sandbox",
     }
     try:
         real_probes(worker, invocation, rows)

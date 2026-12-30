@@ -331,7 +331,7 @@ jobs:
           retention-days: 14
 
   backend-resource-probe:
-    name: E4.4b OS resource limits / ${{ matrix.os }}
+    name: E4.4b/c OS limits and admission / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -348,25 +348,49 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
       - name: Build both bounded Rust workers
+        id: resource_build
         run: |
           cargo fetch --locked
           cargo build -p absoluta-core --example backend_process_worker --example backend_resource_worker --release --locked --offline
-      - name: OS resource quota probes (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          python3 -B -m unittest discover -s scripts/ci -p test_backend_resource_probe.py -v
-          python3 -B scripts/ci/backend_resource_probe.py --output "$RUNNER_TEMP/backend-resource-probe/report.json"
-      - name: OS resource quota probes (Windows)
-        if: runner.os == 'Windows'
-        run: |
-          python -B -m unittest discover -s scripts/ci -p test_backend_resource_probe.py -v
-          python -B scripts/ci/backend_resource_probe.py --output "$RUNNER_TEMP/backend-resource-probe/report.json"
+      - name: OS resource quota probes — unit tests (Linux)
+        if: ${{ !cancelled() && steps.resource_build.outcome == 'success' && runner.os == 'Linux' }}
+        run: python3 -B -m unittest discover -s scripts/ci -p test_backend_resource_probe.py -v
+      - name: OS resource quota probes — Rust evidence (Linux)
+        if: ${{ !cancelled() && steps.resource_build.outcome == 'success' && runner.os == 'Linux' }}
+        run: python3 -B scripts/ci/backend_resource_probe.py --output "$RUNNER_TEMP/backend-resource-probe/report.json"
+      - name: OS resource quota probes — unit tests (Windows)
+        if: ${{ !cancelled() && steps.resource_build.outcome == 'success' && runner.os == 'Windows' }}
+        run: python -B -m unittest discover -s scripts/ci -p test_backend_resource_probe.py -v
+      - name: OS resource quota probes — Rust evidence (Windows)
+        if: ${{ !cancelled() && steps.resource_build.outcome == 'success' && runner.os == 'Windows' }}
+        run: python -B scripts/ci/backend_resource_probe.py --output "$RUNNER_TEMP/backend-resource-probe/report.json"
       - name: Retain E4.4b quota evidence (including failed runs)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: backend-resource-probe-${{ matrix.os }}
           path: ${{ runner.temp }}/backend-resource-probe/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: E4.4c bounded admission — unit tests (Linux)
+        if: ${{ !cancelled() && steps.resource_build.outcome == 'success' && runner.os == 'Linux' }}
+        run: python3 -B -m unittest discover -s scripts/ci -p test_backend_admission_probe.py -v
+      - name: E4.4c bounded admission — Rust evidence (Linux)
+        if: ${{ !cancelled() && steps.resource_build.outcome == 'success' && runner.os == 'Linux' }}
+        run: python3 -B scripts/ci/backend_admission_probe.py --output "$RUNNER_TEMP/backend-admission-probe/report.json"
+      - name: E4.4c bounded admission — unit tests (Windows)
+        if: ${{ !cancelled() && steps.resource_build.outcome == 'success' && runner.os == 'Windows' }}
+        run: python -B -m unittest discover -s scripts/ci -p test_backend_admission_probe.py -v
+      - name: E4.4c bounded admission — Rust evidence (Windows)
+        if: ${{ !cancelled() && steps.resource_build.outcome == 'success' && runner.os == 'Windows' }}
+        run: python -B scripts/ci/backend_admission_probe.py --output "$RUNNER_TEMP/backend-admission-probe/report.json"
+      - name: Retain E4.4c admission evidence (including failed runs)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: backend-admission-probe-${{ matrix.os }}
+          path: ${{ runner.temp }}/backend-admission-probe/
           if-no-files-found: warn
           retention-days: 14
 

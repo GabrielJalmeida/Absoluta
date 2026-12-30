@@ -89,7 +89,7 @@ class AdmissionRejected(Exception):
 
 
 def supervise(command, body, deadline, cancel, *, response_limit=MAX_RESPONSE,
-              first_output=None, admission=None):
+              first_output=None, admission=None, monitor=None):
     """Run one trusted direct child; return bytes only after clean completion.
 
     The caller supplies an absolute parent monotonic deadline (before spawn).
@@ -98,7 +98,8 @@ def supervise(command, body, deadline, cancel, *, response_limit=MAX_RESPONSE,
     The trusted worker must not spawn descendants or transfer pipe handles.
     Optional admission is an operator-only callback run after spawn and
     before any input is sent. The worker must wait for input before work;
-    this does not constrain initialization before admission.
+    this does not constrain initialization before admission. Optional trusted
+    monitor runs while active; unknown result or error fails closed.
     """
     started = time.monotonic_ns()
     if not isinstance(body, bytes) or type(response_limit) is not int or response_limit < 0:
@@ -160,6 +161,16 @@ def supervise(command, body, deadline, cancel, *, response_limit=MAX_RESPONSE,
                 if reason is not None:
                     status = reason
                     break
+                if monitor is not None:
+                    try:
+                        monitor_status = monitor(child)
+                    except Exception:
+                        status = "monitor_failed"
+                        break
+                    if monitor_status is not None:
+                        status = ("cpu_limit" if monitor_status == "cpu_limit"
+                                  else "monitor_failed")
+                        break
                 if reader.overflow.is_set():
                     status = "output_limit"
                     break
