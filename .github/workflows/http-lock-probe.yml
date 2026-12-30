@@ -2,6 +2,7 @@ name: Temporary F6c.5b HTTP lock probe
 on:
   push:
     branches: [f6c-5b-http-lock-probe]
+    paths: ['.github/workflows/http-lock-probe.yml']
 permissions:
   contents: read
 jobs:
