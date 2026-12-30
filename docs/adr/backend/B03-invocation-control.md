@@ -1,12 +1,13 @@
 # B03 — Controle e execução limitada
 
-**Status: F6c.3a / E4 integrada no PR #27; F6c.3b integrada no PR #28; F6c.3c / E5a.1 integrada no PR #29; F6c.3d / E5a.2 integrada no PR #30; F6c.3e / E4.1 em validação.** 29/12/2026.
+**Status: F6c.3a / E4 integrada no PR #27; F6c.3b integrada no PR #28; F6c.3c / E5a.1 integrada no PR #29; F6c.3d / E5a.2 integrada no PR #30; F6c.3e / E4.1 integrada no PR #31; F6c.3f / E4.2a em validação.** 29/12/2026.
 Não homologa API pública, scheduler, I/O, quotas globais nem isolamento.
 Base: `8a95c556`. [Relatório de controle](../../backend/F6C_3A_INVOCATION_CONTROL.md).
 [Ledger lógico e relatório de uso](../../backend/F6C_3B_BUDGET_LEDGER.md).
 [Porta fake de saída e recibos](../../backend/F6C_3C_FAKE_OUTPUT.md).
 [Replay estrito fake](../../backend/F6C_3D_STRICT_FAKE_REPLAY.md).
 [Protocolo E4.1 de contenção](../../backend/F6C_3E_CONTAINMENT_PROFILE.md).
+[Resultados E4.1 e probes E4.2a](../../backend/F6C_3F_BOUNDARY_CONTAINMENT.md).
 
 ## Problema
 
@@ -69,6 +70,18 @@ não cooperativo. Cinco processos independentes por OS, raw JSONL,
 RSS/HWM amostrados, metadados e percentis descritivos; p99 somente com
 amostra suficiente. Sem hard SLO e sem seleção de runtime. Não
 considerar G3a fechado antes da evidência e das cargas restantes.
+E4.1: ambos os runners, 5/5 processos, 155/155 observações ativas
+por cenário, 155/155 batches com overlap e 5/5 fakes por SO. Resumos
+e hashes retidos; resultados descritivos, sem teto físico.
+
+## E4.2a — Fronteiras de texto e profundidade
+
+Probes determinísticos de texto grande UTF-8, soma de argumentos,
+contabilização de cópias, depth 12, chamadas simultâneas, sweep de
+cancel/deadline em cada checkpoint de cadeia de oito frames. Hook
+privado, sem alteração de semântica ou medição de tempo no sweep.
+Não cobre cancelamento dentro de uma única operação de cópia nem
+alocação antes da fronteira. Perfil temporal E4.2b e codec pendentes.
 
 ## Próximas evidências
 
