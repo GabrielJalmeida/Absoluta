@@ -43,6 +43,8 @@ jobs:
           fetch-depth: 1
       - name: Fetch pinned dependencies
         run: cargo fetch --locked
+      - name: Validate E3 functional contract before measuring
+        run: cargo test -p absoluta-core --test backend_execution_contract --release --locked --offline -- --test-threads=1
       - name: Paired experiment (Linux)
         if: runner.os == 'Linux'
         run: python3 -B scripts/ci/backend_e3_comparison.py --output "$RUNNER_TEMP/backend-e3"
