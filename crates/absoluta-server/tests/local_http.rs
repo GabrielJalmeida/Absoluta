@@ -194,26 +194,40 @@ async fn local_boundary_rejects_foreign_host_origin_upgrade_and_duplicate_media(
     server.stop().await;
 }
 
+async fn read_continue(socket: &mut TcpStream) {
+    // Test client only: consume exactly one bounded interim header, never
+    // discard the final response. Hyper emits 100 when the body is polled;
+    // invoke polls it only after acquiring the invocation permit.
+    let header = timeout(Duration::from_secs(5), async {
+        let mut header = Vec::new();
+        for _ in 0..256 {
+            header.push(socket.read_u8().await.unwrap());
+            if header.ends_with(b"\r\n\r\n") {
+                return header;
+            }
+        }
+        panic!("oversized interim HTTP response");
+    })
+    .await
+    .expect("missing 100 Continue admission acknowledgement");
+    status(std::str::from_utf8(&header).unwrap(), 100);
+}
+
 async fn hold_body(server: &Server) -> TcpStream {
     let mut held = TcpStream::connect(server.addr).await.unwrap();
     let raw = format!(
-        "POST /multiply HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: 5\r\nConnection: close\r\n\r\n[",
+        "POST /multiply HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: 5\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n",
         server.addr
     );
     held.write_all(raw.as_bytes()).await.unwrap();
-    // Wait for observable admission, not a fixed scheduling assumption.
-    for _ in 0..30 {
-        let result = server
-            .request("POST", "/multiply", "[6,7]", "application/json")
-            .await;
-        if result.starts_with("HTTP/1.1 503 ") {
-            assert_eq!(payload(&result), r#"{"error":"busy"}"#);
-            return held;
-        }
-        status(&result, 200);
-        sleep(Duration::from_millis(10)).await;
-    }
-    panic!("held request never obtained its single admission permit");
+    read_continue(&mut held).await;
+    held.write_all(b"[").await.unwrap();
+    // A second Expect request receives a final 503 without providing its
+    // body or receiving 100. No racing successful probes or retry count.
+    let rejected = server.raw(&raw).await;
+    status(&rejected, 503);
+    assert_eq!(payload(&rejected), r#"{"error":"busy"}"#);
+    held
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -251,5 +265,35 @@ async fn shutdown_reclaims_worker_and_incomplete_connections() {
         .write_all(b"GET /health HTTP/1.1\r\n")
         .await
         .unwrap();
+    server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn repeated_disconnected_bodies_release_admission_and_recover() {
+    let server = Server::start().await;
+    for _ in 0..8 {
+        let held = hold_body(&server).await;
+        drop(held);
+        // Disconnect detection is cooperative: a temporary Busy is allowed
+        // until transport cleanup, but no invocation may retain the slot
+        // beyond the fixture's bounded recovery observation window.
+        timeout(Duration::from_secs(6), async {
+            loop {
+                let result = server
+                    .request("POST", "/multiply", "[3,4]", "application/json")
+                    .await;
+                if result.starts_with("HTTP/1.1 503 ") {
+                    assert_eq!(payload(&result), r#"{"error":"busy"}"#);
+                    sleep(Duration::from_millis(10)).await;
+                    continue;
+                }
+                status(&result, 200);
+                assert_eq!(payload(&result), "12");
+                break;
+            }
+        })
+        .await
+        .expect("admission did not recover after disconnect");
+    }
     server.stop().await;
 }
