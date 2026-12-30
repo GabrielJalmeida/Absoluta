@@ -294,7 +294,21 @@ pub(crate) fn execute_scalar_function(
 ) -> ScalarExecutionReport {
     let mut adapter = NoEffectsHost;
     let host = AuthorizedHost::new(&mut adapter, CapabilitySet::none());
-    execute_scalar_with_host(program, function, arguments, limits, poll, host)
+    execute_scalar_with_host(program, function, arguments, limits, poll, host, false)
+}
+
+/// Separate internal list admission path; the scalar and simulated-output
+/// paths still reject list arguments. No effects are granted here.
+pub(crate) fn execute_compound_function(
+    program: &CheckedProgram,
+    function: &CheckedFunction,
+    arguments: Vec<Value>,
+    limits: RuntimeLimits,
+    poll: Option<&dyn Fn() -> Option<ControlExit>>,
+) -> ScalarExecutionReport {
+    let mut adapter = NoEffectsHost;
+    let host = AuthorizedHost::new(&mut adapter, CapabilitySet::none());
+    execute_scalar_with_host(program, function, arguments, limits, poll, host, true)
 }
 
 /// The only effectful local invocation experiment accepts the sealed
@@ -313,7 +327,15 @@ pub(crate) fn execute_simulated_output_function(
         grants = grants.with(crate::Effect::ConsoleWrite);
     }
     let host = AuthorizedHost::new(adapter, grants);
-    execute_scalar_with_host(program, function, arguments, limits, Some(poll), host)
+    execute_scalar_with_host(
+        program,
+        function,
+        arguments,
+        limits,
+        Some(poll),
+        host,
+        false,
+    )
 }
 
 fn execute_scalar_with_host<'a, H: RuntimeHost>(
@@ -323,6 +345,7 @@ fn execute_scalar_with_host<'a, H: RuntimeHost>(
     limits: RuntimeLimits,
     poll: Option<&'a dyn Fn() -> Option<ControlExit>>,
     host: AuthorizedHost<'a, H>,
+    allow_lists: bool,
 ) -> ScalarExecutionReport {
     let span = function.span();
     // Defense in depth: the caller's function must belong to this program.
@@ -341,7 +364,7 @@ fn execute_scalar_with_host<'a, H: RuntimeHost>(
     }
     let mut interpreter = Interpreter::new(program, host, limits, Vec::new());
     interpreter.control.poll = poll;
-    let result = interpreter.scalar_call(function, arguments);
+    let result = interpreter.scalar_call(function, arguments, allow_lists);
     let outcome = match interpreter.control.exit {
         Some(reason) => Err(ScalarExecutionError::Control(reason)),
         None => result.map_err(ScalarExecutionError::Runtime),
@@ -375,6 +398,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         &mut self,
         function: &CheckedFunction,
         arguments: Vec<Value>,
+        allow_lists: bool,
     ) -> Result<Value, Diagnostic> {
         let span = function.span();
         // Charge the root call as an expression, then the frame and each
@@ -393,8 +417,33 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                     span,
                 )?,
                 Value::Int(_) | Value::Float(_) | Value::Bool(_) => {}
+                Value::List(list) if allow_lists => {
+                    let count = list.items().len();
+                    if count > self.limits.max_list_items {
+                        return Err(limit_error("runtime list size limit exceeded", Some(span)));
+                    }
+                    charge(
+                        &mut self.budget.list_items,
+                        count,
+                        "runtime cumulative list budget exceeded",
+                        span,
+                    )?;
+                    for item in list.items() {
+                        self.step(span)?;
+                        match item {
+                            Value::Text(text) => charge_text(
+                                text.len(),
+                                self.limits.max_text_bytes,
+                                &mut self.budget.text_bytes,
+                                span,
+                            )?,
+                            Value::Int(_) | Value::Float(_) | Value::Bool(_) => {}
+                            _ => return Err(internal_error("invalid list element", span)),
+                        }
+                    }
+                }
                 Value::Unit | Value::List(_) | Value::Table(_) | Value::Document(_) => {
-                    return Err(internal_error("non-scalar invocation argument", span));
+                    return Err(internal_error("unsupported invocation argument", span));
                 }
             }
             Self::push_function_argument(function, &mut slots, index, argument, span)?;

@@ -15,7 +15,7 @@ pub enum ScalarKind {
 }
 
 impl ScalarKind {
-    fn from_checked_type(ty: Type) -> Option<Self> {
+    pub(crate) fn from_checked_type(ty: Type) -> Option<Self> {
         match ty {
             Type::Int => Some(Self::Int),
             Type::Float => Some(Self::Float),
@@ -60,7 +60,7 @@ impl ScalarValue {
         }
     }
 
-    fn text_bytes(&self) -> usize {
+    pub(crate) fn text_bytes(&self) -> usize {
         match self {
             Self::Text(text) => text.len(),
             _ => 0,

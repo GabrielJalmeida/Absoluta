@@ -4,6 +4,8 @@
 //! sandbox. A trusted caller supplies the already-checked scalar contract,
 //! materialized body and control. Only a flat positional array is admitted.
 
+pub mod compound;
+
 use std::io::{self, Write};
 
 use crate::backend_contract::{ReturnKind, ScalarContract, ScalarKind, ScalarReturn, ScalarValue};
