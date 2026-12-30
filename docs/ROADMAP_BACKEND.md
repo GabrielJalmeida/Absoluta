@@ -10,9 +10,11 @@ Servidor HTTP experimental implementado (F6c, loopback e fixtures);
 [gate de fechamento](backend/F6C_6_GATE_REVIEW.md) aceito no PR #50,
 CI e distribuição verdes, main `eef8f66`. [F6d.0](backend/F6D_0_TYPE_BASELINE.md)
 caracterizou tipos existentes; F6d.1a [fronteira interna de listas](backend/F6D_1_LIST_BOUNDARY.md)
-proposta para merge após gate técnico, sem ampliar sintaxe ou HTTP.
-[Proposta de tipos de domínio e módulos](backend/F6D_1_DOMAIN_DESIGN_PROPOSAL.md)
-aguarda decisão do autor; F6d.1 completa permanece aberta.
+integrada no PR #51, main `5bbc8ba`, sem ampliar HTTP.
+[Decisões do autor](backend/F6D_1_SURFACE_DECISIONS.md): model, use, list,
+optional, result; [anotações explícitas de listas](backend/F6D_1_EXPLICIT_LISTS.md)
+aguardam gate técnico. Modelos, optional, result, módulos, CRUD e
+contratos de domínio ainda não estão implementados. F6d.1 permanece aberta.
 Contratos definitivos, tecnologias de produção, escopo de versões e
 métricas dependem de evidência, ADR e aprovação. Não há banco integrado,
 backend de produção homologado ou autorização de tráfego externo.
