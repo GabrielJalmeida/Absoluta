@@ -1,0 +1,57 @@
+name: Temporary F6c.5c HTTP lifecycle probe
+on:
+  push:
+    branches: [f6c-5c-http-stress-probe]
+    paths:
+      - '.github/workflows/http-lifecycle-probe.yml'
+      - 'crates/absoluta-server/**'
+permissions:
+  contents: read
+concurrency:
+  group: absoluta-http-lifecycle-probe
+  cancel-in-progress: true
+jobs:
+  probe:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Format candidate
+        run: cargo fmt --all
+      - name: Report formatted source bytes
+        if: runner.os == 'Linux'
+        run: |
+          python3 - <<'PY'
+          import base64, hashlib, pathlib, subprocess
+          for path in subprocess.check_output(["git","diff","--name-only"],text=True).splitlines():
+              if path not in ("crates/absoluta-server/src/http.rs","crates/absoluta-server/tests/local_http.rs"):
+                  raise SystemExit("unexpected formatted path " + path)
+              raw=pathlib.Path(path).read_bytes()
+              print("FMT_FILE",path,hashlib.sha256(raw).hexdigest())
+              data=base64.b64encode(raw).decode("ascii")
+              for i in range(0,len(data),512): print("FMT_CHUNK",path,i//512,data[i:i+512])
+          PY
+      - name: Fetch exact lock and lint all local HTTP targets
+        run: |
+          cargo fetch --locked
+          cargo clippy -p absoluta-server --features local-http --all-targets --locked --offline -- -D warnings
+      - name: Full HTTP feature suite, debug
+        run: cargo test -p absoluta-server --features local-http --locked --offline -- --nocapture
+      - name: Five independent debug HTTP integration repetitions
+        run: |
+          for i in 1 2 3 4 5; do
+            echo "HTTP_REPEAT_START $i"
+            cargo test -p absoluta-server --features local-http --locked --offline --test local_http -- --nocapture
+            echo "HTTP_REPEAT_OK $i"
+          done
+      - name: Full HTTP feature suite, release
+        run: cargo test -p absoluta-server --features local-http --release --locked --offline -- --nocapture
