@@ -1,8 +1,11 @@
 //! F6c.5a: experimental transport-neutral gateway for trusted local fixtures.
 //!
-//! No listener, HTTP parser, scheduler, authentication, host grants or public
-//! protocol. The synchronous gateway admits one request at a time by exclusive
-//! borrow. A future transport must enforce bounds before materializing bodies.
+//! The transport-neutral synchronous gateway admits one request at a time by
+//! exclusive borrow. No host grants, authentication or public protocol.
+//! The opt-in HTTP fixture lives in a separate module and bounds incoming bodies.
+
+#[cfg(feature = "local-http")]
+pub mod http;
 
 use std::time::Instant;
 
