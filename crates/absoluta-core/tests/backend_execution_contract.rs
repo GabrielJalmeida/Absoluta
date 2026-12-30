@@ -434,7 +434,9 @@ fn checked_arithmetic_failure_is_terminal_without_dispatch() {
     assert!(job.prepare(&fixture, now));
     assert_eq!(
         job.phase,
-        Phase::Terminal(Err(InvokeError::Runtime(DiagnosticCode::ArithmeticOverflow)))
+        Phase::Terminal(Err(InvokeError::Runtime(
+            DiagnosticCode::ArithmeticOverflow
+        )))
     );
     assert_eq!(job.receipt, None);
     assert!(!job.advance(now));
