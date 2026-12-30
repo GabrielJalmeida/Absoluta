@@ -96,3 +96,18 @@ Não alegar validação antes de resultados. Rust/Cargo não disponível
 no sandbox local de escrita; parser Python validado localmente.
 Revisar artefatos do head e base exatos, registrar resumo e limitações
 no repositório. Nenhuma promoção de produção nesta mudança.
+
+### Incidente de amostragem, sem mudança de calibração
+
+Run 52759146517: Linux completou 30/30 processos (ZIP SHA-256
+`3636cb0ce8bf42f05fa564d28b08836dcb9cbb209747fc7fcbe212296dd519ac`).
+Windows passou 14/14 testes funcionais release e completou o primeiro
+processo puro A (200 respostas + 4 cancelamentos) mas o coletor recusou
+uma leitura de RSS/HWM ausente ou inválida; ZIP parcial SHA-256
+`29c5d78a49fa927e2117e9383aa75bb9746ec1cdd3b9839ef8ea1e6d292d6418`.
+Não usar esse run para decisão cross-host. A revisão registra leituras
+invalidas (RSS zero ou HWM menor que RSS), faltantes e válidas separadamente,
+exige pelo menos uma válida por processo e preserva contagens/amostras
+para revisão. Não converter leitura inválida em zero nem eliminar o
+gate de memória. Repetir a matriz inteira no head corrigido, sem alterar
+carga, limites, número de amostras, modelos, thresholds ou método de análise.
