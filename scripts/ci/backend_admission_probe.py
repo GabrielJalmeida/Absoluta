@@ -29,41 +29,85 @@ class Admission:
     wait_ns: int
 
 
-class Pool:
-    """FIFO admission with a bounded waiting queue and conservative cleanup.
+@dataclasses.dataclass(frozen=True)
+class TenantLimits:
+    """Fixed, operator-owned synthetic principals, not an auth system."""
 
-    Caller threads are deliberately external to this probe (no server or
-    thread-per-request architecture is endorsed). The runner must not return
-    before cleanup. Any uncertain cleanup poisons this pool permanently.
+    principals: tuple[str, ...]
+    active: int
+    pending: int
+    retained: int
+
+    def __post_init__(self):
+        if (type(self.principals) is not tuple or not 1 <= len(self.principals) <= 16
+                or any(type(name) is not str or not name or len(name) > 32
+                       for name in self.principals)
+                or len(set(self.principals)) != len(self.principals)
+                or any(type(n) is not int or n <= 0 for n in (
+                    self.active, self.pending, self.retained))):
+            raise ValueError("invalid fixed synthetic tenant limits")
+
+
+class Pool:
+    """Bounded admission with conservative cleanup.
+
+    Without a tenant policy, globally FIFO as in E4.4c. With a fixed
+    operator-owned policy, FIFO among currently eligible tickets: a tenant
+    at its active cap cannot block an eligible neighbor. No user-supplied
+    identity, dynamic registration or real transport is supported.
     """
 
-    def __init__(self, slots=2, pending=2, retained=128 * 1024):
+    def __init__(self, slots=2, pending=2, retained=128 * 1024, tenant_limits=None):
         if any(type(n) is not int or n <= 0 for n in (slots, pending, retained)):
             raise ValueError("positive integer experiment limits required")
+        if tenant_limits is not None and (not isinstance(tenant_limits, TenantLimits)
+                or tenant_limits.active > slots or tenant_limits.pending > pending
+                or tenant_limits.retained > retained):
+            raise ValueError("tenant limits exceed global limits")
         self.slots, self.pending, self.retained = slots, pending, retained
+        self.tenant_limits = tenant_limits
         self.cv = threading.Condition()
         self.queue = collections.deque()
         self.active = 0
         self.bytes = 0
         self.poisoned = False
         self.peaks = {"active": 0, "pending": 0, "retained_bytes": 0}
+        self.tenants = {name: dict(self.peaks) for name in (
+            tenant_limits.principals if tenant_limits else ())}
+        self.tenant_peaks = {name: dict(self.peaks) for name in self.tenants}
 
     def snapshot(self):
         with self.cv:
-            return {"active": self.active, "pending": len(self.queue),
-                    "retained_bytes": self.bytes, "poisoned": self.poisoned,
-                    "peaks": dict(self.peaks)}
+            state = {"active": self.active, "pending": len(self.queue),
+                     "retained_bytes": self.bytes, "poisoned": self.poisoned,
+                     "peaks": dict(self.peaks)}
+            if self.tenant_limits:
+                state["tenants"] = {name: {**counts, "peaks": dict(self.tenant_peaks[name])}
+                                    for name, counts in self.tenants.items()}
+            return state
 
     def record(self):
         for key, value in (("active", self.active), ("pending", len(self.queue)),
                            ("retained_bytes", self.bytes)):
             self.peaks[key] = max(self.peaks[key], value)
+        for name, counts in self.tenants.items():
+            for key, value in counts.items():
+                self.tenant_peaks[name][key] = max(self.tenant_peaks[name][key], value)
         self.cv.notify_all()
 
-    def run(self, body, deadline, cancel, runner):
+    def eligible(self, tenant):
+        return self.tenant_limits is None or (
+            self.tenants[tenant]["active"] < self.tenant_limits.active)
+
+    def first_eligible(self):
+        return next((entry for entry in self.queue if self.eligible(entry[1])), None)
+
+    def run(self, body, deadline, cancel, runner, *, tenant=None):
         entered = time.monotonic_ns()
         if not isinstance(body, bytes) or not math.isfinite(deadline):
             raise ValueError("invalid trusted configuration")
+        if self.tenant_limits is None and tenant is not None:
+            raise ValueError("tenant policy required")
         size = len(body)
 
         def stopped():
@@ -80,36 +124,62 @@ class Pool:
             return Admission(Outcome(reason, None, False, False, None, None,
                                      elapsed), False, elapsed)
 
-        ticket = object()
+        def adjust(key, amount):
+            if self.tenant_limits is not None:
+                self.tenants[tenant][key] += amount
+
+        entry = (object(), tenant)
         with self.cv:
             if (reason := stopped()) is not None:
                 return refused(reason)
+            if self.tenant_limits is not None and (
+                    type(tenant) is not str or tenant not in self.tenants):
+                return refused("unknown_tenant")
             if size > MAX_REQUEST:
                 return refused("input_limit")
             if size > self.retained - self.bytes:
                 return refused("retained_limit")
-            if self.active < self.slots and not self.queue:
+            if self.tenant_limits and size > (
+                    self.tenant_limits.retained - self.tenants[tenant]["retained_bytes"]):
+                return refused("tenant_retained_limit")
+            if (self.active < self.slots and self.eligible(tenant)
+                    and self.first_eligible() is None):
                 self.active += 1
                 self.bytes += size
+                adjust("active", 1)
+                adjust("retained_bytes", size)
                 self.record()
             else:
+                if self.tenant_limits and self.tenants[tenant]["pending"] >= self.tenant_limits.pending:
+                    return refused("tenant_queue_full")
                 if len(self.queue) >= self.pending:
                     return refused("queue_full")
-                self.queue.append(ticket)
+                self.queue.append(entry)
                 self.bytes += size
+                adjust("pending", 1)
+                adjust("retained_bytes", size)
                 self.record()
-                while True:
-                    if (reason := stopped()) is not None:
-                        self.queue.remove(ticket)
+                queued = True
+                try:
+                    while True:
+                        if (reason := stopped()) is not None:
+                            return refused(reason)
+                        if self.active < self.slots and self.first_eligible() is entry:
+                            self.queue.remove(entry)
+                            queued = False
+                            self.active += 1
+                            adjust("pending", -1)
+                            adjust("active", 1)
+                            self.record()
+                            break
+                        self.cv.wait(timeout=max(0.0, min(POLL, deadline - time.monotonic())))
+                finally:
+                    if queued:
+                        self.queue.remove(entry)
                         self.bytes -= size
+                        adjust("pending", -1)
+                        adjust("retained_bytes", -size)
                         self.record()
-                        return refused(reason)
-                    if self.queue[0] is ticket and self.active < self.slots:
-                        self.queue.popleft()
-                        self.active += 1
-                        self.record()
-                        break
-                    self.cv.wait(timeout=max(0.0, min(POLL, deadline - time.monotonic())))
         wait_ns = time.monotonic_ns() - entered
         clean = False
         try:
@@ -124,6 +194,8 @@ class Pool:
                 if clean:
                     self.active -= 1
                     self.bytes -= size
+                    adjust("active", -1)
+                    adjust("retained_bytes", -size)
                 else:
                     # Keep reservation; never silently reuse an uncertain slot.
                     self.poisoned = True

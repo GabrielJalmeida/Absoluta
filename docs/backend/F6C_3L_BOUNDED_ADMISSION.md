@@ -94,3 +94,13 @@ A integração continua bloqueada até CI/distribuição e revisão dos quatro
 artefatos; G3a continua aberto.
 
 Referência: [Microsoft — Job Object basic limit information](https://learn.microsoft.com/windows/win32/api/winnt/ns-winnt-jobobject_basic_limit_information) e [TerminateJobObject](https://learn.microsoft.com/windows/win32/api/jobapi2/nf-jobapi2-terminatejobobject).
+
+## Aceite experimental (30/12/2026)
+
+PR #38 integrado em `09b562228bbf65b2073c07c3bea7c72289e1842f`. CI 52716408163 e distribuição
+52716408155 verdes. [Resultados revisados](evidence/E4_4BC_RESULTS.json):
+26/26 cenários, 20/20 filhos recolhidos, seis recusas sem spawn,
+quatro ZIPs/hash/CRC/SHA e readbacks conferidos. Linux SIGXCPU;
+Windows monitor confirmou saída 97 e 1,000 s de CPU user; contagem
+nativa de término por limite zero, não prova enforcement nativo.
+Pool final zero em ambos. G3a/E3 pendentes, sem garantia física global.
