@@ -1,0 +1,173 @@
+{
+  "protocol": "E4.4a-v1",
+  "ci_run_id": 52670671232,
+  "distribution_run_id": 52670671258,
+  "tested_head_sha": "eac571f7da413411ca52daedfa15035c097b0582",
+  "tested_merge_sha": "8dbc855835996db3d859fd2551a02b6c7e8b83a0",
+  "verified_scenarios": 16,
+  "reaped_children": 16,
+  "hosts": {
+    "linux": {
+      "artifact_id": 18207846044,
+      "artifact_sha256": "675703a039029c018b3314db158b373aa498b96ac7337cf08ef9ca3ecaa17372",
+      "report": {
+        "protocol": "E4.4a-v1",
+        "git_sha": "8dbc855835996db3d859fd2551a02b6c7e8b83a0",
+        "platform": "Linux-7.0.0-1018-aws-x86_64-with-glibc2.39",
+        "runner_os": "Linux",
+        "binary_sha256": "bf39588577308094196c1ac8a5f05b81ea327b314df398fefac9b42b20b9d59e",
+        "supervisor_sha256": "d8f9f27e7754ecaa23710c3f40fcb3d7b94a1c3c77adac33b84ca072595aec03",
+        "complete": true,
+        "scenarios": {
+          "invoke": {
+            "status": "ok",
+            "spawned": true,
+            "reaped": true,
+            "exit_code": 0,
+            "observed_bytes": 2,
+            "elapsed_ns": 2481317
+          },
+          "invalid": {
+            "status": "worker_failed",
+            "spawned": true,
+            "reaped": true,
+            "exit_code": 3,
+            "observed_bytes": 0,
+            "elapsed_ns": 2352028
+          },
+          "partial_failure": {
+            "status": "worker_failed",
+            "spawned": true,
+            "reaped": true,
+            "exit_code": 5,
+            "observed_bytes": 7,
+            "elapsed_ns": 2324367
+          },
+          "overflow": {
+            "status": "output_limit",
+            "spawned": true,
+            "reaped": true,
+            "exit_code": -9,
+            "observed_bytes": 262145,
+            "elapsed_ns": 3371429
+          },
+          "deadline_blocked_input": {
+            "status": "deadline",
+            "spawned": true,
+            "reaped": true,
+            "exit_code": -9,
+            "observed_bytes": 7,
+            "elapsed_ns": 2001203158
+          },
+          "neighbor": {
+            "status": "ok",
+            "spawned": true,
+            "reaped": true,
+            "exit_code": 0,
+            "observed_bytes": 2,
+            "elapsed_ns": 2533739
+          },
+          "cancel_blocked": {
+            "status": "cancelled",
+            "spawned": true,
+            "reaped": true,
+            "exit_code": -9,
+            "observed_bytes": 7,
+            "elapsed_ns": 5862057
+          },
+          "recovery": {
+            "status": "ok",
+            "spawned": true,
+            "reaped": true,
+            "exit_code": 0,
+            "observed_bytes": 2,
+            "elapsed_ns": 2396175
+          }
+        },
+        "note": "synthetic direct child only; elapsed includes spawn and cleanup; no physical quota"
+      }
+    },
+    "windows": {
+      "artifact_id": 18208026672,
+      "artifact_sha256": "b7e5856c4d4269ecc038086312329341b54fd6c16d3591e86e2eac05b56578b8",
+      "report": {
+        "protocol": "E4.4a-v1",
+        "git_sha": "8dbc855835996db3d859fd2551a02b6c7e8b83a0",
+        "platform": "Windows-2025Server-10.0.26100-SP0",
+        "runner_os": "Windows",
+        "binary_sha256": "6388b101baa25cacd855daa47cbe5c4b244bff2596a2d7ab00da4a66e9c3bd15",
+        "supervisor_sha256": "10f3b5dec3f35609af239c96c5fd4e8e81e92744997ddca724589bdd8919edd2",
+        "complete": true,
+        "scenarios": {
+          "invoke": {
+            "status": "ok",
+            "spawned": true,
+            "reaped": true,
+            "exit_code": 0,
+            "observed_bytes": 2,
+            "elapsed_ns": 15000000
+          },
+          "invalid": {
+            "status": "worker_failed",
+            "spawned": true,
+            "reaped": true,
+            "exit_code": 3,
+            "observed_bytes": 0,
+            "elapsed_ns": 16000000
+          },
+          "partial_failure": {
+            "status": "worker_failed",
+            "spawned": true,
+            "reaped": true,
+            "exit_code": 5,
+            "observed_bytes": 7,
+            "elapsed_ns": 0
+          },
+          "overflow": {
+            "status": "output_limit",
+            "spawned": true,
+            "reaped": true,
+            "exit_code": 1,
+            "observed_bytes": 262145,
+            "elapsed_ns": 16000000
+          },
+          "deadline_blocked_input": {
+            "status": "deadline",
+            "spawned": true,
+            "reaped": true,
+            "exit_code": 1,
+            "observed_bytes": 7,
+            "elapsed_ns": 2000000000
+          },
+          "neighbor": {
+            "status": "ok",
+            "spawned": true,
+            "reaped": true,
+            "exit_code": 0,
+            "observed_bytes": 2,
+            "elapsed_ns": 15000000
+          },
+          "cancel_blocked": {
+            "status": "cancelled",
+            "spawned": true,
+            "reaped": true,
+            "exit_code": 1,
+            "observed_bytes": 7,
+            "elapsed_ns": 15000000
+          },
+          "recovery": {
+            "status": "ok",
+            "spawned": true,
+            "reaped": true,
+            "exit_code": 0,
+            "observed_bytes": 2,
+            "elapsed_ns": 0
+          }
+        },
+        "note": "synthetic direct child only; elapsed includes spawn and cleanup; no physical quota"
+      }
+    }
+  },
+  "verification": "Artifact SHA-256/CRC, commit, supervisor hash (LF/CRLF), scenario set/status/count, exit/reap, no payload fields. Probe assertions verify actual output and neighbor overlap; raw report redacted.",
+  "limitations": "Trusted child only; no tree, resource quota, sandbox or SLO. Single run per scenario/OS; Windows clock quantization includes zero-valued elapsed readings; no performance comparison."
+}
