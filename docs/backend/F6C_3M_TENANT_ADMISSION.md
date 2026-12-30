@@ -1,9 +1,9 @@
-# F6c.3m / E4.4d — Admissão por cliente (rascunho experimental)
+# F6c.3m / E4.4d — Admissão por cliente (experimental)
 
-30/12/2026. Base provisória: head do PR #38, `6dab1983950a0147aa9314aee64110c30b7ea681`.
-**Não abrir PR contra main nem comparar executores antes da aceitação
-e integração de E4.4c e revisão de E4.4b-v2.** Se a base mudar, trazer
-a correção e revalidar esta fatia; não tratar esta branch como aceita.
+30/12/2026. Base aceita: PR #38, main `09b562228bbf65b2073c07c3bea7c72289e1842f`.
+[Evidência anterior conferida](evidence/E4_4BC_RESULTS.json).
+A fatia foi preparada em branch separada e segue para CI completo;
+não homologar G3a ou escolher executor antes da revisão.
 
 ## Contrato de ensaio
 
@@ -50,7 +50,7 @@ payloads. Nenhum dado real.
 42 testes Python locais (36 cumulativos e 6 novos) passaram no
 Linux; simulação de processos sintéticos substitutos passou
 8/8 cenários. **Não é execução Rust nem validação Windows**;
-CI pendente da base anterior. Nenhuma alteração de sintaxe,
+CI desta fatia pendente. Nenhuma alteração de sintaxe,
 core, dependência, HTTP, DB, grants ou release. Não constitui
 autenticação, isolamento de dados/árvore, contenção física
 global, garantia de latência ou sandbox. Capacidade por
