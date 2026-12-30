@@ -48,7 +48,7 @@ impl<'a> Fixture<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Ticket {
     principal: u8,
-    sequence: u8,
+    sequence: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -242,7 +242,7 @@ impl Request {
     }
 }
 
-fn ticket(principal: u8, sequence: u8) -> Ticket {
+fn ticket(principal: u8, sequence: u64) -> Ticket {
     Ticket {
         principal,
         sequence,
@@ -448,3 +448,6 @@ fn checked_arithmetic_failure_is_terminal_without_dispatch() {
     assert!(!job.advance(now));
     assert_eq!(job.publish(now), None);
 }
+
+#[path = "support/e3_sync.rs"]
+mod e3_sync;
