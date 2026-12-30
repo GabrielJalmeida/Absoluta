@@ -343,7 +343,11 @@ impl Pool {
                     job,
                     return_to: ReturnTo::Coordinator(index),
                 };
-                assert!(self.io_senders.as_ref().unwrap()[index].try_send(task).is_ok());
+                assert!(
+                    self.io_senders.as_ref().unwrap()[index]
+                        .try_send(task)
+                        .is_ok()
+                );
                 self.io_running[index] = Some(running);
                 break;
             }
@@ -361,8 +365,7 @@ impl Pool {
         while let Ok(completion) = self.done.try_recv() {
             let running = self.running[completion.worker].take().unwrap();
             assert_eq!(running.ticket, completion.job.request.ticket);
-            if self.model == Model::C
-                && matches!(completion.job.request.phase, Phase::Prepared(_))
+            if self.model == Model::C && matches!(completion.job.request.phase, Phase::Prepared(_))
             {
                 self.io_ready.push_back(completion.job);
             } else {
@@ -815,7 +818,10 @@ fn batch(pool: &mut Pool, mixed: bool, first: u64, per_principal: u64) -> Vec<Re
             }
             reports.push(result);
         }
-        assert!(watchdog.elapsed() < Duration::from_secs(30), "batch watchdog");
+        assert!(
+            watchdog.elapsed() < Duration::from_secs(30),
+            "batch watchdog"
+        );
     }
     assert!(pool.is_empty());
     reports.sort_by_key(|result| (result.ticket.principal, result.ticket.sequence));
