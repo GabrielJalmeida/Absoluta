@@ -7,9 +7,12 @@ caminho principal, não uma extensão opcional esquecida no backlog.
 
 **Estado (30/12/2026):** F0–F5.7 concluídas no recorte aprovado.
 Servidor HTTP experimental implementado (F6c, loopback e fixtures);
-[gate de fechamento](backend/F6C_6_GATE_REVIEW.md) condicionado à CI,
-distribuição e merge; [F6d.0](backend/F6D_0_TYPE_BASELINE.md) inicia
-caracterização de tipos existentes, sem ampliar sintaxe ou wire.
+[gate de fechamento](backend/F6C_6_GATE_REVIEW.md) aceito no PR #50,
+CI e distribuição verdes, main `eef8f66`. [F6d.0](backend/F6D_0_TYPE_BASELINE.md)
+caracterizou tipos existentes; F6d.1a [fronteira interna de listas](backend/F6D_1_LIST_BOUNDARY.md)
+proposta para merge após gate técnico, sem ampliar sintaxe ou HTTP.
+[Proposta de tipos de domínio e módulos](backend/F6D_1_DOMAIN_DESIGN_PROPOSAL.md)
+aguarda decisão do autor; F6d.1 completa permanece aberta.
 Contratos definitivos, tecnologias de produção, escopo de versões e
 métricas dependem de evidência, ADR e aprovação. Não há banco integrado,
 backend de produção homologado ou autorização de tráfego externo.
