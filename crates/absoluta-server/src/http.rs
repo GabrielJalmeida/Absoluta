@@ -554,6 +554,32 @@ async fn join_worker(handle: thread::JoinHandle<()>) -> io::Result<()> {
         .map_err(|_| io::Error::other("local worker panicked"))
 }
 
+// Observe both reservation pools after acceptance has stopped and the
+// worker has joined. A shared absolute cleanup deadline prevents a silent
+// success if either pool retains a reservation. This is logical accounting,
+// not a heap, process-tree, runtime-teardown or wall-clock guarantee.
+async fn verify_drained(
+    slots: Arc<Semaphore>,
+    flight: Arc<Semaphore>,
+    deadline: Instant,
+) -> io::Result<()> {
+    let _sockets = timeout_at(deadline.into(), slots.acquire_many_owned(CONNECTIONS as u32))
+        .await
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "local socket cleanup unconfirmed"))?
+        .map_err(|_| io::Error::other("local socket accounting closed"))?;
+    let _invocation = timeout_at(deadline.into(), flight.acquire_owned())
+        .await
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "local invocation cleanup unconfirmed"))?
+        .map_err(|_| io::Error::other("local invocation accounting closed"))?;
+    if Instant::now() >= deadline {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "local cleanup observation deadline exceeded",
+        ));
+    }
+    Ok(())
+}
+
 /// Run the fixed synthetic fixture on a kernel-selected IPv4 loopback port.
 /// Signal shutdown (or drop its sender) and await this future to observe
 /// cleanup and worker join. Dropping this future also signals its private
@@ -592,9 +618,10 @@ async fn serve_supervised(
 ) -> io::Result<()> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let addr = listener.local_addr()?;
+    let slots = Arc::new(Semaphore::new(CONNECTIONS));
     let listener = BoundedListener {
         inner: listener,
-        slots: Arc::new(Semaphore::new(CONNECTIONS)),
+        slots: slots.clone(),
         lifetime: CONNECTION_TIME,
     };
     let (send, receive) = mpsc::channel(1);
@@ -638,8 +665,10 @@ async fn serve_supervised(
         })
         .await;
     state.close();
+    let flight = state.flight.clone();
     drop(state);
     join_worker(handle).await?;
+    verify_drained(slots, flight, Instant::now() + CONNECTION_TIME).await?;
     result
 }
 
@@ -907,6 +936,69 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(TcpStream::connect(addr).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn missing_ready_receiver_stops_the_booted_fixture() {
+        let (ready, address) = oneshot::channel();
+        let (_shutdown, stop) = oneshot::channel();
+        drop(address);
+        let error = timeout(Duration::from_secs(10), serve_fixture(ready, stop))
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(error.to_string(), "ready receiver dropped");
+    }
+
+    #[tokio::test]
+    async fn drain_accounting_requires_both_reservation_pools_to_be_free() {
+        let slots = Arc::new(Semaphore::new(CONNECTIONS));
+        let flight = Arc::new(Semaphore::new(1));
+        let held = slots.clone().acquire_owned().await.unwrap();
+        let error = verify_drained(
+            slots.clone(),
+            flight.clone(),
+            Instant::now() + Duration::from_millis(50),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(error.to_string(), "local socket cleanup unconfirmed");
+        drop(held);
+        let held = flight.clone().acquire_owned().await.unwrap();
+        let error = verify_drained(
+            slots.clone(),
+            flight.clone(),
+            Instant::now() + Duration::from_millis(50),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(error.to_string(), "local invocation cleanup unconfirmed");
+        assert_eq!(slots.available_permits(), CONNECTIONS);
+        drop(held);
+        verify_drained(slots.clone(), flight.clone(), Instant::now() + CONNECTION_TIME)
+            .await
+            .unwrap();
+        assert_eq!(slots.available_permits(), CONNECTIONS);
+        assert_eq!(flight.available_permits(), 1);
+    }
+
+    #[tokio::test]
+    async fn closed_accounting_pool_is_not_successful_cleanup() {
+        let slots = Arc::new(Semaphore::new(CONNECTIONS));
+        let flight = Arc::new(Semaphore::new(1));
+        flight.close();
+        let error = verify_drained(slots.clone(), flight, Instant::now() + CONNECTION_TIME)
+            .await
+            .unwrap_err();
+        assert_eq!(error.to_string(), "local invocation accounting closed");
+        assert_eq!(slots.available_permits(), CONNECTIONS);
+        slots.close();
+        let error = verify_drained(slots, Arc::new(Semaphore::new(1)), Instant::now() + CONNECTION_TIME)
+            .await
+            .unwrap_err();
+        assert_eq!(error.to_string(), "local socket accounting closed");
     }
 
     #[test]
