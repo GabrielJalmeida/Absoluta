@@ -17,7 +17,7 @@ import threading
 import time
 
 from backend_process_probe import MAX_REQUEST, Outcome, summary, supervise
-from backend_resource_probe import BOTH, MEMORY_BYTES, quota_for, verify_attached
+from backend_resource_probe import BOTH, MEMORY_BYTES, quota_for, verify_attached, finish_outcome
 
 POLL = 0.01
 
@@ -136,8 +136,8 @@ def quota_runner(command, quota_rows, name, marker=None):
         quota = quota_for(BOTH)
         try:
             outcome = supervise(command, body, deadline, cancel,
-                                first_output=marker, admission=quota.attach)
-            quota_rows[name] = quota.evidence()
+                                first_output=marker, admission=quota.attach, monitor=quota.monitor)
+            outcome, quota_rows[name] = finish_outcome(quota, outcome)
             if outcome.spawned and outcome.status != "admission_failed":
                 verify_attached(quota_rows[name], BOTH)
             return outcome
