@@ -10,6 +10,7 @@ pub mod http;
 use std::time::Instant;
 
 use absoluta_core::backend_codec::{CodecError, CodecLimits, decode_arguments, encode_return};
+use absoluta_core::backend_contract::{ReturnKind, ScalarKind};
 use absoluta_core::backend_control::{CancellationToken, ControlExit, InvocationControl};
 use absoluta_core::backend_invoke::{InvokeError, PureBundle};
 use absoluta_core::{CheckedFunction, CheckedProgram, RuntimeLimits};
@@ -25,6 +26,17 @@ pub struct RouteSpec<'program> {
     pub root: &'program CheckedFunction,
 }
 
+/// Candidate operator-owned contract, expressed in Rust only. The client
+/// never chooses a function name, signature, or resource budget.
+/// This is not a file format, export convention, or public wire schema.
+#[derive(Clone, Copy)]
+pub struct ManifestRoute<'manifest> {
+    pub path: &'manifest str,
+    pub root_name: &'manifest str,
+    pub parameters: &'manifest [ScalarKind],
+    pub result: ReturnKind,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BootError {
     RouteCount,
@@ -34,6 +46,8 @@ pub enum BootError {
     InvalidLimits,
     Admission(InvokeError),
     ParameterLimit,
+    UnknownRoot,
+    SignatureMismatch,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,6 +153,47 @@ fn output_error(error: CodecError) -> DispatchError {
 }
 
 impl<'program> Gateway<'program> {
+    /// Resolve the complete trusted manifest by exact checked names and
+    /// compare every expected signature before returning a ready gateway.
+    /// The declaration order is irrelevant. The existing admission path
+    /// still enforces ownership, purity, unique roots, paths and limits.
+    pub fn boot_manifest(
+        program: &'program CheckedProgram,
+        manifest: &[ManifestRoute<'program>],
+        codec: CodecLimits,
+    ) -> Result<Self, BootError> {
+        if manifest.is_empty() || manifest.len() > MAX_ROUTES {
+            return Err(BootError::RouteCount);
+        }
+        let routes = manifest
+            .iter()
+            .map(|expected| {
+                let root = program
+                    .functions()
+                    .iter()
+                    .find(|root| root.name() == expected.root_name)
+                    .ok_or(BootError::UnknownRoot)?;
+                Ok(RouteSpec {
+                    path: expected.path,
+                    root,
+                })
+            })
+            .collect::<Result<Vec<_>, BootError>>()?;
+        let gateway = Self::boot(program, &routes, codec)?;
+        for (route, expected) in routes.iter().zip(manifest) {
+            let entry = gateway
+                .bundle
+                .entrypoint(route.root)
+                .map_err(BootError::Admission)?;
+            if entry.contract().parameters() != expected.parameters
+                || entry.contract().return_kind() != expected.result
+            {
+                return Err(BootError::SignatureMismatch);
+            }
+        }
+        Ok(gateway)
+    }
+
     /// All routes and checked scalar contracts must pass admission before the
     /// gateway can become Ready. Each route points to exactly one unique root.
     pub fn boot(
