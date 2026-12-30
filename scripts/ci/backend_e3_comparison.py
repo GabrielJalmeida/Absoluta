@@ -91,6 +91,8 @@ def run_trial(binary, output, number, workload, model):
     log_path = output / f"{number}-{workload}-{model}.log"
     env = dict(os.environ, ABS_E3_MODEL=model, ABS_E3_WORKLOAD=workload)
     memory = []
+    invalid_memory = []
+    missing_memory = 0
     with log_path.open("wb") as log:
         process = subprocess.Popen(
             [str(binary), "--ignored", "--exact", TEST, "--nocapture", "--test-threads=1"],
@@ -101,8 +103,14 @@ def run_trial(binary, output, number, workload, model):
             start = time.monotonic()
             while process.poll() is None:
                 row = sample()
-                if row is not None:
+                if row is None:
+                    missing_memory += 1
+                elif row[0] > 0 and row[1] >= row[0]:
                     memory.append(row)
+                else:
+                    # A process may expose zero/transient counters during startup or exit.
+                    # Preserve every invalid observation instead of treating it as RSS.
+                    invalid_memory.append(row)
                 if time.monotonic() - start > 45:
                     raise TimeoutError(f"trial {number} {workload} {model}")
                 time.sleep(0.005)
@@ -115,12 +123,15 @@ def run_trial(binary, output, number, workload, model):
             close()
     raw = log_path.read_text(encoding="utf-8", errors="strict")
     records, wall, cancel = parse_trial(raw, workload)
-    if not memory or any(rss <= 0 or peak < rss for rss, peak in memory):
-        raise RuntimeError("missing or invalid process memory evidence")
+    if not memory:
+        raise RuntimeError(
+            f"no valid process memory evidence: missing={missing_memory}, invalid={invalid_memory}"
+        )
     return {
         "round": number, "workload": workload, "model": model,
         "wall_ns": wall, "records": records, "cancel_ns": cancel,
-        "rss_samples": memory, "log_sha256": sha256(log_path),
+        "rss_samples": memory, "rss_invalid_samples": invalid_memory,
+        "rss_missing_samples": missing_memory, "log_sha256": sha256(log_path),
         "log": log_path.name,
     }
 
@@ -142,6 +153,8 @@ def metrics(trials):
         "cancel_p95_ms_descriptive": percentile(cancel, .95) / 1e6,
         "cancel_samples": len(cancel),
         "rss_samples": sum(len(t["rss_samples"]) for t in trials),
+        "rss_invalid_samples": sum(len(t["rss_invalid_samples"]) for t in trials),
+        "rss_missing_samples": sum(t["rss_missing_samples"] for t in trials),
     }
 
 
