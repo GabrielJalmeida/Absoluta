@@ -56,3 +56,12 @@ autenticação, isolamento de dados/árvore, contenção física
 global, garantia de latência ou sandbox. Capacidade por
 cliente baseada em contadores lógicos, não CPU/RSS reais.
 Após evidências, revisar G3a estritamente no perfil A simulado.
+
+## Aceite (30/12/2026)
+
+PR #39 integrado em `d41c73c76031be8bea1ebc1f7b46f0d18c59d67d` após
+CI 52749477781 e distribuição 52749477861 verdes. [Evidência revisada](evidence/E4_4D_RESULTS.json):
+16/16 cenários, 10 filhos recolhidos, seis recusas sem spawn; picos 2/2/16 bytes,
+contadores finais zero, seis ZIPs/hashes e quotas conferidos. G3a aceito no
+[recorte estrito de simulação E3](F6C_3_GATE_REVIEW.md); sem auth/sandbox
+ou limite físico global. O status anterior registra a preparação histórica.
