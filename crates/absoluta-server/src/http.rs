@@ -14,6 +14,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use absoluta_core::backend_codec::CodecLimits;
+use absoluta_core::backend_contract::{ReturnKind, ScalarKind};
 use absoluta_core::backend_control::{CancellationToken, ControlExit};
 use absoluta_core::{
     CheckedProgram, FileId, SourceFile, check_program, lower_program, parse_program,
@@ -34,10 +35,30 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio::time::{Sleep, sleep, timeout_at};
 use tower::ServiceBuilder;
 
-use crate::{DispatchError, Gateway, HEALTH_PATH, Method, Reply, Request, RouteSpec};
+use crate::{DispatchError, Gateway, HEALTH_PATH, ManifestRoute, Method, Reply, Request};
 
 const FIXTURE: &str = include_str!("../fixtures/local_http.abs");
-const ROUTES: [(&str, usize); 3] = [("/multiply", 0), ("/echo", 1), ("/fail", 2)];
+// A single checked operator contract serves both routing and worker boot.
+const ROUTES: [ManifestRoute<'static>; 3] = [
+    ManifestRoute {
+        path: "/multiply",
+        root_name: "multiply",
+        parameters: &[ScalarKind::Int, ScalarKind::Int],
+        result: ReturnKind::Scalar(ScalarKind::Int),
+    },
+    ManifestRoute {
+        path: "/echo",
+        root_name: "echo",
+        parameters: &[ScalarKind::Text],
+        result: ReturnKind::Scalar(ScalarKind::Text),
+    },
+    ManifestRoute {
+        path: "/fail",
+        root_name: "fail",
+        parameters: &[ScalarKind::Int],
+        result: ReturnKind::Scalar(ScalarKind::Int),
+    },
+];
 const REQUEST_BYTES: usize = 64 * 1024;
 const CONNECTIONS: usize = 8;
 const REQUEST_TIME: Duration = Duration::from_secs(2);
@@ -207,20 +228,7 @@ fn worker(mut jobs: mpsc::Receiver<Job>, boot: oneshot::Sender<bool>) {
         let _ = boot.send(false);
         return;
     };
-    let routes: Option<Vec<_>> = ROUTES
-        .iter()
-        .map(|&(path, index)| {
-            Some(RouteSpec {
-                path,
-                root: program.functions().get(index)?,
-            })
-        })
-        .collect();
-    let Some(routes) = routes else {
-        let _ = boot.send(false);
-        return;
-    };
-    let Ok(mut gateway) = Gateway::boot(&program, &routes, CodecLimits::default()) else {
+    let Ok(mut gateway) = Gateway::boot_manifest(&program, &ROUTES, CodecLimits::default()) else {
         let _ = boot.send(false);
         return;
     };
@@ -422,7 +430,11 @@ async fn invoke(State(state): State<Arc<AppState>>, request: HttpRequest) -> Res
     // Start the request's original monotonic deadline before reading any body.
     let deadline = Instant::now() + REQUEST_TIME;
     let path = request.uri().path_and_query().map(|value| value.as_str());
-    let Some((path, _)) = ROUTES.iter().copied().find(|&(name, _)| Some(name) == path) else {
+    let Some(path) = ROUTES
+        .iter()
+        .map(|route| route.path)
+        .find(|&name| Some(name) == path)
+    else {
         return error(StatusCode::NOT_FOUND, "route");
     };
     if request.method() != HttpMethod::POST {
@@ -478,8 +490,8 @@ async fn unknown() -> Response {
 
 fn router(state: Arc<AppState>) -> Router {
     let mut app = Router::new().route(HEALTH_PATH, any(health));
-    for (path, _) in ROUTES {
-        app = app.route(path, any(invoke));
+    for route in ROUTES {
+        app = app.route(route.path, any(invoke));
     }
     app.fallback(unknown)
         .layer(

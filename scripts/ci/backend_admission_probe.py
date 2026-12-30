@@ -209,7 +209,8 @@ def quota_runner(command, quota_rows, name, marker=None):
         try:
             outcome = supervise(command, body, deadline, cancel,
                                 first_output=marker, admission=quota.attach, monitor=quota.monitor)
-            outcome, quota_rows[name] = finish_outcome(quota, outcome)
+            outcome, quota_rows[name] = finish_outcome(
+                quota, outcome, deadline=deadline, cancel=cancel)
             if outcome.spawned and outcome.status != "admission_failed":
                 verify_attached(quota_rows[name], BOTH)
             return outcome
