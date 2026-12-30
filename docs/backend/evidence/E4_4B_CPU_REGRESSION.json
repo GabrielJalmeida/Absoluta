@@ -1,0 +1,661 @@
+{
+  "protocol": "E4.4b-v1 regression incident",
+  "ci_run_id": 52679736779,
+  "head_sha": "fc4ed9bbbfcdc539617cce9ee070b0bcd1234f5a",
+  "tested_merge_sha": "41893d4e6b7620ebce2005bc03d1e52ec04bc330",
+  "review": "ZIP hashes / CRC / SHA checked; failed run, not acceptance; no root cause proved. Windows observed 4.96875 user CPU seconds vs configured 1; kernel termination count 0. Linux and admission proof passed, no merge.",
+  "artifacts": {
+    "backend-resource-probe-windows-2025": {
+      "artifact_id": 18211775665,
+      "artifact_sha256": "sha256:a3ab3111762e34ae193e7568b03a7e7447bfeffb3acf72bb37da55cd6f3215d8",
+      "report": {
+        "protocol": "E4.4b-v1",
+        "git_sha": "41893d4e6b7620ebce2005bc03d1e52ec04bc330",
+        "platform": "Windows-2025Server-10.0.26100-SP0",
+        "runner_os": "Windows",
+        "worker_sha256": "c0874b9aee667a774768d805ea7fc8a80c3b9f6fe8fce5eea5f6bcac229aa211",
+        "invocation_worker_sha256": "778e592226312a57ac7f7715291b8256db30b316bec47619b85f06371fc72d7b",
+        "collector_sha256": "b0af61245078cb206ab3863354a6130463ecad2772c6873e13dfd48a934820a9",
+        "supervisor_sha256": "8835ecda8a6d326f7771b553f34812c7eec9eb220467db949994ccfdbb1ac602",
+        "policy": {
+          "memory_bytes": 100663296,
+          "cpu_soft_seconds_linux": 1,
+          "cpu_hard_seconds_linux": 2,
+          "cpu_user_100ns_windows": 10000000
+        },
+        "complete": false,
+        "scenarios": {
+          "memory_control": {
+            "outcome": {
+              "status": "ok",
+              "spawned": true,
+              "reaped": true,
+              "exit_code": 0,
+              "observed_bytes": 9,
+              "elapsed_ns": 63000000
+            },
+            "quota": {
+              "mechanism": "control_no_added_quota"
+            }
+          },
+          "memory_under": {
+            "outcome": {
+              "status": "ok",
+              "spawned": true,
+              "reaped": true,
+              "exit_code": 0,
+              "observed_bytes": 9,
+              "elapsed_ns": 16000000
+            },
+            "quota": {
+              "mechanism": "windows_job",
+              "attached": true,
+              "readback": {
+                "flags": 8448,
+                "process_commit_bytes": 100663296,
+                "user_cpu_100ns": 0
+              },
+              "failure": null,
+              "accounting": {
+                "total_processes": 1,
+                "active_processes": 0,
+                "terminated_due_to_limit": 0,
+                "user_cpu_100ns": 0,
+                "kernel_cpu_100ns": 0,
+                "peak_process_commit_bytes": 9113600
+              }
+            }
+          },
+          "memory_over": {
+            "outcome": {
+              "status": "ok",
+              "spawned": true,
+              "reaped": true,
+              "exit_code": 0,
+              "observed_bytes": 6,
+              "elapsed_ns": 15000000
+            },
+            "quota": {
+              "mechanism": "windows_job",
+              "attached": true,
+              "readback": {
+                "flags": 8448,
+                "process_commit_bytes": 100663296,
+                "user_cpu_100ns": 0
+              },
+              "failure": null,
+              "accounting": {
+                "total_processes": 1,
+                "active_processes": 0,
+                "terminated_due_to_limit": 0,
+                "user_cpu_100ns": 0,
+                "kernel_cpu_100ns": 0,
+                "peak_process_commit_bytes": 786432
+              }
+            }
+          },
+          "cpu_control": {
+            "outcome": {
+              "status": "ok",
+              "spawned": true,
+              "reaped": true,
+              "exit_code": 0,
+              "observed_bytes": 8,
+              "elapsed_ns": 5016000000
+            },
+            "quota": {
+              "mechanism": "control_no_added_quota"
+            }
+          },
+          "cpu_over": {
+            "outcome": {
+              "status": "ok",
+              "spawned": true,
+              "reaped": true,
+              "exit_code": 0,
+              "observed_bytes": 8,
+              "elapsed_ns": 5000000000
+            },
+            "quota": {
+              "mechanism": "windows_job",
+              "attached": true,
+              "readback": {
+                "flags": 8194,
+                "process_commit_bytes": 0,
+                "user_cpu_100ns": 10000000
+              },
+              "failure": null,
+              "accounting": {
+                "total_processes": 1,
+                "active_processes": 0,
+                "terminated_due_to_limit": 0,
+                "user_cpu_100ns": 49687500,
+                "kernel_cpu_100ns": 312500,
+                "peak_process_commit_bytes": 790528
+              }
+            }
+          }
+        },
+        "note": "trusted input-gated direct child; VA vs commit, CPU time vs user CPU; no sandbox"
+      }
+    },
+    "backend-admission-probe-windows-2025": {
+      "artifact_id": 18211660894,
+      "artifact_sha256": "sha256:f38bd24ccd2a6e5fe0b26795281bd64f7dc82d707b8556094c318c23be6141f5",
+      "report": {
+        "protocol": "E4.4c-v1",
+        "git_sha": "41893d4e6b7620ebce2005bc03d1e52ec04bc330",
+        "platform": "Windows-2025Server-10.0.26100-SP0",
+        "runner_os": "Windows",
+        "worker_sha256": "c0874b9aee667a774768d805ea7fc8a80c3b9f6fe8fce5eea5f6bcac229aa211",
+        "invocation_worker_sha256": "778e592226312a57ac7f7715291b8256db30b316bec47619b85f06371fc72d7b",
+        "source_sha256": {
+          "backend_admission_probe.py": "80b2596647ac882e7ac1fa11df99a40c22f7597345ff5f12437676324f221b29",
+          "backend_process_probe.py": "8835ecda8a6d326f7771b553f34812c7eec9eb220467db949994ccfdbb1ac602",
+          "backend_resource_probe.py": "b0af61245078cb206ab3863354a6130463ecad2772c6873e13dfd48a934820a9"
+        },
+        "policy": {
+          "active_slots": 2,
+          "pending_slots": 2,
+          "retained_request_bytes": 131072,
+          "per_child_limit_bytes": 100663296,
+          "request_cap_bytes": 65536
+        },
+        "complete": true,
+        "scenarios": {
+          "queue_full": {
+            "admitted": false,
+            "wait_ns": 0,
+            "status": "queue_full",
+            "spawned": false,
+            "reaped": false,
+            "exit_code": null,
+            "observed_bytes": null,
+            "elapsed_ns": 0
+          },
+          "queued_cancel": {
+            "admitted": false,
+            "wait_ns": 0,
+            "status": "cancelled",
+            "spawned": false,
+            "reaped": false,
+            "exit_code": null,
+            "observed_bytes": null,
+            "elapsed_ns": 0
+          },
+          "queued_deadline": {
+            "admitted": false,
+            "wait_ns": 4000000000,
+            "status": "deadline",
+            "spawned": false,
+            "reaped": false,
+            "exit_code": null,
+            "observed_bytes": null,
+            "elapsed_ns": 4000000000
+          },
+          "hold_a": {
+            "admitted": true,
+            "wait_ns": 0,
+            "status": "cancelled",
+            "spawned": true,
+            "reaped": true,
+            "exit_code": 1,
+            "observed_bytes": 7,
+            "elapsed_ns": 4000000000
+          },
+          "queued_neighbor": {
+            "admitted": true,
+            "wait_ns": 0,
+            "status": "ok",
+            "spawned": true,
+            "reaped": true,
+            "exit_code": 0,
+            "observed_bytes": 2,
+            "elapsed_ns": 15000000
+          },
+          "hold_b": {
+            "admitted": true,
+            "wait_ns": 0,
+            "status": "cancelled",
+            "spawned": true,
+            "reaped": true,
+            "exit_code": 1,
+            "observed_bytes": 7,
+            "elapsed_ns": 4015000000
+          },
+          "recovery": {
+            "admitted": true,
+            "wait_ns": 0,
+            "status": "ok",
+            "spawned": true,
+            "reaped": true,
+            "exit_code": 0,
+            "observed_bytes": 2,
+            "elapsed_ns": 16000000
+          }
+        },
+        "quotas": {
+          "hold_a": {
+            "mechanism": "windows_job",
+            "attached": true,
+            "readback": {
+              "flags": 8450,
+              "process_commit_bytes": 100663296,
+              "user_cpu_100ns": 10000000
+            },
+            "failure": null,
+            "accounting": {
+              "total_processes": 1,
+              "active_processes": 0,
+              "terminated_due_to_limit": 0,
+              "user_cpu_100ns": 0,
+              "kernel_cpu_100ns": 156250,
+              "peak_process_commit_bytes": 667648
+            }
+          },
+          "queued_neighbor": {
+            "mechanism": "windows_job",
+            "attached": true,
+            "readback": {
+              "flags": 8450,
+              "process_commit_bytes": 100663296,
+              "user_cpu_100ns": 10000000
+            },
+            "failure": null,
+            "accounting": {
+              "total_processes": 1,
+              "active_processes": 0,
+              "terminated_due_to_limit": 0,
+              "user_cpu_100ns": 0,
+              "kernel_cpu_100ns": 0,
+              "peak_process_commit_bytes": 860160
+            }
+          },
+          "hold_b": {
+            "mechanism": "windows_job",
+            "attached": true,
+            "readback": {
+              "flags": 8450,
+              "process_commit_bytes": 100663296,
+              "user_cpu_100ns": 10000000
+            },
+            "failure": null,
+            "accounting": {
+              "total_processes": 1,
+              "active_processes": 0,
+              "terminated_due_to_limit": 0,
+              "user_cpu_100ns": 0,
+              "kernel_cpu_100ns": 156250,
+              "peak_process_commit_bytes": 651264
+            }
+          },
+          "recovery": {
+            "mechanism": "windows_job",
+            "attached": true,
+            "readback": {
+              "flags": 8450,
+              "process_commit_bytes": 100663296,
+              "user_cpu_100ns": 10000000
+            },
+            "failure": null,
+            "accounting": {
+              "total_processes": 1,
+              "active_processes": 0,
+              "terminated_due_to_limit": 0,
+              "user_cpu_100ns": 0,
+              "kernel_cpu_100ns": 0,
+              "peak_process_commit_bytes": 827392
+            }
+          }
+        },
+        "note": "external trusted caller threads; not global RSS or transport admission",
+        "pool": {
+          "active": 0,
+          "pending": 0,
+          "retained_bytes": 0,
+          "poisoned": false,
+          "peaks": {
+            "active": 2,
+            "pending": 2,
+            "retained_bytes": 16
+          }
+        },
+        "all_threads_joined": true
+      }
+    },
+    "backend-resource-probe-ubuntu-24.04": {
+      "artifact_id": 18211561721,
+      "artifact_sha256": "sha256:890e1d2c16ae01d818adfbf54fe4b58ceaab54abbbf042eaccd74c94f48cfb41",
+      "report": {
+        "protocol": "E4.4b-v1",
+        "git_sha": "41893d4e6b7620ebce2005bc03d1e52ec04bc330",
+        "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+        "runner_os": "Linux",
+        "worker_sha256": "e68fd845168b96a59322d2ba1fc033eccbb2863b0128534d6aba8032105340c5",
+        "invocation_worker_sha256": "bf39588577308094196c1ac8a5f05b81ea327b314df398fefac9b42b20b9d59e",
+        "collector_sha256": "48df975d6fb0740f910049314dbc8bd9dd7fd1b603c825f9c3cfe0102a7d3e62",
+        "supervisor_sha256": "f77ce98bd133c9ebe3f25ea5ebdf10a3138372aa01b50b2d136d5015c62066a3",
+        "policy": {
+          "memory_bytes": 100663296,
+          "cpu_soft_seconds_linux": 1,
+          "cpu_hard_seconds_linux": 2,
+          "cpu_user_100ns_windows": 10000000
+        },
+        "complete": true,
+        "scenarios": {
+          "memory_control": {
+            "outcome": {
+              "status": "ok",
+              "spawned": true,
+              "reaped": true,
+              "exit_code": 0,
+              "observed_bytes": 9,
+              "elapsed_ns": 62505079
+            },
+            "quota": {
+              "mechanism": "control_no_added_quota"
+            }
+          },
+          "memory_under": {
+            "outcome": {
+              "status": "ok",
+              "spawned": true,
+              "reaped": true,
+              "exit_code": 0,
+              "observed_bytes": 9,
+              "elapsed_ns": 4821590
+            },
+            "quota": {
+              "mechanism": "linux_prlimit",
+              "attached": true,
+              "readback": {
+                "address_space": [
+                  100663296,
+                  100663296
+                ]
+              },
+              "failure": null
+            }
+          },
+          "memory_over": {
+            "outcome": {
+              "status": "ok",
+              "spawned": true,
+              "reaped": true,
+              "exit_code": 0,
+              "observed_bytes": 6,
+              "elapsed_ns": 2618941
+            },
+            "quota": {
+              "mechanism": "linux_prlimit",
+              "attached": true,
+              "readback": {
+                "address_space": [
+                  100663296,
+                  100663296
+                ]
+              },
+              "failure": null
+            }
+          },
+          "cpu_control": {
+            "outcome": {
+              "status": "ok",
+              "spawned": true,
+              "reaped": true,
+              "exit_code": 0,
+              "observed_bytes": 8,
+              "elapsed_ns": 5002739664
+            },
+            "quota": {
+              "mechanism": "control_no_added_quota"
+            }
+          },
+          "cpu_over": {
+            "outcome": {
+              "status": "worker_failed",
+              "spawned": true,
+              "reaped": true,
+              "exit_code": -24,
+              "observed_bytes": 0,
+              "elapsed_ns": 1061932732
+            },
+            "quota": {
+              "mechanism": "linux_prlimit",
+              "attached": true,
+              "readback": {
+                "core_bytes": [
+                  0,
+                  0
+                ],
+                "cpu_seconds": [
+                  1,
+                  2
+                ]
+              },
+              "failure": null
+            }
+          },
+          "invoke_recovery": {
+            "outcome": {
+              "status": "ok",
+              "spawned": true,
+              "reaped": true,
+              "exit_code": 0,
+              "observed_bytes": 2,
+              "elapsed_ns": 2801566
+            },
+            "quota": {
+              "mechanism": "linux_prlimit",
+              "attached": true,
+              "readback": {
+                "address_space": [
+                  100663296,
+                  100663296
+                ],
+                "core_bytes": [
+                  0,
+                  0
+                ],
+                "cpu_seconds": [
+                  1,
+                  2
+                ]
+              },
+              "failure": null
+            }
+          }
+        },
+        "note": "trusted input-gated direct child; VA vs commit, CPU time vs user CPU; no sandbox"
+      }
+    },
+    "backend-admission-probe-ubuntu-24.04": {
+      "artifact_id": 18211141887,
+      "artifact_sha256": "sha256:51aad82c57e58a36a5a077dd092dc90e6c9f50183de24430e1e90dc3e741bafc",
+      "report": {
+        "protocol": "E4.4c-v1",
+        "git_sha": "41893d4e6b7620ebce2005bc03d1e52ec04bc330",
+        "platform": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.39",
+        "runner_os": "Linux",
+        "worker_sha256": "e68fd845168b96a59322d2ba1fc033eccbb2863b0128534d6aba8032105340c5",
+        "invocation_worker_sha256": "bf39588577308094196c1ac8a5f05b81ea327b314df398fefac9b42b20b9d59e",
+        "source_sha256": {
+          "backend_admission_probe.py": "96456358c930e8832f8c9c7fcf8f969fab6511e45943db911faf320fad0f6f7d",
+          "backend_process_probe.py": "f77ce98bd133c9ebe3f25ea5ebdf10a3138372aa01b50b2d136d5015c62066a3",
+          "backend_resource_probe.py": "48df975d6fb0740f910049314dbc8bd9dd7fd1b603c825f9c3cfe0102a7d3e62"
+        },
+        "policy": {
+          "active_slots": 2,
+          "pending_slots": 2,
+          "retained_request_bytes": 131072,
+          "per_child_limit_bytes": 100663296,
+          "request_cap_bytes": 65536
+        },
+        "complete": true,
+        "scenarios": {
+          "queue_full": {
+            "admitted": false,
+            "wait_ns": 2735,
+            "status": "queue_full",
+            "spawned": false,
+            "reaped": false,
+            "exit_code": null,
+            "observed_bytes": null,
+            "elapsed_ns": 2735
+          },
+          "queued_cancel": {
+            "admitted": false,
+            "wait_ns": 10169035,
+            "status": "cancelled",
+            "spawned": false,
+            "reaped": false,
+            "exit_code": null,
+            "observed_bytes": null,
+            "elapsed_ns": 10169035
+          },
+          "queued_deadline": {
+            "admitted": false,
+            "wait_ns": 4000042142,
+            "status": "deadline",
+            "spawned": false,
+            "reaped": false,
+            "exit_code": null,
+            "observed_bytes": null,
+            "elapsed_ns": 4000042142
+          },
+          "hold_a": {
+            "admitted": true,
+            "wait_ns": 10927,
+            "status": "cancelled",
+            "spawned": true,
+            "reaped": true,
+            "exit_code": -9,
+            "observed_bytes": 7,
+            "elapsed_ns": 4004073665
+          },
+          "queued_neighbor": {
+            "admitted": true,
+            "wait_ns": 2170962,
+            "status": "ok",
+            "spawned": true,
+            "reaped": true,
+            "exit_code": 0,
+            "observed_bytes": 2,
+            "elapsed_ns": 2590608
+          },
+          "hold_b": {
+            "admitted": true,
+            "wait_ns": 6350,
+            "status": "cancelled",
+            "spawned": true,
+            "reaped": true,
+            "exit_code": -9,
+            "observed_bytes": 7,
+            "elapsed_ns": 4008168820
+          },
+          "recovery": {
+            "admitted": true,
+            "wait_ns": 4416,
+            "status": "ok",
+            "spawned": true,
+            "reaped": true,
+            "exit_code": 0,
+            "observed_bytes": 2,
+            "elapsed_ns": 2391145
+          }
+        },
+        "quotas": {
+          "hold_a": {
+            "mechanism": "linux_prlimit",
+            "attached": true,
+            "readback": {
+              "address_space": [
+                100663296,
+                100663296
+              ],
+              "core_bytes": [
+                0,
+                0
+              ],
+              "cpu_seconds": [
+                1,
+                2
+              ]
+            },
+            "failure": null
+          },
+          "queued_neighbor": {
+            "mechanism": "linux_prlimit",
+            "attached": true,
+            "readback": {
+              "address_space": [
+                100663296,
+                100663296
+              ],
+              "core_bytes": [
+                0,
+                0
+              ],
+              "cpu_seconds": [
+                1,
+                2
+              ]
+            },
+            "failure": null
+          },
+          "hold_b": {
+            "mechanism": "linux_prlimit",
+            "attached": true,
+            "readback": {
+              "address_space": [
+                100663296,
+                100663296
+              ],
+              "core_bytes": [
+                0,
+                0
+              ],
+              "cpu_seconds": [
+                1,
+                2
+              ]
+            },
+            "failure": null
+          },
+          "recovery": {
+            "mechanism": "linux_prlimit",
+            "attached": true,
+            "readback": {
+              "address_space": [
+                100663296,
+                100663296
+              ],
+              "core_bytes": [
+                0,
+                0
+              ],
+              "cpu_seconds": [
+                1,
+                2
+              ]
+            },
+            "failure": null
+          }
+        },
+        "note": "external trusted caller threads; not global RSS or transport admission",
+        "pool": {
+          "active": 0,
+          "pending": 0,
+          "retained_bytes": 0,
+          "poisoned": false,
+          "peaks": {
+            "active": 2,
+            "pending": 2,
+            "retained_bytes": 16
+          }
+        },
+        "all_threads_joined": true
+      }
+    }
+  }
+}
