@@ -1,6 +1,6 @@
 # B03 — Controle e execução limitada
 
-**Status: F6c.3a / E4 integrada no PR #27; F6c.3b integrada no PR #28; F6c.3c / E5a.1 integrada no PR #29; F6c.3d / E5a.2 integrada no PR #30; F6c.3e / E4.1 integrada no PR #31; F6c.3f / E4.2a integrada no PR #32; F6c.3g / E4.2b integrada no PR #33; F6c.3h / E4.3a integrada no PR #34; F6c.3i / E4.3b integrada no PR #35; F6c.3j / E4.4a integrada no PR #36; F6c.3k / E4.4b integrada no PR #37; F6c.3l / E4.4c em validação.** 30/12/2026.
+**Status: F6c.3a / E4 integrada no PR #27; F6c.3b integrada no PR #28; F6c.3c / E5a.1 integrada no PR #29; F6c.3d / E5a.2 integrada no PR #30; F6c.3e / E4.1 integrada no PR #31; F6c.3f / E4.2a integrada no PR #32; F6c.3g / E4.2b integrada no PR #33; F6c.3h / E4.3a integrada no PR #34; F6c.3i / E4.3b integrada no PR #35; F6c.3j / E4.4a integrada no PR #36; F6c.3k / E4.4b integrada no PR #37; F6c.3l / E4.4c integrada no PR #38; F6c.3m / E4.4d em validação.** 30/12/2026.
 Não homologa API pública, scheduler, I/O, quotas globais nem isolamento.
 Base: `8a95c556`. [Relatório de controle](../../backend/F6C_3A_INVOCATION_CONTROL.md).
 [Ledger lógico e relatório de uso](../../backend/F6C_3B_BUDGET_LEDGER.md).
@@ -172,6 +172,19 @@ A reserva só é liberada após limpeza conhecida; incerteza envenena
 o pool experimental. Quotas individuais compostas, não quota física
 global, sem threads de transporte, isolamento de árvore/startup,
 sandbox ou escolha de executor. G3a/E3 ainda abertos.
+
+E4.4b-v2/E4.4c integradas; [evidência conferida](../../backend/evidence/E4_4BC_RESULTS.json):
+26/26 cenários, 20 filhos recolhidos, seis recusas sem spawn.
+Windows watchdog com saída 97 e CPU user de 1 s; sem prova
+de enforcement nativo. Estado final zero nos dois SO.
+
+## E4.4d — Admissão por cliente
+
+[Protocolo](../../backend/F6C_3M_TENANT_ADMISSION.md) experimental:
+identidades fictícias fixas do operador, cap global e por cliente,
+FIFO entre tickets elegíveis; cliente no teto ativo não bloqueia
+vizinho elegível. Sem autoridade, cadastro, autenticação ou
+isolamento de dados. Sem garantia de fairness global. G3a pendente.
 
 ## Próximas evidências
 
