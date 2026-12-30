@@ -27,6 +27,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "absoluta-server"
+version = "0.1.0"
+dependencies = [
+ "absoluta-core",
+]
+
+[[package]]
 name = "absoluta-xlsx-poc"
 version = "0.1.0"
 dependencies = [
