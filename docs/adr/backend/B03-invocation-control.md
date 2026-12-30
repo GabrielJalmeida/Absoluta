@@ -1,11 +1,12 @@
 # B03 — Controle e execução limitada
 
-**Status: F6c.3a / E4 integrada no PR #27; F6c.3b integrada no PR #28; F6c.3c / E5a.1 integrada no PR #29; F6c.3d / E5a.2 em validação.** 29/12/2026.
+**Status: F6c.3a / E4 integrada no PR #27; F6c.3b integrada no PR #28; F6c.3c / E5a.1 integrada no PR #29; F6c.3d / E5a.2 integrada no PR #30; F6c.3e / E4.1 em validação.** 29/12/2026.
 Não homologa API pública, scheduler, I/O, quotas globais nem isolamento.
 Base: `8a95c556`. [Relatório de controle](../../backend/F6C_3A_INVOCATION_CONTROL.md).
 [Ledger lógico e relatório de uso](../../backend/F6C_3B_BUDGET_LEDGER.md).
 [Porta fake de saída e recibos](../../backend/F6C_3C_FAKE_OUTPUT.md).
 [Replay estrito fake](../../backend/F6C_3D_STRICT_FAKE_REPLAY.md).
+[Protocolo E4.1 de contenção](../../backend/F6C_3E_CONTAINMENT_PROFILE.md).
 
 ## Problema
 
@@ -59,6 +60,15 @@ invocação; preservar recibos em todo erro posterior. Sem fallback, sem
 hash/registro durável, sem dados reais, sem garantia de equivalência
 integral da execução. A operação/scope é fixada pelo tipo de fixture;
 identidade portável e escopos multi-tenant permanecem fora do ensaio.
+
+## E4.1 — Protocolo de medição
+
+Harness release em memória: cancel/deadline ativo vs pré-work/completo,
+vizinho benigno com overlap registrado, quotas steps/list e fake
+não cooperativo. Cinco processos independentes por OS, raw JSONL,
+RSS/HWM amostrados, metadados e percentis descritivos; p99 somente com
+amostra suficiente. Sem hard SLO e sem seleção de runtime. Não
+considerar G3a fechado antes da evidência e das cargas restantes.
 
 ## Próximas evidências
 

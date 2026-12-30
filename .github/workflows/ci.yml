@@ -170,6 +170,46 @@ jobs:
           cargo run -p absoluta-core --example performance_profile --release --locked --offline --quiet
           cargo run -p absoluta-core --example data_profile --release --locked --offline --quiet
 
+  backend-control-profile:
+    name: E4.1 containment profile / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Build synthetic containment example
+        run: |
+          cargo fetch --locked
+          cargo build -p absoluta-core --example backend_control_profile --release --locked --offline
+      - name: Five independent release probes (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          python3 -B -m unittest discover -s scripts/ci -p test_backend_control_profile.py -v
+          python3 -B scripts/ci/backend_control_profile.py --output "$RUNNER_TEMP/backend-control-profile"
+      - name: Five independent release probes (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          python -B -m unittest discover -s scripts/ci -p test_backend_control_profile.py -v
+          python -B scripts/ci/backend_control_profile.py --output "$RUNNER_TEMP/backend-control-profile"
+      - name: Retain raw E4.1 evidence (including failed runs)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: backend-control-profile-${{ matrix.os }}
+          path: ${{ runner.temp }}/backend-control-profile/
+          if-no-files-found: warn
+          retention-days: 14
+
   dependency-audit:
     name: Dependency audit / ubuntu-24.04
     runs-on: ubuntu-24.04
