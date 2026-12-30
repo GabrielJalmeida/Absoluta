@@ -154,6 +154,15 @@ privilégios/filesystem/rede, nem sandbox; G3a aberto.
 E4.4b integrada; [resultados conferidos](../../backend/evidence/E4_4B_RESULTS.json):
 12/12 cenários em Linux/Windows, 12 filhos recolhidos, CI e distribuição verdes.
 
+CI 52679736779 posteriormente mostrou [regressão Windows comprovada](../../backend/evidence/E4_4B_CPU_REGRESSION.json): 4,96875 s user-time
+com quota nativa 1 s e término normal; readback não basta.
+E4.4b-v2 mantém controle nativo, acrescenta monitor de contabilidade
+sempre ativo para CPU Windows, TerminateJobObject com código confirmado
+e verificação final, sem aceitar estouro ou evidência ambígua.
+Aceite experimental 1–2 s contabilizados, não garantia física. Ver
+[revisão no protocolo](../../backend/F6C_3L_BOUNDED_ADMISSION.md).
+G3a continua aberto; validação real pendente.
+
 ## E4.4c — Admissão concorrente limitada
 
 [Protocolo](../../backend/F6C_3L_BOUNDED_ADMISSION.md): dois slots,
