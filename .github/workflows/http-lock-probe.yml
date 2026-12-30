@@ -1,35 +1,40 @@
-name: Temporary F6c.5b HTTP lock probe
+name: Temporary F6c.5b HTTP preflight
 on:
   push:
     branches: [f6c-5b-http-lock-probe]
-    paths: ['.github/workflows/http-lock-probe.yml']
+    paths:
+      - '.github/workflows/http-lock-probe.yml'
+      - 'crates/absoluta-server/**'
+      - 'Cargo.lock'
 permissions:
   contents: read
+concurrency:
+  group: absoluta-http-probe
+  cancel-in-progress: true
 jobs:
-  resolve:
+  preflight:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Resolve pinned optional features without refreshing the prior lock
+      - name: Format candidate and report exact changed files
         run: |
-          cp Cargo.lock old.lock
-          cargo check -p absoluta-server --features local-http
-          cargo metadata --format-version 1 --features absoluta-server/local-http --locked > metadata.json
+          cargo fmt --all
           python3 - <<'PY'
-          import base64, json, hashlib, pathlib, tomllib
-          old = {(p["name"], p["version"]):p for p in tomllib.loads(pathlib.Path("old.lock").read_text())["package"]}
-          new = {(p["name"], p["version"]):p for p in tomllib.loads(pathlib.Path("Cargo.lock").read_text())["package"]}
-          metadata = json.loads(pathlib.Path("metadata.json").read_text())
-          print("LOCK_REMOVED", json.dumps(sorted(set(old)-set(new))))
-          print("LOCK_ADDED", json.dumps(sorted(set(new)-set(old))))
-          for p in metadata["packages"]:
-              if (p["name"],p["version"]) not in old or p["name"] in ("axum","tokio","tower","http-body-util"):
-                  print("LOCK_LICENSE",json.dumps({k:p.get(k) for k in ("name","version","license","rust_version","source")}))
-          raw=pathlib.Path("Cargo.lock").read_bytes()
-          print("LOCK_SHA256", hashlib.sha256(raw).hexdigest())
-          data=base64.b64encode(raw).decode("ascii")
-          for i in range(0,len(data),512): print("LOCK_CHUNK",i//512,data[i:i+512])
+          import subprocess, hashlib, base64, pathlib
+          for path in subprocess.check_output(["git", "diff", "--name-only"], text=True).splitlines():
+              if not path.startswith("crates/absoluta-server/") or not path.endswith(".rs"):
+                  raise SystemExit("Unexpected formatted file " + path)
+              raw=pathlib.Path(path).read_bytes()
+              print("FMT_FILE",path,hashlib.sha256(raw).hexdigest())
+              data=base64.b64encode(raw).decode("ascii")
+              for i in range(0,len(data),512): print("FMT_CHUNK",path,i//512,data[i:i+512])
           PY
+      - name: Fetch exact locked dependencies
+        run: cargo fetch --locked
+      - name: Lint the enabled HTTP feature
+        run: cargo clippy -p absoluta-server --features local-http --all-targets --locked --offline -- -D warnings
+      - name: Test the real local sockets and gateway
+        run: cargo test -p absoluta-server --features local-http --locked --offline -- --nocapture
