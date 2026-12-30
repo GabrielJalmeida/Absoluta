@@ -13,7 +13,10 @@ use absoluta_core::{
 };
 
 const SOURCE: &str = "fn prefix(int n) -> int:\n    n * 2\nfn suffix(int n, int offset) -> int:\n    n + offset\nshow 99";
-const STEPS: usize = 14;
+// Each parameter charges one frame slot and one scalar argument step.
+const PREFIX_STEPS: usize = 7;
+const SUFFIX_STEPS: usize = 9;
+const STEPS: usize = PREFIX_STEPS + SUFFIX_STEPS;
 const OFFSET: i64 = 3;
 
 fn checked() -> CheckedProgram {
@@ -259,7 +262,7 @@ fn pure_and_mixed_use_the_same_checked_roots_and_step_budget() {
         let mut job = request(workload, now);
         assert!(job.prepare(&fixture, now));
         assert_eq!(job.phase, Phase::Prepared(14));
-        assert_eq!(job.remaining_steps, 7);
+        assert_eq!(job.remaining_steps, SUFFIX_STEPS);
         assert!(!job.prepare(&fixture, now));
         assert!(job.advance(now));
         if workload == Workload::Mixed {
@@ -298,7 +301,10 @@ fn cancel_before_compute_or_dispatch_never_creates_a_receipt() {
             Phase::Terminal(Err(InvokeError::Control(ControlExit::Cancelled)))
         );
         assert_eq!(job.receipt, None);
-        assert_eq!(job.remaining_steps, if before_prefix { 14 } else { 7 });
+        assert_eq!(
+            job.remaining_steps,
+            if before_prefix { STEPS } else { SUFFIX_STEPS }
+        );
         assert_eq!(job.publish(now), None);
     }
 }
@@ -319,7 +325,7 @@ fn cancel_while_waiting_preserves_unknown_receipt_and_rejects_late_reply() {
     assert!(!job.advance(now));
     assert!(!job.resume(&fixture, now));
     assert_eq!(job.publish(now), None);
-    assert_eq!(job.remaining_steps, 7);
+    assert_eq!(job.remaining_steps, SUFFIX_STEPS);
 }
 
 #[test]
@@ -405,7 +411,7 @@ fn suffix_cannot_reset_exhausted_budget_and_other_request_recovers() {
     let fixture = Fixture::new(&program);
     let now = Instant::now();
     let mut job = request(Workload::Mixed, now);
-    job.remaining_steps = 7;
+    job.remaining_steps = PREFIX_STEPS;
     assert!(job.prepare(&fixture, now));
     assert_eq!(job.remaining_steps, 0);
     assert!(job.advance(now));
