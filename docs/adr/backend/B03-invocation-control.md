@@ -1,6 +1,6 @@
 # B03 — Controle e execução limitada
 
-**Status: F6c.3a / E4 integrada no PR #27; F6c.3b integrada no PR #28; F6c.3c / E5a.1 integrada no PR #29; F6c.3d / E5a.2 integrada no PR #30; F6c.3e / E4.1 integrada no PR #31; F6c.3f / E4.2a integrada no PR #32; F6c.3g / E4.2b integrada no PR #33; F6c.3h / E4.3a integrada no PR #34; F6c.3i / E4.3b integrada no PR #35; F6c.3j / E4.4a integrada no PR #36; F6c.3k / E4.4b integrada no PR #37; F6c.3l / E4.4c integrada no PR #38; F6c.3m / E4.4d em validação.** 30/12/2026.
+**Status: F6c.3a / E4 integrada no PR #27; F6c.3b integrada no PR #28; F6c.3c / E5a.1 integrada no PR #29; F6c.3d / E5a.2 integrada no PR #30; F6c.3e / E4.1 integrada no PR #31; F6c.3f / E4.2a integrada no PR #32; F6c.3g / E4.2b integrada no PR #33; F6c.3h / E4.3a integrada no PR #34; F6c.3i / E4.3b integrada no PR #35; F6c.3j / E4.4a integrada no PR #36; F6c.3k / E4.4b integrada no PR #37; F6c.3l / E4.4c integrada no PR #38; F6c.3m / E4.4d integrada no PR #39.** 30/12/2026.
 Não homologa API pública, scheduler, I/O, quotas globais nem isolamento.
 Base: `8a95c556`. [Relatório de controle](../../backend/F6C_3A_INVOCATION_CONTROL.md).
 [Ledger lógico e relatório de uso](../../backend/F6C_3B_BUDGET_LEDGER.md).
@@ -184,9 +184,9 @@ de enforcement nativo. Estado final zero nos dois SO.
 identidades fictícias fixas do operador, cap global e por cliente,
 FIFO entre tickets elegíveis; cliente no teto ativo não bloqueia
 vizinho elegível. Sem autoridade, cadastro, autenticação ou
-isolamento de dados. Sem garantia de fairness global. G3a pendente.
+isolamento de dados. Sem garantia de fairness global. E4.4d integrada; [evidência verificada](../../backend/evidence/E4_4D_RESULTS.json): 16/16 cenários, 10 filhos recolhidos, seis recusas sem spawn, CI/distribuição verdes. [G3a](../../backend/F6C_3_GATE_REVIEW.md) aceito apenas para E3 simulado; G3/G4/G6/E7a continuam exigências futuras, não há autorização de uso externo.
 
-## Próximas evidências
+## E3 — Próximas evidências
 
 E4: medidas de latência de cancelamento (p50/p95/p99), limites físicos/
 lógicos, cargas vizinhas e teste fake não cooperativo. E5a: recibos e
