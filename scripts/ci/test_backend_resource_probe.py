@@ -4,6 +4,7 @@ import sys
 import time
 import unittest
 
+from backend_process_probe import CLEANUP
 from backend_resource_probe import (
     BOTH, CPU, MEMORY, LARGE_BYTES, SMALL_BYTES, CPU_USER_TICKS, WATCHDOG_EXIT_CODE,
     WindowsQuota, execute, finish_outcome, quota_for,
@@ -100,8 +101,8 @@ class ResourceTests(unittest.TestCase):
         q.kernel.TerminateJobObject.assert_called_once_with(q.job, WATCHDOG_EXIT_CODE)
         child.wait.assert_called_once_with(timeout=1)
         evidence = {"mechanism": "windows_job", "watchdog": dict(q.watchdog),
-                    "accounting": {"terminated_due_to_limit": 0, "active_processes": 0,
-                                   "user_cpu_100ns": CPU_USER_TICKS + 200}}
+                    "accounting": {"total_processes": 1, "terminated_due_to_limit": 0,
+                                   "active_processes": 0, "user_cpu_100ns": CPU_USER_TICKS + 200}}
         limited = Outcome("cpu_limit", None, True, True, WATCHDOG_EXIT_CODE, 0, 0)
         verify_cpu_exit(limited, evidence)
         evidence["accounting"]["user_cpu_100ns"] = 50_000_000
@@ -111,6 +112,92 @@ class ResourceTests(unittest.TestCase):
         result, _ = finish_outcome(q, Outcome("ok", b"complete", True, True, 0, 8, 0))
         self.assertEqual(result.status, "cpu_uncontained")
         self.assertIsNone(result.body)
+
+    def test_final_job_accounting_waits_for_zero_before_publishing(self):
+        from backend_process_probe import Outcome
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+
+        initial = {"mechanism": "windows_job", "accounting": {
+            "total_processes": 1, "active_processes": 1, "user_cpu_100ns": 0}}
+        settled = {"mechanism": "windows_job", "accounting": {
+            "total_processes": 1, "active_processes": 0, "user_cpu_100ns": 10}}
+        quota = SimpleNamespace(limits=BOTH, attached=True,
+                                evidence=Mock(side_effect=[initial, settled]))
+        original = Outcome("ok", b"42", True, True, 0, 2, 0)
+        with patch("backend_resource_probe.time.sleep") as sleep:
+            result, evidence = finish_outcome(quota, original)
+        self.assertEqual(result, original)
+        self.assertEqual(evidence, settled)
+        self.assertEqual(quota.evidence.call_count, 2)
+        sleep.assert_called_once()
+
+    def test_final_job_accounting_preserves_publication_deadline_and_cancel(self):
+        from backend_process_probe import Outcome
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        import threading
+
+        initial = {"mechanism": "windows_job", "accounting": {
+            "total_processes": 1, "active_processes": 1, "user_cpu_100ns": 0}}
+        settled = {"mechanism": "windows_job", "accounting": {
+            "total_processes": 1, "active_processes": 0, "user_cpu_100ns": 10}}
+        original = Outcome("ok", b"42", True, True, 0, 2, 0)
+        for cancelled, expected in [(False, "deadline"), (True, "cancelled")]:
+            with self.subTest(expected=expected):
+                token = threading.Event()
+                quota = SimpleNamespace(limits=BOTH, attached=True,
+                                        evidence=Mock(side_effect=[initial, settled]))
+
+                def settle(delay):
+                    if cancelled:
+                        token.set()
+
+                with patch("backend_resource_probe.time.monotonic",
+                           side_effect=[0.0, 0.0, 1.0]), patch(
+                               "backend_resource_probe.time.sleep", side_effect=settle):
+                    result, evidence = finish_outcome(
+                        quota, original, deadline=0.5, cancel=token)
+                self.assertEqual(result.status, expected)
+                self.assertIsNone(result.body)
+                self.assertEqual(evidence, settled)
+
+    def test_final_job_accounting_timeout_refuses_bytes(self):
+        from backend_process_probe import Outcome
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+
+        active = {"mechanism": "windows_job", "accounting": {
+            "total_processes": 1, "active_processes": 1, "user_cpu_100ns": 0}}
+        quota = SimpleNamespace(limits=BOTH, attached=True, evidence=Mock(return_value=active))
+        original = Outcome("ok", b"42", True, True, 0, 2, 0)
+        with patch("backend_resource_probe.time.monotonic",
+                   side_effect=[0.0, 0.0, CLEANUP]), patch("backend_resource_probe.time.sleep"):
+            result, evidence = finish_outcome(quota, original)
+        self.assertEqual(result.status, "cleanup_failed")
+        self.assertTrue(result.reaped)
+        self.assertIsNone(result.body)
+        self.assertEqual(evidence["accounting"]["active_processes"], 1)
+        self.assertEqual(quota.evidence.call_count, 2)
+
+    def test_final_job_accounting_rejects_unexpected_members_or_unreaped_child(self):
+        from backend_process_probe import Outcome
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+
+        for total, active, reaped in [(2, 0, True), (1, 2, True), (1, 0, False)]:
+            with self.subTest(total=total, active=active, reaped=reaped):
+                snapshot = {"mechanism": "windows_job", "accounting": {
+                    "total_processes": total, "active_processes": active, "user_cpu_100ns": 0}}
+                quota = SimpleNamespace(limits=BOTH, attached=True,
+                                        evidence=Mock(return_value=snapshot))
+                original = Outcome("ok", b"42", True, reaped, 0, 2, 0)
+                with patch("backend_resource_probe.time.sleep") as sleep:
+                    result, evidence = finish_outcome(quota, original)
+                self.assertEqual(result.status, "cleanup_failed")
+                self.assertIsNone(result.body)
+                self.assertEqual(evidence, snapshot)
+                sleep.assert_not_called()
 
     def test_watchdog_termination_failure_is_not_attributed_to_quota(self):
         from types import SimpleNamespace

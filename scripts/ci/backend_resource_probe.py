@@ -16,7 +16,7 @@ import sys
 import threading
 import time
 
-from backend_process_probe import POLL, supervise, summary
+from backend_process_probe import CLEANUP, POLL, supervise, summary
 
 MEMORY_BYTES = 96 * 1024 * 1024
 CPU_SOFT_SECONDS = 1
@@ -300,21 +300,49 @@ def execute(command, body, limits=None):
         return result, {"mechanism": "control_no_added_quota"}
     quota = quota_for(limits)
     try:
-        result = supervise(command, body, deadline, threading.Event(), admission=quota.attach,
+        cancel = threading.Event()
+        result = supervise(command, body, deadline, cancel, admission=quota.attach,
                            monitor=quota.monitor)
-        return finish_outcome(quota, result)
+        return finish_outcome(quota, result, deadline=deadline, cancel=cancel)
     finally:
         quota.close()
 
 
-def finish_outcome(quota, result):
+def finish_outcome(quota, result, *, deadline=None, cancel=None):
     evidence = quota.evidence()
+    if evidence["mechanism"] == "windows_job" and quota.attached:
+        # The process handle can be signaled before Job Object accounting
+        # reports zero active members. Keep the job handle and admission
+        # reservation until both observations agree. This bounded settling
+        # window is cleanup only, never extra execution time.
+        end = time.monotonic() + CLEANUP
+        accounting = evidence["accounting"]
+        while (result.reaped and accounting["total_processes"] == 1
+               and accounting["active_processes"] == 1):
+            remaining = end - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(POLL, remaining))
+            evidence = quota.evidence()
+            accounting = evidence["accounting"]
+        if (not result.reaped or accounting["total_processes"] != 1
+                or accounting["active_processes"] != 0):
+            # Preserve actual accounting; never fabricate zero or return
+            # result bytes. The caller's pool retains the uncertain slot.
+            return dataclasses.replace(result, status="cleanup_failed", body=None), evidence
     # No successful bytes may escape if final accounting shows that a CPU
     # limit was exceeded between samples or the native control did not fire.
     if (quota.limits.cpu and evidence["mechanism"] == "windows_job"
             and result.status == "ok"
             and evidence["accounting"]["user_cpu_100ns"] >= CPU_USER_TICKS):
         result = dataclasses.replace(result, status="cpu_uncontained", body=None)
+    # The settling window is only for cleanup. A success cannot cross the
+    # original cancellation/deadline boundary while waiting for accounting.
+    if result.status == "ok":
+        if cancel is not None and cancel.is_set():
+            result = dataclasses.replace(result, status="cancelled", body=None)
+        elif deadline is not None and time.monotonic() >= deadline:
+            result = dataclasses.replace(result, status="deadline", body=None)
     return result, evidence
 
 

@@ -63,3 +63,38 @@ sintaxe sem consentimento do autor. Nenhum dado real, acesso externo,
 DB, deployment ou release. Revisar compatibilidade e política de erros,
 framing e contenção de rede antes de declarar E7a/G3 concluídos;
 G4/G6 permanecem abertos.
+
+## Incidente de CI E4.4c independente do HTTP
+
+No [CI 52782493158](https://github.com/GabrielJalmeida/Absoluta/actions/runs/52782493158),
+as quatro etapas HTTP Linux/Windows debug/release passaram no primeiro
+head. O job Windows E4.4b/c/d (163374679789) falhou no assertion
+`active_processes == 0` de `backend_admission_probe.py:317`.
+O cenário hold_a reportou processo cancelado, spawned/reaped true,
+exit 1 e 7 bytes observados, mas o snapshot do Job Object ainda era
+total_processes=1, active_processes=1. O relatório ficou complete=false;
+o pool registrou zero ocupação. Outros cenários do mesmo job não tinham
+essa discrepância. Não assumir vazamento nem desprezar o contador:
+a hipótese é defasagem entre sinalização do handle e a contabilidade.
+
+Correção do **supervisor experimental de quota**, não do runtime .abs ou
+HTTP: manter o Job Object e a reserva até confirmação de ambas as
+observações. Reconsultar accounting por até a janela CLEANUP existente
+(3 s) apenas depois de recolher o filho, sem ampliar CPU, memória,
+deadline de execução ou número de processos. Se não zerar, a contagem
+for inesperada ou o filho não tiver sido recolhido, devolver
+cleanup_failed sem bytes, mantendo a reserva conservadora; a falha
+permanece observável. O snapshot final também rege o watchdog CPU.
+Depois da limpeza, não publicar sucesso se o deadline original ou
+cancelamento tiver ocorrido. Sem assumir que a espera é uma quota física
+ou um prazo hard do SO. Não reiniciar o job sem alteração nem apagar
+a evidência do primeiro incidente. Artefato do cenário falho
+18252539134, SHA-256 registrado no log:
+5ccd5f92a680410f186dadf886f57a24cd334045f232aa6af7f6b55e9c7ac0c0.
+
+Quatro regressões Python simulam contabilidade convergente, timeout
+persistente, contagem/reap inválidos e cancel/deadline durante cleanup.
+12/12 testes locais do recurso (inclui controles Linux reais) e 8/8
+testes de admissão locais passaram. A prova de Windows real ainda
+depende de nova CI; os mocks não são evidência de comportamento do
+kernel. A fatia HTTP mantém os 7 novos testes do manifesto.
