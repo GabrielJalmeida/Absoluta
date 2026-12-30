@@ -84,6 +84,14 @@ jobs:
           cargo check -p absoluta-cli --features experimental-files --locked --offline
           cargo clippy -p absoluta-cli --features experimental-files --all-targets --locked --offline -- -D warnings
 
+      - name: Local HTTP fixture check, lint and debug tests
+        run: |
+          cargo clippy -p absoluta-server --features local-http --all-targets --locked --offline -- -D warnings
+          cargo test -p absoluta-server --features local-http --locked --offline
+
+      - name: Local HTTP fixture release tests
+        run: cargo test -p absoluta-server --features local-http --release --locked --offline
+
       - name: Debug tests (default)
         run: cargo test --workspace --locked --offline --quiet
 
