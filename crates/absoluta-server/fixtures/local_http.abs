@@ -1,0 +1,9 @@
+fn multiply(int a, int b) -> int:
+    a * b
+fn echo(text value) -> text:
+    value
+fn fail(int n) -> int:
+    n * n
+fn hidden():
+    show 9
+x = 1 / 0
