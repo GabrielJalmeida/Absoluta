@@ -2109,8 +2109,8 @@ mod tests {
                 assert!(usage.peak_call_depth <= full.peak_call_depth);
                 assert!(!usage.steps.denied_charge);
                 assert!(!usage.text_bytes.denied_charge);
-                interrupted_in_nested_work |=
-                    usage.peak_call_depth >= DEPTH / 2 && usage.text_bytes.charged >= 2 * TEXT_BYTES;
+                interrupted_in_nested_work |= usage.peak_call_depth >= DEPTH / 2
+                    && usage.text_bytes.charged >= 2 * TEXT_BYTES;
             }
             assert!(interrupted_in_nested_work);
         }
