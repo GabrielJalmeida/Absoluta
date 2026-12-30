@@ -1,4 +1,4 @@
-//! E3 A: two dedicated synchronous worker threads, bounded admission.
+//! E3 A/B/C: common bounded admission and checked fixture.
 //! Test-only; synthetic integers and in-memory fake I/O. No server.
 
 use std::collections::VecDeque;
@@ -19,6 +19,13 @@ const REQUEST_BYTES: usize = std::mem::size_of::<i64>();
 const RETAINED_CAP: usize = 512 * 1024;
 const POLL: Duration = Duration::from_millis(1);
 const DEADLINE: Duration = Duration::from_secs(2);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Model {
+    A,
+    B,
+    C,
+}
 
 #[derive(Default)]
 struct Gate {
@@ -58,6 +65,9 @@ impl FakeWait {
 struct Job {
     request: Request,
     wait: FakeWait,
+    created: Instant,
+    worker_ns: u128,
+    io_ns: u128,
 }
 
 impl Job {
@@ -65,7 +75,13 @@ impl Job {
         let now = Instant::now();
         let mut request = Request::new(ticket(principal, sequence), workload, input, now);
         request.deadline = now + DEADLINE;
-        Self { request, wait }
+        Self {
+            request,
+            wait,
+            created: now,
+            worker_ns: 0,
+            io_ns: 0,
+        }
     }
 
     fn gated(principal: u8, gate: Arc<Gate>) -> Self {
@@ -77,16 +93,56 @@ impl Job {
     }
 }
 
-fn execute(fixture: &Fixture<'_>, mut job: Job) -> Job {
-    let request = &mut job.request;
-    request.prepare(fixture, Instant::now());
-    request.advance(Instant::now());
-    if matches!(request.phase, Phase::Waiting(_)) && !job.wait.wait(request) {
-        return job;
+fn run_wait(mut job: Job) -> Job {
+    let start = Instant::now();
+    job.wait.wait(&mut job.request);
+    job.io_ns += start.elapsed().as_nanos();
+    job
+}
+
+enum ReturnTo {
+    Blocked(SyncSender<Job>),
+    Coordinator(usize),
+}
+
+struct IoTask {
+    job: Job,
+    return_to: ReturnTo,
+}
+
+fn execute(
+    fixture: &Fixture<'_>,
+    mut job: Job,
+    model: Model,
+    bridge: Option<&SyncSender<IoTask>>,
+) -> Job {
+    let start = Instant::now();
+    if job.request.phase == Phase::Ready {
+        job.request.prepare(fixture, Instant::now());
+        if model == Model::C
+            && job.request.workload == Workload::Mixed
+            && matches!(job.request.phase, Phase::Prepared(_))
+        {
+            job.worker_ns += start.elapsed().as_nanos();
+            return job;
+        }
+        job.request.advance(Instant::now());
     }
-    request.resume(fixture, Instant::now());
-    // Do not publish from the worker. The coordinator observes final control
-    // and returns the one terminal report when the owned Job has come back.
+    if matches!(job.request.phase, Phase::Waiting(_)) {
+        if model == Model::B {
+            let (reply, inbox) = mpsc::sync_channel(1);
+            let task = IoTask {
+                job,
+                return_to: ReturnTo::Blocked(reply),
+            };
+            assert!(bridge.unwrap().try_send(task).is_ok());
+            job = inbox.recv().unwrap();
+        } else {
+            job = run_wait(job);
+        }
+    }
+    job.request.resume(fixture, Instant::now());
+    job.worker_ns += start.elapsed().as_nanos();
     job
 }
 
@@ -105,6 +161,9 @@ struct Report {
     receipt: Option<Receipt>,
     remaining_steps: usize,
     worker: Option<usize>,
+    latency_ns: u128,
+    worker_ns: u128,
+    io_ns: u128,
 }
 
 impl Report {
@@ -117,6 +176,9 @@ impl Report {
             receipt: job.request.receipt,
             remaining_steps: job.request.remaining_steps,
             worker,
+            latency_ns: job.created.elapsed().as_nanos(),
+            worker_ns: job.worker_ns,
+            io_ns: job.io_ns,
         }
     }
 }
@@ -132,8 +194,8 @@ struct Completion {
 }
 
 // Single trusted coordinator. Active reservation includes ready (not yet
-// computing) and assigned workers; waiting in fake I/O retains both the
-// reservation and the worker. Pending reservations are independent.
+// computing), assigned workers, and C's I/O-ready/running slots. A/B keep
+// the compute worker during waiting; C keeps only the invocation reservation.
 struct Pool {
     senders: [SyncSender<Job>; WORKERS],
     done: Receiver<Completion>,
@@ -142,6 +204,11 @@ struct Pool {
     pending: VecDeque<Job>,
     active: [bool; PRINCIPALS],
     last_admitted: [Option<u64>; PRINCIPALS],
+    model: Model,
+    io_senders: Option<[SyncSender<IoTask>; WORKERS]>,
+    io_done: Receiver<Completion>,
+    io_running: [Option<Running>; WORKERS],
+    io_ready: VecDeque<Job>,
 }
 
 fn principal_index(ticket: Ticket) -> Option<usize> {
@@ -153,7 +220,11 @@ impl Pool {
     fn assert_bounds(&self) {
         let active = self.active.iter().filter(|&&reserved| reserved).count();
         let running = self.running.iter().flatten().count();
-        assert_eq!(active, self.ready.len() + running);
+        let io_running = self.io_running.iter().flatten().count();
+        assert_eq!(
+            active,
+            self.ready.len() + running + self.io_ready.len() + io_running
+        );
         assert!(active <= ACTIVE_CAP);
         assert!(self.pending.len() <= PENDING_CAP);
         assert!((active + self.pending.len()) * REQUEST_BYTES <= RETAINED_CAP);
@@ -174,7 +245,21 @@ impl Pool {
                 .iter()
                 .filter(|job| principal_index(job.request.ticket) == Some(index))
                 .count();
-            assert_eq!(ready + occupied, usize::from(self.active[index]));
+            let io_ready = self
+                .io_ready
+                .iter()
+                .filter(|job| principal_index(job.request.ticket) == Some(index))
+                .count();
+            let io_occupied = self
+                .io_running
+                .iter()
+                .flatten()
+                .filter(|job| principal_index(job.ticket) == Some(index))
+                .count();
+            assert_eq!(
+                ready + occupied + io_ready + io_occupied,
+                usize::from(self.active[index])
+            );
             assert!(pending <= 1);
         }
     }
@@ -235,6 +320,36 @@ impl Pool {
         }
     }
 
+    fn schedule_io(&mut self, reports: &mut Vec<Report>) {
+        if self.model != Model::C {
+            return;
+        }
+        for index in 0..WORKERS {
+            if self.io_running[index].is_some() {
+                continue;
+            }
+            while let Some(mut job) = self.io_ready.pop_front() {
+                if !job.request.advance(Instant::now()) {
+                    self.release(job.request.ticket);
+                    reports.push(Report::new(job, None));
+                    continue;
+                }
+                assert!(matches!(job.request.phase, Phase::Waiting(_)));
+                let running = Running {
+                    ticket: job.request.ticket,
+                    token: job.request.token.clone(),
+                };
+                let task = IoTask {
+                    job,
+                    return_to: ReturnTo::Coordinator(index),
+                };
+                assert!(self.io_senders.as_ref().unwrap()[index].try_send(task).is_ok());
+                self.io_running[index] = Some(running);
+                break;
+            }
+        }
+    }
+
     fn release(&mut self, ticket: Ticket) {
         let index = principal_index(ticket).unwrap();
         assert!(self.active[index]);
@@ -246,9 +361,35 @@ impl Pool {
         while let Ok(completion) = self.done.try_recv() {
             let running = self.running[completion.worker].take().unwrap();
             assert_eq!(running.ticket, completion.job.request.ticket);
-            let report = Report::new(completion.job, Some(completion.worker));
-            self.release(report.ticket);
-            reports.push(report);
+            if self.model == Model::C
+                && matches!(completion.job.request.phase, Phase::Prepared(_))
+            {
+                self.io_ready.push_back(completion.job);
+            } else {
+                let report = Report::new(completion.job, Some(completion.worker));
+                self.release(report.ticket);
+                reports.push(report);
+            }
+        }
+        while let Ok(completion) = self.io_done.try_recv() {
+            let running = self.io_running[completion.worker].take().unwrap();
+            assert_eq!(running.ticket, completion.job.request.ticket);
+            if matches!(completion.job.request.phase, Phase::Resumable(_)) {
+                self.ready.push_back(completion.job);
+            } else {
+                let report = Report::new(completion.job, None);
+                self.release(report.ticket);
+                reports.push(report);
+            }
+        }
+        for _ in 0..self.io_ready.len() {
+            let mut job = self.io_ready.pop_front().unwrap();
+            if job.request.checkpoint(Instant::now()) {
+                self.io_ready.push_back(job);
+            } else {
+                self.release(job.request.ticket);
+                reports.push(Report::new(job, None));
+            }
         }
         // Observe control even when both worker threads are busy.
         for _ in 0..self.ready.len() {
@@ -277,13 +418,18 @@ impl Pool {
                 self.pending.push_back(job);
             }
         }
+        self.schedule_io(&mut reports);
         self.schedule();
         self.assert_bounds();
         reports
     }
 
     fn is_empty(&self) -> bool {
-        self.ready.is_empty() && self.pending.is_empty() && self.running.iter().all(Option::is_none)
+        self.ready.is_empty()
+            && self.pending.is_empty()
+            && self.io_ready.is_empty()
+            && self.running.iter().all(Option::is_none)
+            && self.io_running.iter().all(Option::is_none)
     }
 }
 
@@ -292,21 +438,51 @@ impl Drop for Pool {
         // A failed assertion or an early caller exit cannot leave a gated
         // worker alive indefinitely. scope joins both workers after dropping
         // the mailboxes; the completion channel has room for both returns.
-        for running in self.running.iter().flatten() {
+        for running in self.running.iter().chain(&self.io_running).flatten() {
             running.token.cancel();
         }
     }
 }
 
 fn with_pool(fixture: &Fixture<'_>, run: impl FnOnce(&mut Pool)) {
+    with_model(fixture, Model::A, run);
+}
+
+fn with_model(fixture: &Fixture<'_>, model: Model, run: impl FnOnce(&mut Pool)) {
     thread::scope(|scope| {
+        let (io_done_tx, io_done) = mpsc::sync_channel(WORKERS);
+        let io_senders: Option<[SyncSender<IoTask>; WORKERS]> = if model == Model::A {
+            None
+        } else {
+            Some(std::array::from_fn(|_| {
+                let (sender, inbox) = mpsc::sync_channel::<IoTask>(1);
+                let io_done_tx = io_done_tx.clone();
+                scope.spawn(move || {
+                    while let Ok(task) = inbox.recv() {
+                        let job = run_wait(task.job);
+                        let sent = match task.return_to {
+                            ReturnTo::Blocked(reply) => reply.send(job).is_ok(),
+                            ReturnTo::Coordinator(worker) => {
+                                io_done_tx.send(Completion { worker, job }).is_ok()
+                            }
+                        };
+                        if !sent {
+                            break;
+                        }
+                    }
+                });
+                sender
+            }))
+        };
+        drop(io_done_tx);
         let (done_tx, done) = mpsc::sync_channel(WORKERS);
         let senders = std::array::from_fn(|worker| {
             let (sender, inbox) = mpsc::sync_channel(1);
             let done_tx = done_tx.clone();
+            let bridge = io_senders.as_ref().map(|senders| senders[worker].clone());
             scope.spawn(move || {
                 while let Ok(job) = inbox.recv() {
-                    let job = execute(fixture, job);
+                    let job = execute(fixture, job, model, bridge.as_ref());
                     if done_tx.send(Completion { worker, job }).is_err() {
                         break;
                     }
@@ -323,6 +499,11 @@ fn with_pool(fixture: &Fixture<'_>, run: impl FnOnce(&mut Pool)) {
             pending: VecDeque::with_capacity(PENDING_CAP),
             active: [false; PRINCIPALS],
             last_admitted: [None; PRINCIPALS],
+            model,
+            io_senders,
+            io_done,
+            io_ready: VecDeque::with_capacity(ACTIVE_CAP),
+            io_running: [None, None],
         };
         run(&mut pool);
         assert!(pool.is_empty());
@@ -478,5 +659,239 @@ fn calibrated_short_and_long_fake_waits_preserve_results_and_budget() {
         assert_eq!(report(&reports, 3, 1).receipt, None);
         assert!(reports.iter().all(|item| item.remaining_steps == 0));
         assert!(pool.is_empty());
+    });
+}
+
+#[test]
+fn bridge_b_holds_workers_and_preserves_control_with_fake_io() {
+    let program = checked();
+    let fixture = Fixture::new(&program);
+    let a = Arc::new(Gate::default());
+    let b = Arc::new(Gate::default());
+    with_model(&fixture, Model::B, |pool| {
+        let first = Job::gated(1, a.clone());
+        let token = first.request.token.clone();
+        pool.submit(first).unwrap();
+        pool.submit(Job::gated(2, b.clone())).unwrap();
+        pool.submit(pure(3, 1, 9)).unwrap();
+        pool.submit(pure(4, 1, 5)).unwrap();
+        let mut reports = Vec::new();
+        collect_until(pool, &mut reports, |_| {
+            a.started.load(Ordering::Acquire) && b.started.load(Ordering::Acquire)
+        });
+        assert!(reports.is_empty());
+        assert_eq!(pool.running.iter().flatten().count(), WORKERS);
+        assert_eq!(pool.ready.len(), 2);
+        token.cancel();
+        collect_until(pool, &mut reports, |reports| reports.len() == 3);
+        assert_eq!(report(&reports, 1, 1).receipt, Some(Receipt::Unknown));
+        assert_eq!(
+            report(&reports, 1, 1).phase,
+            Phase::Terminal(Err(InvokeError::Control(ControlExit::Cancelled)))
+        );
+        assert_eq!(report(&reports, 3, 1).phase, Phase::Terminal(Ok(21)));
+        assert_eq!(report(&reports, 4, 1).phase, Phase::Terminal(Ok(13)));
+        b.open.store(true, Ordering::Release);
+        collect_until(pool, &mut reports, |reports| reports.len() == 4);
+        assert_eq!(report(&reports, 2, 1).phase, Phase::Terminal(Ok(17)));
+    });
+}
+
+#[test]
+fn resumable_c_releases_compute_and_bounds_io_with_zero_retry() {
+    let program = checked();
+    let fixture = Fixture::new(&program);
+    let a = Arc::new(Gate::default());
+    let b = Arc::new(Gate::default());
+    let c = Arc::new(Gate::default());
+    with_model(&fixture, Model::C, |pool| {
+        let first = Job::gated(1, a.clone());
+        let cancel_a = first.request.token.clone();
+        pool.submit(first).unwrap();
+        pool.submit(Job::gated(2, b.clone())).unwrap();
+        let mut reports = Vec::new();
+        collect_until(pool, &mut reports, |_| {
+            a.started.load(Ordering::Acquire) && b.started.load(Ordering::Acquire)
+        });
+        assert!(reports.is_empty());
+        let third = Job::gated(3, c.clone());
+        let cancel_c = third.request.token.clone();
+        pool.submit(third).unwrap();
+        let start = Instant::now();
+        while pool.io_ready.is_empty() {
+            assert!(pool.poll().is_empty());
+            assert!(start.elapsed() < Duration::from_secs(10));
+            thread::sleep(POLL);
+        }
+        pool.submit(pure(4, 1, 5)).unwrap();
+        pool.submit(pure(1, 2, 9)).unwrap();
+        collect_until(pool, &mut reports, |reports| reports.len() == 1);
+        assert_eq!(report(&reports, 4, 1).phase, Phase::Terminal(Ok(13)));
+        assert!(a.started.load(Ordering::Acquire));
+        assert!(b.started.load(Ordering::Acquire));
+        assert!(!c.started.load(Ordering::Acquire));
+        assert_eq!(pool.io_running.iter().flatten().count(), WORKERS);
+        assert_eq!(pool.io_ready.len(), 1);
+        assert_eq!(pool.pending.len(), 1);
+        cancel_c.cancel();
+        collect_until(pool, &mut reports, |reports| reports.len() == 2);
+        let cancelled = report(&reports, 3, 1);
+        assert_eq!(
+            cancelled.phase,
+            Phase::Terminal(Err(InvokeError::Control(ControlExit::Cancelled)))
+        );
+        assert_eq!(cancelled.receipt, None);
+        assert_eq!(cancelled.remaining_steps, SUFFIX_STEPS);
+        cancel_a.cancel();
+        collect_until(pool, &mut reports, |reports| reports.len() == 4);
+        assert_eq!(report(&reports, 1, 1).receipt, Some(Receipt::Unknown));
+        assert_eq!(report(&reports, 1, 2).phase, Phase::Terminal(Ok(21)));
+        b.open.store(true, Ordering::Release);
+        collect_until(pool, &mut reports, |reports| reports.len() == 5);
+        assert_eq!(report(&reports, 2, 1).phase, Phase::Terminal(Ok(17)));
+        assert_eq!(report(&reports, 2, 1).remaining_steps, 0);
+        assert_eq!(report(&reports, 2, 1).receipt, Some(Receipt::Known));
+        assert!(!c.started.load(Ordering::Acquire));
+        assert!(pool.is_empty());
+    });
+}
+
+fn workload_for(mixed: bool, principal: u8, sequence: u64) -> (Workload, FakeWait) {
+    if mixed {
+        match (u64::from(principal) + sequence) % 4 {
+            0 => return (Workload::Mixed, FakeWait::Short),
+            1 => return (Workload::Mixed, FakeWait::Long),
+            _ => {}
+        }
+    }
+    (Workload::Pure, FakeWait::Short)
+}
+
+fn synthetic_job(mixed: bool, principal: u8, sequence: u64) -> Job {
+    let (workload, wait) = workload_for(mixed, principal, sequence);
+    let input = i64::try_from(sequence).unwrap() + i64::from(principal);
+    Job::new(principal, sequence, workload, input, wait)
+}
+
+// Closed-loop depth two per principal; exactly the same per-principal trace
+// in every model. Backpressure changes arrival timing, not the workloads.
+fn batch(pool: &mut Pool, mixed: bool, first: u64, per_principal: u64) -> Vec<Report> {
+    let end = first + per_principal;
+    let mut next = [first; PRINCIPALS];
+    for principal in 1..=PRINCIPALS as u8 {
+        let index = usize::from(principal - 1);
+        for _ in 0..2 {
+            pool.submit(synthetic_job(mixed, principal, next[index]))
+                .unwrap();
+            next[index] += 1;
+        }
+    }
+    let expected = usize::try_from(per_principal).unwrap() * PRINCIPALS;
+    let mut reports = Vec::with_capacity(expected);
+    let watchdog = Instant::now();
+    while reports.len() < expected {
+        let completed = pool.poll();
+        if completed.is_empty() {
+            thread::sleep(POLL);
+        }
+        for result in completed {
+            let principal = result.ticket.principal;
+            let sequence = result.ticket.sequence;
+            let input = i64::try_from(sequence).unwrap() + i64::from(principal);
+            let (workload, _) = workload_for(mixed, principal, sequence);
+            assert_eq!(result.phase, Phase::Terminal(Ok(input * 2 + OFFSET)));
+            assert_eq!(result.remaining_steps, 0);
+            let receipt = if workload == Workload::Mixed {
+                Some(Receipt::Known)
+            } else {
+                None
+            };
+            assert_eq!(result.receipt, receipt);
+            let index = usize::from(principal - 1);
+            if next[index] < end {
+                pool.submit(synthetic_job(mixed, principal, next[index]))
+                    .unwrap();
+                next[index] += 1;
+            }
+            reports.push(result);
+        }
+        assert!(watchdog.elapsed() < Duration::from_secs(30), "batch watchdog");
+    }
+    assert!(pool.is_empty());
+    reports.sort_by_key(|result| (result.ticket.principal, result.ticket.sequence));
+    for (index, result) in reports.iter().enumerate() {
+        let per = usize::try_from(per_principal).unwrap();
+        assert_eq!(usize::from(result.ticket.principal), index / per + 1);
+        assert_eq!(result.ticket.sequence, first + (index % per) as u64);
+    }
+    reports
+}
+
+#[test]
+fn all_variants_return_identical_closed_loop_mixed_results() {
+    let program = checked();
+    let fixture = Fixture::new(&program);
+    for model in [Model::A, Model::B, Model::C] {
+        with_model(&fixture, model, |pool| {
+            let reports = batch(pool, true, 1, 4);
+            assert_eq!(reports.len(), 16);
+        });
+    }
+}
+
+#[test]
+#[ignore = "E3 calibrated comparison process, called by the benchmark runner"]
+fn benchmark_process() {
+    let model = match std::env::var("ABS_E3_MODEL").unwrap().as_str() {
+        "A" => Model::A,
+        "B" => Model::B,
+        "C" => Model::C,
+        _ => panic!("unsupported model"),
+    };
+    let mixed = match std::env::var("ABS_E3_WORKLOAD").unwrap().as_str() {
+        "pure" => false,
+        "mixed" => true,
+        _ => panic!("unsupported workload"),
+    };
+    let program = checked();
+    let fixture = Fixture::new(&program);
+    with_model(&fixture, model, |pool| {
+        assert_eq!(batch(pool, mixed, 1, 6).len(), 24);
+        let start = Instant::now();
+        let reports = batch(pool, mixed, 7, 50);
+        let wall = start.elapsed().as_nanos();
+        for item in reports {
+            println!(
+                "E3|{}|{}|{}|{}|{}",
+                item.ticket.principal,
+                item.ticket.sequence,
+                item.latency_ns,
+                item.worker_ns,
+                item.io_ns
+            );
+        }
+        println!("E3WALL|{wall}");
+        for sequence in 57..61 {
+            let gate = Arc::new(Gate::default());
+            let mut job = Job::gated(1, gate.clone());
+            job.request.ticket.sequence = sequence;
+            let token = job.request.token.clone();
+            pool.submit(job).unwrap();
+            let mut reports = Vec::new();
+            collect_until(pool, &mut reports, |_| gate.started.load(Ordering::Acquire));
+            assert!(reports.is_empty());
+            let start = Instant::now();
+            token.cancel();
+            collect_until(pool, &mut reports, |reports| reports.len() == 1);
+            let elapsed = start.elapsed().as_nanos();
+            let result = &reports[0];
+            assert_eq!(
+                result.phase,
+                Phase::Terminal(Err(InvokeError::Control(ControlExit::Cancelled)))
+            );
+            assert_eq!(result.receipt, Some(Receipt::Unknown));
+            assert_eq!(result.remaining_steps, SUFFIX_STEPS);
+            println!("E3CANCEL|{elapsed}");
+        }
     });
 }
