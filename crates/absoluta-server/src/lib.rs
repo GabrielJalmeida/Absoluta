@@ -244,9 +244,14 @@ impl<'program> Gateway<'program> {
             .map_err(|_| DispatchError::Internal)?;
         let runtime = RuntimeLimits::default();
         let control = InvocationControl::new(token.clone(), deadline);
-        let arguments =
-            decode_arguments(entry.contract(), request.body, self.codec, runtime, &control)
-                .map_err(input_error)?;
+        let arguments = decode_arguments(
+            entry.contract(),
+            request.body,
+            self.codec,
+            runtime,
+            &control,
+        )
+        .map_err(input_error)?;
         let value = self
             .bundle
             .invoke_controlled(
