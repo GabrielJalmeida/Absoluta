@@ -6,7 +6,8 @@ use absoluta_core::backend_codec::CodecLimits;
 use absoluta_core::backend_control::{CancellationToken, ControlExit};
 use absoluta_core::backend_invoke::InvokeError;
 use absoluta_core::{
-    CheckedProgram, FileId, SourceFile, check_program, lower_program, parse_program, resolve_program,
+    CheckedProgram, FileId, SourceFile, check_program, lower_program, parse_program,
+    resolve_program,
 };
 use absoluta_server::{
     BootError, DispatchError, Gateway, Lifecycle, Method, Reply, Request, RouteSpec,
@@ -223,7 +224,10 @@ fn strict_codec_errors_are_redacted_and_next_invocation_recovers() {
         );
     }
     assert_eq!(
-        send(&mut gateway, request(Method::Post, "/fail", b"[9223372036854775807]")),
+        send(
+            &mut gateway,
+            request(Method::Post, "/fail", b"[9223372036854775807]")
+        ),
         Err(DispatchError::ExecutionFailed)
     );
     assert_eq!(
@@ -266,12 +270,20 @@ fn control_and_lifecycle_refuse_new_work_without_resetting_deadline() {
     let token = CancellationToken::new();
     let deadline = Instant::now();
     assert_eq!(
-        gateway.dispatch(request(Method::Post, "/multiply", b"[6,7]"), &token, deadline),
+        gateway.dispatch(
+            request(Method::Post, "/multiply", b"[6,7]"),
+            &token,
+            deadline
+        ),
         Err(DispatchError::Control(ControlExit::DeadlineExceeded))
     );
     token.cancel();
     assert_eq!(
-        gateway.dispatch(request(Method::Post, "/multiply", b"[6,7]"), &token, deadline),
+        gateway.dispatch(
+            request(Method::Post, "/multiply", b"[6,7]"),
+            &token,
+            deadline
+        ),
         Err(DispatchError::Control(ControlExit::Cancelled))
     );
     assert_eq!(gateway.lifecycle(), Lifecycle::Ready);
