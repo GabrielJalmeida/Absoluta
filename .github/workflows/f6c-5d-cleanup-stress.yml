@@ -1,0 +1,42 @@
+name: F6c.5d temporary Windows cleanup stress probe
+on:
+  push:
+    branches: [f6c-5d-windows-cleanup-probe]
+permissions:
+  contents: read
+jobs:
+  settle:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Build locked synthetic workers
+        run: |
+          cargo fetch --locked
+          cargo build -p absoluta-core --example backend_process_worker --example backend_resource_worker --release --locked --offline
+      - name: Four targeted accounting regressions and actual resource tests
+        run: python -B -m unittest discover -s scripts/ci -p test_backend_resource_probe.py -v
+      - name: Five independent real Windows admission and tenant repetitions
+        run: |
+          failed=0
+          for i in 1 2 3 4 5; do
+            echo "E4.4c repetition $i"
+            if ! python -B scripts/ci/backend_admission_probe.py --output "$RUNNER_TEMP/windows-cleanup-stress/admission-$i.json"; then failed=1; fi
+            echo "E4.4d repetition $i"
+            if ! python -B scripts/ci/backend_tenant_admission_probe.py --output "$RUNNER_TEMP/windows-cleanup-stress/tenant-$i.json"; then failed=1; fi
+          done
+          exit "$failed"
+      - name: Retain all stress evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-cleanup-stress
+          path: ${{ runner.temp }}/windows-cleanup-stress/
+          if-no-files-found: warn
+          retention-days: 14
