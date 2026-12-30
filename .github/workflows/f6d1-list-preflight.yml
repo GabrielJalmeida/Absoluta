@@ -1,0 +1,41 @@
+name: F6d.1 list contracts preflight
+on:
+  push:
+    branches: [f6d1-list-preflight]
+permissions:
+  contents: read
+jobs:
+  list:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          rustup show active-toolchain
+          rustup component add rustfmt clippy
+          cargo fetch --locked
+      - name: Format and fingerprint
+        shell: bash
+        run: |
+          cargo fmt --all
+          git --no-pager diff -- crates/absoluta-core/src/backend_compound.rs crates/absoluta-core/src/backend_contract.rs crates/absoluta-core/src/lib.rs crates/absoluta-core/src/interpreter.rs crates/absoluta-core/src/backend_codec.rs crates/absoluta-core/src/backend_codec/compound.rs crates/absoluta-core/tests/backend_compound.rs
+          python -c "import hashlib,pathlib; [print(p,hashlib.sha256(pathlib.Path(p).read_bytes().replace(bytes([13,10]),bytes([10]))).hexdigest()) for p in ["crates/absoluta-core/src/backend_compound.rs","crates/absoluta-core/src/backend_contract.rs","crates/absoluta-core/src/lib.rs","crates/absoluta-core/src/interpreter.rs","crates/absoluta-core/src/backend_codec.rs","crates/absoluta-core/src/backend_codec/compound.rs","crates/absoluta-core/tests/backend_compound.rs"]]"
+          cargo fmt --all -- --check
+      - name: Targeted debug tests
+        run: cargo test -p absoluta-core --test backend_compound --locked --offline
+      - name: Clippy preview and existing contracts
+        run: cargo clippy -p absoluta-core --test backend_compound --test backend_invoke --test backend_codec --locked --offline -- -D warnings
+      - name: Scalar regression and F6d characterization
+        run: cargo test -p absoluta-core --test backend_invoke --test backend_codec --test f6d_type_baseline --locked --offline
+      - name: Release list tests
+        run: cargo test -p absoluta-core --test backend_compound --release --locked --offline
+      - name: Experimental list tests
+        run: cargo test -p absoluta-core --test backend_compound --features experimental-files --locked --offline
+      - name: Experimental release list tests
+        run: cargo test -p absoluta-core --test backend_compound --features experimental-files --release --locked --offline
