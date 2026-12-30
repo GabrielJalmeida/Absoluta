@@ -1,5 +1,7 @@
 # F4a — Funções próprias: superfície, semântica e execução
 
+**Adendo F6d.1a.2 (30/12/2026):** autor aprovou `list int numeros = []` e `list int` nas assinaturas; ver [anotações explícitas](backend/F6D_1_EXPLICIT_LISTS.md). Preservar o recorte F4a e anotações antigas; a ampliação depende do gate técnico posterior. O texto abaixo documenta o checkpoint histórico.
+
 > Registro histórico do subcheckpoint. Em 25/12/2026, RF06 e o gate técnico local F4a foram aprovados (454 testes debug/release offline); consultar [STATE.md](STATE.md) e [F4a_RF06.md](F4a_RF06.md) para o estado atualizado.
 
 Data: 21/12/2026. Estado: frontend, resolver, checker e execução de funções validados no Windows com 384 testes aprovados, cargo check e Clippy; executável instalado e functions.abs executado. A extensão Float e ask foram validadas posteriormente, totalizando 444 testes debug (ver os documentos respectivos). F4a não encerrada.

@@ -1,5 +1,7 @@
 # F4a — Listas homogêneas e tipos explícitos
 
+**Adendo F6d.1a.2 (30/12/2026):** autor aprovou `list int numeros = []` e `list int` nas assinaturas; ver [anotações explícitas](backend/F6D_1_EXPLICIT_LISTS.md). Preservar o recorte F4a e anotações antigas; a ampliação depende do gate técnico posterior. O texto abaixo documenta o checkpoint histórico.
+
 > Registro histórico do subcheckpoint. Em 25/12/2026, RF06 e o gate técnico local F4a foram aprovados (454 testes debug/release offline); consultar [STATE.md](STATE.md) e [F4a_RF06.md](F4a_RF06.md) para o estado atualizado.
 
 Estado: controle de fluxo, listas, len, for, interpolação, indexação e alteração de elementos verificados no Windows com 313 testes em debug, cargo check e Clippy. Executável instalado em release e indexing.abs executado com saída esperada. Testes completos em release e fechamento formal de F4a ainda pendentes.

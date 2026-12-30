@@ -8,7 +8,7 @@ use crate::resolve::{
     ResolvedStmt, ResolvedStmtKind, ResolvedTableEquality, ResolvedTableFilter, SlotId,
 };
 use crate::source::Span;
-use crate::syntax::{BinaryOp, ColumnDecl, ScalarType, TextPart, UnaryOp};
+use crate::syntax::{BinaryOp, ColumnDecl, ScalarType, TextPart, TypeAnnotation, UnaryOp};
 use crate::table::{ColumnSpec, MAX_COLUMNS, MAX_SCHEMAS, Schema, SchemaId, Separator, identifier};
 use crate::types::Type;
 
@@ -557,17 +557,18 @@ impl TypeChecker<'_> {
                     AssignmentKind::Create => None,
                     AssignmentKind::Update => Some(self.slot_type(slot, name_span)?),
                 };
-                let context = existing_type.and_then(Type::list_element).or(annotation);
+                let context = existing_type
+                    .and_then(Type::list_element)
+                    .or(annotation.map(TypeAnnotation::element));
                 let value = self.check_binding_value(value, context)?;
 
                 if let Some(expected) = annotation
-                    && value.ty.as_scalar() != Some(expected)
-                    && value.ty.list_element() != Some(expected)
+                    && !value.ty.accepts_binding_annotation(expected)
                 {
                     return Err(type_error(
                         format!(
                             "type annotation {} does not match {}",
-                            Type::from_scalar(expected).as_str(),
+                            Type::from_annotation(expected).as_str(),
                             value.ty.as_str()
                         ),
                         value.span,

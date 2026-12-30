@@ -1,4 +1,4 @@
-use crate::syntax::{BinaryOp, ScalarType, UnaryOp};
+use crate::syntax::{BinaryOp, ScalarType, TypeAnnotation, UnaryOp};
 use crate::table::SchemaId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +41,22 @@ impl Type {
             Self::List(ScalarType::Bool) => "List<Bool>",
             Self::Table(_) => "Table",
             Self::Document => "Document",
+        }
+    }
+
+    pub(crate) fn from_annotation(annotation: TypeAnnotation) -> Self {
+        match annotation {
+            TypeAnnotation::Scalar(scalar) => Self::from_scalar(scalar),
+            TypeAnnotation::List(element) => Self::List(element),
+        }
+    }
+
+    pub(crate) fn accepts_binding_annotation(self, annotation: TypeAnnotation) -> bool {
+        match annotation {
+            TypeAnnotation::Scalar(element) => {
+                self.as_scalar() == Some(element) || self.list_element() == Some(element)
+            }
+            TypeAnnotation::List(element) => self == Self::List(element),
         }
     }
 

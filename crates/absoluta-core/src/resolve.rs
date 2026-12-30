@@ -6,7 +6,9 @@ use crate::lower::{
     LoweredExpr, LoweredExprKind, LoweredFunction, LoweredProgram, LoweredStmt, LoweredStmtKind,
 };
 use crate::source::Span;
-use crate::syntax::{BinaryOp, ColumnDecl, NamedArgument, ScalarType, TextPart, UnaryOp};
+use crate::syntax::{
+    BinaryOp, ColumnDecl, NamedArgument, ScalarType, TextPart, TypeAnnotation, UnaryOp,
+};
 use crate::table::{MAX_SCHEMAS, Schema, SchemaId, Separator};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,7 +59,7 @@ pub struct ResolvedParameter {
     pub name: String,
     pub name_span: Span,
     pub slot: SlotId,
-    pub annotation: Option<ScalarType>,
+    pub annotation: Option<TypeAnnotation>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -66,7 +68,7 @@ pub struct ResolvedFunction {
     pub name: String,
     pub name_span: Span,
     pub parameters: Vec<ResolvedParameter>,
-    pub return_type: Option<ScalarType>,
+    pub return_type: Option<TypeAnnotation>,
     pub body: Vec<ResolvedStmt>,
     // Independent frame slot space: parameters occupy the first slots.
     pub slot_count: usize,
@@ -91,7 +93,7 @@ pub enum ResolvedStmtKind {
     Return(Option<Box<ResolvedExpr>>),
 
     Assignment {
-        annotation: Option<ScalarType>,
+        annotation: Option<TypeAnnotation>,
         slot: SlotId,
         action: AssignmentKind,
         name_span: Span,
@@ -1437,9 +1439,12 @@ mod tests {
         assert_eq!(program.functions[0].parameters[0].annotation, None);
         assert_eq!(
             program.functions[1].parameters[0].annotation,
-            Some(ScalarType::Int)
+            Some(TypeAnnotation::Scalar(ScalarType::Int))
         );
-        assert_eq!(program.functions[1].return_type, Some(ScalarType::Int));
+        assert_eq!(
+            program.functions[1].return_type,
+            Some(TypeAnnotation::Scalar(ScalarType::Int))
+        );
 
         let ResolvedStmtKind::Assignment { value, .. } = &program.statements[1].kind else {
             panic!("expected assignment");
@@ -1662,7 +1667,7 @@ mod tests {
         else {
             panic!("expected assignment");
         };
-        assert_eq!(*annotation, Some(ScalarType::Float));
+        assert_eq!(*annotation, Some(TypeAnnotation::Scalar(ScalarType::Float)));
         assert_eq!(value.kind, ResolvedExprKind::Float("12.50".into()));
     }
 

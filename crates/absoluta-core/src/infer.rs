@@ -10,7 +10,7 @@ use crate::resolve::{
     ResolvedStmtKind, SlotId,
 };
 use crate::source::Span;
-use crate::syntax::{BinaryOp, ScalarType, TextPart, UnaryOp};
+use crate::syntax::{BinaryOp, ScalarType, TextPart, TypeAnnotation, UnaryOp};
 use crate::types::Type;
 
 type Var = usize;
@@ -526,13 +526,14 @@ impl Graph {
                     let target = frame.slot(*slot, *name_span)?;
                     let value_id = self.expression(value, frame, functions)?;
                     if let Some(annotation) = annotation {
-                        let scalar = domain(Type::from_scalar(*annotation));
-                        self.require(
-                            target,
-                            scalar | (scalar << LIST_SHIFT),
-                            *name_span,
-                            "incompatible type annotation",
-                        )?;
+                        let allowed = match annotation {
+                            TypeAnnotation::Scalar(element) => {
+                                let scalar = domain(Type::from_scalar(*element));
+                                scalar | (scalar << LIST_SHIFT)
+                            }
+                            TypeAnnotation::List(element) => domain(Type::List(*element)),
+                        };
+                        self.require(target, allowed, *name_span, "incompatible type annotation")?;
                     }
                     self.equal(
                         target,
@@ -648,7 +649,7 @@ pub(super) fn infer_signatures(program: &ResolvedProgram) -> Result<Vec<Signatur
         let result = graph.variable(
             function
                 .return_type
-                .map_or(ALL, |ty| domain(Type::from_scalar(ty))),
+                .map_or(ALL, |ty| domain(Type::from_annotation(ty))),
         );
         let frame = graph.frame(function.slot_count, Some(result));
         let mut parameters = Vec::with_capacity(function.parameters.len());
@@ -657,7 +658,7 @@ pub(super) fn infer_signatures(program: &ResolvedProgram) -> Result<Vec<Signatur
             if let Some(ty) = parameter.annotation {
                 graph.require(
                     var,
-                    domain(Type::from_scalar(ty)),
+                    domain(Type::from_annotation(ty)),
                     parameter.name_span,
                     "invalid parameter annotation",
                 )?;
