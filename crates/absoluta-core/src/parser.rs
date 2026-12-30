@@ -3,7 +3,7 @@ use crate::lexer::lex;
 use crate::source::{SourceFile, Span};
 use crate::syntax::{
     BinaryOp, CallStyle, ColumnDecl, Expr, ExprKind, FunctionDecl, NamedArgument, Parameter,
-    Program, ScalarType, Stmt, StmtKind, TextPart, UnaryOp,
+    Program, ScalarType, Stmt, StmtKind, TextPart, TypeAnnotation, UnaryOp,
 };
 use crate::token::{Token, TokenKind};
 
@@ -199,6 +199,25 @@ impl Parser<'_> {
         })
     }
 
+    // Contextual type prefix: 'list' remains a normal identifier outside
+    // typed declarations. Only existing homogeneous scalar lists enter here.
+    fn signature_annotation(&mut self, first: Token) -> Result<TypeAnnotation, Diagnostic> {
+        let text = self.token_text(first)?;
+        if text == "list" {
+            let element = self.expect_token(TokenKind::Identifier, "expected list element type")?;
+            let element = ScalarType::from_keyword(&self.token_text(element)?).ok_or_else(|| {
+                syntax_error("expected list element type: int, float, text or bool", element.span)
+            })?;
+            Ok(TypeAnnotation::List(element))
+        } else {
+            ScalarType::from_keyword(&text)
+                .map(TypeAnnotation::Scalar)
+                .ok_or_else(|| {
+                    syntax_error("expected type: int, float, text, bool or list followed by an element type", first.span)
+                })
+        }
+    }
+
     fn function_declaration(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
         let first = self.expect_token(TokenKind::Fn, "expected 'fn'")?;
         if depth != 0 || self.function_mode.is_some() {
@@ -225,16 +244,11 @@ impl Parser<'_> {
                     ));
                 }
 
-                let first_text = self.token_text(first_parameter)?;
                 self.skip_newlines()?;
                 let (parameter, annotation) = if self.peek()?.kind == TokenKind::Identifier {
-                    let annotation = ScalarType::from_keyword(&first_text).ok_or_else(|| {
-                        syntax_error(
-                            "expected parameter type: int, float, text or bool",
-                            first_parameter.span,
-                        )
-                    })?;
-                    let parameter = self.advance()?;
+                    let annotation = self.signature_annotation(first_parameter)?;
+                    self.skip_newlines()?;
+                    let parameter = self.expect_token(TokenKind::Identifier, "expected parameter name after type")?;
                     (parameter, Some(annotation))
                 } else {
                     (first_parameter, None)
@@ -273,11 +287,7 @@ impl Parser<'_> {
         let return_type = if self.peek()?.kind == TokenKind::Arrow {
             self.advance()?;
             let token = self.expect_token(TokenKind::Identifier, "expected return type")?;
-            Some(
-                ScalarType::from_keyword(&self.token_text(token)?).ok_or_else(|| {
-                    syntax_error("expected return type: int, float, text or bool", token.span)
-                })?,
-            )
+            Some(self.signature_annotation(token)?)
         } else {
             None
         };
@@ -1098,8 +1108,16 @@ impl Parser<'_> {
             });
         }
 
-        // Type prefixes are contextual: only a type followed by NAME =.
-        let annotation = if self
+        // Type prefixes are contextual: a scalar followed by NAME =, or
+        // list ELEMENT NAME =. No change to the legacy NAME = grammar.
+        let explicit_list = self.contextual_at(0, "list")
+            && self.tokens.get(self.cursor + 1).is_some_and(|token| token.kind == TokenKind::Identifier)
+            && self.tokens.get(self.cursor + 2).is_some_and(|token| token.kind == TokenKind::Identifier)
+            && self.tokens.get(self.cursor + 3).is_some_and(|token| token.kind == TokenKind::Assign);
+        let annotation = if explicit_list {
+            self.advance()?;
+            Some(self.signature_annotation(first)?)
+        } else if self
             .peek_next()
             .is_some_and(|token| token.kind == TokenKind::Identifier)
             && self
@@ -1107,14 +1125,15 @@ impl Parser<'_> {
                 .get(self.cursor + 2)
                 .is_some_and(|token| token.kind == TokenKind::Assign)
         {
-            ScalarType::from_keyword(&self.token_text(first)?)
+            let annotation = ScalarType::from_keyword(&self.token_text(first)?)
+                .map(TypeAnnotation::Scalar);
+            if annotation.is_some() {
+                self.advance()?;
+            }
+            annotation
         } else {
             None
         };
-
-        if annotation.is_some() {
-            self.advance()?;
-        }
 
         if self
             .peek_next()
@@ -2567,7 +2586,7 @@ mod tests {
             else {
                 panic!("expected binding");
             };
-            assert_eq!(*annotation, Some(expected));
+            assert_eq!(*annotation, Some(TypeAnnotation::Scalar(expected)));
             assert_eq!(name, "valores");
             assert_eq!(name_span.start_byte(), keyword.len() + 1);
             assert_eq!(program.statements[0].span.start_byte(), 0);
@@ -2962,9 +2981,9 @@ mod tests {
         let StmtKind::Function(function) = &program.statements[0].kind else {
             panic!("expected function");
         };
-        assert_eq!(function.return_type, Some(ScalarType::Int));
-        assert_eq!(function.parameters[0].annotation, Some(ScalarType::Int));
-        assert_eq!(function.parameters[1].annotation, Some(ScalarType::Int));
+        assert_eq!(function.return_type, Some(TypeAnnotation::Scalar(ScalarType::Int)));
+        assert_eq!(function.parameters[0].annotation, Some(TypeAnnotation::Scalar(ScalarType::Int)));
+        assert_eq!(function.parameters[1].annotation, Some(TypeAnnotation::Scalar(ScalarType::Int)));
         assert_eq!(function.parameters[0].name, "a");
         let StmtKind::ImplicitReturn(value) = &function.body[0].kind else {
             panic!("expected implicit return");
@@ -3025,9 +3044,9 @@ mod tests {
         let StmtKind::Function(function) = &program.statements[0].kind else {
             panic!("expected function");
         };
-        assert_eq!(function.parameters[0].annotation, Some(ScalarType::Text));
-        assert_eq!(function.parameters[1].annotation, Some(ScalarType::Bool));
-        assert_eq!(function.return_type, Some(ScalarType::Text));
+        assert_eq!(function.parameters[0].annotation, Some(TypeAnnotation::Scalar(ScalarType::Text)));
+        assert_eq!(function.parameters[1].annotation, Some(TypeAnnotation::Scalar(ScalarType::Bool)));
+        assert_eq!(function.return_type, Some(TypeAnnotation::Scalar(ScalarType::Text)));
         let StmtKind::Function(oi) = &program.statements[1].kind else {
             panic!("expected function");
         };
@@ -3156,7 +3175,7 @@ mod tests {
         else {
             panic!("expected binding");
         };
-        assert_eq!(*annotation, Some(ScalarType::Float));
+        assert_eq!(*annotation, Some(TypeAnnotation::Scalar(ScalarType::Float)));
         let ExprKind::Unary { op, operand } = &value.kind else {
             panic!("expected negation");
         };
@@ -3168,7 +3187,7 @@ mod tests {
         else {
             panic!("expected binding");
         };
-        assert_eq!(*annotation, Some(ScalarType::Float));
+        assert_eq!(*annotation, Some(TypeAnnotation::Scalar(ScalarType::Float)));
         let ExprKind::List(items) = &value.kind else {
             panic!("expected list");
         };

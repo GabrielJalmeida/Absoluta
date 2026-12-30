@@ -1,7 +1,7 @@
 use crate::source::Span;
 use crate::syntax::{
     BinaryOp, ColumnDecl, Expr, ExprKind, NamedArgument, Parameter, Program, ScalarType, Stmt,
-    StmtKind, TextPart, UnaryOp,
+    StmtKind, TextPart, TypeAnnotation, UnaryOp,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -20,7 +20,7 @@ pub struct LoweredFunction {
     pub name: String,
     pub name_span: Span,
     pub parameters: Vec<Parameter>,
-    pub return_type: Option<ScalarType>,
+    pub return_type: Option<TypeAnnotation>,
     pub body: Vec<LoweredStmt>,
 }
 
@@ -36,7 +36,7 @@ pub enum LoweredStmtKind {
     Return(Option<Box<LoweredExpr>>),
 
     Binding {
-        annotation: Option<ScalarType>,
+        annotation: Option<TypeAnnotation>,
         name: String,
         name_span: Span,
         value: LoweredExpr,

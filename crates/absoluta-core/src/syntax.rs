@@ -20,6 +20,23 @@ impl ScalarType {
     }
 }
 
+/// A surface annotation, not an expanded runtime type universe. Scalar
+/// binding annotations retain the legacy scalar-or-list context in the
+/// checker. An explicit List annotation always denotes a list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TypeAnnotation {
+    Scalar(ScalarType),
+    List(ScalarType),
+}
+
+impl TypeAnnotation {
+    pub(crate) fn element(self) -> ScalarType {
+        match self {
+            Self::Scalar(element) | Self::List(element) => element,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BinaryOp {
     Add,
@@ -131,7 +148,7 @@ pub struct Stmt {
 pub struct Parameter {
     pub name: String,
     pub name_span: Span,
-    pub annotation: Option<ScalarType>,
+    pub annotation: Option<TypeAnnotation>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -139,7 +156,7 @@ pub struct FunctionDecl {
     pub name: String,
     pub name_span: Span,
     pub parameters: Vec<Parameter>,
-    pub return_type: Option<ScalarType>,
+    pub return_type: Option<TypeAnnotation>,
     pub body: Vec<Stmt>,
 }
 
@@ -209,7 +226,7 @@ pub enum StmtKind {
     ImplicitReturn(Box<Expr>),
 
     Binding {
-        annotation: Option<ScalarType>,
+        annotation: Option<TypeAnnotation>,
         name: String,
         name_span: Span,
         value: Expr,
