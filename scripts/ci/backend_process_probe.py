@@ -84,14 +84,21 @@ class Writer:
             self.done.set()
 
 
+class AdmissionRejected(Exception):
+    """A trusted pre-input admission callback failed."""
+
+
 def supervise(command, body, deadline, cancel, *, response_limit=MAX_RESPONSE,
-              first_output=None):
+              first_output=None, admission=None):
     """Run one trusted direct child; return bytes only after clean completion.
 
     The caller supplies an absolute parent monotonic deadline (before spawn).
     Spawn/kill can themselves block; cleanup is a separate bounded wait.
     Only the response buffer, not interpreter/OS/pipe memory, is bounded here.
     The trusted worker must not spawn descendants or transfer pipe handles.
+    Optional admission is an operator-only callback run after spawn and
+    before any input is sent. The worker must wait for input before work;
+    this does not constrain initialization before admission.
     """
     started = time.monotonic_ns()
     if not isinstance(body, bytes) or type(response_limit) is not int or response_limit < 0:
@@ -132,35 +139,46 @@ def supervise(command, body, deadline, cancel, *, response_limit=MAX_RESPONSE,
     exit_code = None
     reaped = False
     try:
-        reader = Reader(child.stdout, limit, first_output)
-        writer = Writer(child.stdin, body)
-        threads[0] = threading.Thread(target=reader.run, daemon=True)
-        threads[1] = threading.Thread(target=writer.run, daemon=True)
-        for index, worker in enumerate(threads):
-            worker.start()
-            started_flags[index] = True
-        while True:
-            reason = stopped()
-            if reason is not None:
-                status = reason
-                break
-            if reader.overflow.is_set():
-                status = "output_limit"
-                break
-            if reader.failed.is_set():
-                status = "output_io"
-                break
-            code = child.poll()
-            if code is not None and code != 0:
-                status = "worker_failed"
-                break
-            if writer.failed.is_set():
-                status = "input_io"
-                break
-            if code == 0 and reader.done.is_set() and writer.done.is_set():
-                status = "ok"
-                break
-            time.sleep(max(0.0, min(POLL, deadline - time.monotonic())))
+        if admission is not None:
+            try:
+                admission(child)
+            except Exception:
+                raise AdmissionRejected from None
+        reason = stopped()
+        if reason is not None:
+            status = reason
+        else:
+            reader = Reader(child.stdout, limit, first_output)
+            writer = Writer(child.stdin, body)
+            threads[0] = threading.Thread(target=reader.run, daemon=True)
+            threads[1] = threading.Thread(target=writer.run, daemon=True)
+            for index, worker in enumerate(threads):
+                worker.start()
+                started_flags[index] = True
+            while True:
+                reason = stopped()
+                if reason is not None:
+                    status = reason
+                    break
+                if reader.overflow.is_set():
+                    status = "output_limit"
+                    break
+                if reader.failed.is_set():
+                    status = "output_io"
+                    break
+                code = child.poll()
+                if code is not None and code != 0:
+                    status = "worker_failed"
+                    break
+                if writer.failed.is_set():
+                    status = "input_io"
+                    break
+                if code == 0 and reader.done.is_set() and writer.done.is_set():
+                    status = "ok"
+                    break
+                time.sleep(max(0.0, min(POLL, deadline - time.monotonic())))
+    except AdmissionRejected:
+        status = "admission_failed"
     except (OSError, RuntimeError, ValueError, MemoryError):
         status = "supervisor_failed"
     finally:

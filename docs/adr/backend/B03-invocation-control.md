@@ -1,6 +1,6 @@
 # B03 — Controle e execução limitada
 
-**Status: F6c.3a / E4 integrada no PR #27; F6c.3b integrada no PR #28; F6c.3c / E5a.1 integrada no PR #29; F6c.3d / E5a.2 integrada no PR #30; F6c.3e / E4.1 integrada no PR #31; F6c.3f / E4.2a integrada no PR #32; F6c.3g / E4.2b integrada no PR #33; F6c.3h / E4.3a integrada no PR #34; F6c.3i / E4.3b integrada no PR #35; F6c.3j / E4.4a em validação.** 30/12/2026.
+**Status: F6c.3a / E4 integrada no PR #27; F6c.3b integrada no PR #28; F6c.3c / E5a.1 integrada no PR #29; F6c.3d / E5a.2 integrada no PR #30; F6c.3e / E4.1 integrada no PR #31; F6c.3f / E4.2a integrada no PR #32; F6c.3g / E4.2b integrada no PR #33; F6c.3h / E4.3a integrada no PR #34; F6c.3i / E4.3b integrada no PR #35; F6c.3j / E4.4a integrada no PR #36; F6c.3k / E4.4b em validação.** 30/12/2026.
 Não homologa API pública, scheduler, I/O, quotas globais nem isolamento.
 Base: `8a95c556`. [Relatório de controle](../../backend/F6C_3A_INVOCATION_CONTROL.md).
 [Ledger lógico e relatório de uso](../../backend/F6C_3B_BUDGET_LEDGER.md).
@@ -12,6 +12,7 @@ Base: `8a95c556`. [Relatório de controle](../../backend/F6C_3A_INVOCATION_CONTR
 [Codec escalar E4.3a e resultados E4.2b](../../backend/F6C_3H_SCALAR_JSON_CODEC.md).
 [Protocolo E4.3b de perfil do codec](../../backend/F6C_3I_CODEC_PROFILE.md).
 [Ciclo de vida do filho direto E4.4a](../../backend/F6C_3J_PROCESS_LIFECYCLE.md).
+[Quotas de recursos do SO E4.4b](../../backend/F6C_3K_OS_RESOURCE_PROBE.md).
 
 ## Problema
 
@@ -133,6 +134,22 @@ quota RSS/CPU, Job Object/cgroup, isolamento de autoridade ou
 garantia de wall-clock, e falha de cleanup explícita. Não define
 executor de produção. G3a aberto; contenção de recursos do SO
 e comparação E3 ainda pendentes.
+
+E4.4a integrada; [resultados conferidos](../../backend/evidence/E4_4A_RESULTS.json)
+16/16 cenários e filhos recolhidos, Linux/Windows. Não extrapolar para sandbox.
+
+## E4.4b — Quotas de recursos do SO
+
+Admissão confiável antes de enviar input ao worker bloqueado; falha
+impede trabalho e recolhe filho. Linux prlimit de espaço de
+endereçamento e CPU (não elevar herdados, core dump zero no teste
+CPU); Windows x64 Job Object próprio de commit e CPU user-time,
+readback e contabilidade. Teto experimental memória 96 MiB,
+CPU Linux soft 1/hard 2 s, Windows user 1 s. Sem equivalência
+RSS, CPU rate ou wall-clock. Pares com controle não limitado por
+esta PoC, carga abaixo/acima e recuperação real com ambas quotas.
+Não cobre startup pré-admissão, árvores, quotas agregadas,
+privilégios/filesystem/rede, nem sandbox; G3a aberto.
 
 ## Próximas evidências
 
