@@ -90,8 +90,14 @@ fn integer_extremes_and_numeric_tokens_are_not_coerced() {
     ] {
         assert_eq!(decode(&int, raw), Ok(vec![ScalarValue::Int(n)]));
     }
-    for raw in [b"[9223372036854775808]".as_slice(), b"[-9223372036854775809]"] {
-        assert_eq!(decode(&int, raw), Err(CodecError::IntegerRange { index: 0 }));
+    for raw in [
+        b"[9223372036854775808]".as_slice(),
+        b"[-9223372036854775809]",
+    ] {
+        assert_eq!(
+            decode(&int, raw),
+            Err(CodecError::IntegerRange { index: 0 })
+        );
     }
     assert_eq!(
         decode(&int, b"[1.0]"),
@@ -176,7 +182,10 @@ fn rejects_nested_shapes_wrong_types_and_invalid_json() {
             expected: ScalarKind::Int,
         })
     );
-    assert_eq!(decode(&int, b"[]"), Err(CodecError::MissingArgument { index: 0 }));
+    assert_eq!(
+        decode(&int, b"[]"),
+        Err(CodecError::MissingArgument { index: 0 })
+    );
     assert_eq!(
         decode(&int, b"[1, 2]"),
         Err(CodecError::ExtraArgument { expected: 1 })
@@ -218,7 +227,10 @@ fn request_and_parameter_limits_apply_before_parsing_and_cannot_be_raised() {
         decode_arguments(
             &int,
             &vec![b' '; 64 * 1024 + 1],
-            CodecLimits { max_request_bytes: usize::MAX, ..codec },
+            CodecLimits {
+                max_request_bytes: usize::MAX,
+                ..codec
+            },
             limits,
             &control(),
         ),
@@ -228,7 +240,10 @@ fn request_and_parameter_limits_apply_before_parsing_and_cannot_be_raised() {
         decode_arguments(
             &contract(PAIR),
             b"not json",
-            CodecLimits { max_arguments: 1, ..CodecLimits::default() },
+            CodecLimits {
+                max_arguments: 1,
+                ..CodecLimits::default()
+            },
             limits,
             &control(),
         ),
@@ -247,20 +262,36 @@ fn decoded_utf8_budget_is_separate_from_encoded_body() {
     let codec = CodecLimits::default();
     assert_eq!(
         decode_arguments(&pair, br#"["\uD83E\uDDEA","a"]"#, codec, limits, &control()),
-        Ok(vec![ScalarValue::Text("🧪".into()), ScalarValue::Text("a".into())])
+        Ok(vec![
+            ScalarValue::Text("🧪".into()),
+            ScalarValue::Text("a".into())
+        ])
     );
     assert_eq!(
         decode_arguments(&pair, br#"["\uD83E\uDDEAa",""]"#, codec, limits, &control()),
         Err(CodecError::ArgumentTextLimit { index: 0, limit: 4 })
     );
     assert_eq!(
-        decode_arguments(&pair, br#"["\u00e9\u00e9","\u00e9"]"#, codec, limits, &control()),
+        decode_arguments(
+            &pair,
+            br#"["\u00e9\u00e9","\u00e9"]"#,
+            codec,
+            limits,
+            &control()
+        ),
         Err(CodecError::TotalArgumentTextLimit { index: 1, limit: 5 })
     );
-    let zero = RuntimeLimits { max_text_bytes: 0, max_total_text_bytes: 0, ..limits };
+    let zero = RuntimeLimits {
+        max_text_bytes: 0,
+        max_total_text_bytes: 0,
+        ..limits
+    };
     assert_eq!(
         decode_arguments(&pair, br#"["",""]"#, codec, zero, &control()),
-        Ok(vec![ScalarValue::Text(String::new()), ScalarValue::Text(String::new())])
+        Ok(vec![
+            ScalarValue::Text(String::new()),
+            ScalarValue::Text(String::new())
+        ])
     );
 }
 
@@ -274,7 +305,10 @@ fn unit_and_boolean_are_encoded_without_new_language_types() {
     );
     assert_eq!(encode(&unit, ScalarReturn::Unit), Ok(b"null".to_vec()));
     let boolean = contract("fn flag(bool n) -> bool:\n    n");
-    assert_eq!(decode(&boolean, b"[false]"), Ok(vec![ScalarValue::Bool(false)]));
+    assert_eq!(
+        decode(&boolean, b"[false]"),
+        Ok(vec![ScalarValue::Bool(false)])
+    );
     assert_eq!(
         encode(&boolean, ScalarReturn::Scalar(ScalarValue::Bool(true))),
         Ok(b"true".to_vec())
@@ -293,21 +327,38 @@ fn output_limits_include_quotes_and_escapes_and_never_return_partial_bytes() {
     let text = contract(TEXT);
     let value = ScalarReturn::Scalar(ScalarValue::Text("\n".into()));
     let limits = RuntimeLimits::default();
-    let codec = CodecLimits { max_response_bytes: 4, ..CodecLimits::default() };
+    let codec = CodecLimits {
+        max_response_bytes: 4,
+        ..CodecLimits::default()
+    };
     assert_eq!(
         encode_return(&text, &value, codec, limits, &control()),
         Ok(br#""\n""#.to_vec())
     );
     assert_eq!(
         encode_return(
-            &text, &value, CodecLimits { max_response_bytes: 3, ..codec }, limits, &control()
+            &text,
+            &value,
+            CodecLimits {
+                max_response_bytes: 3,
+                ..codec
+            },
+            limits,
+            &control()
         ),
         Err(CodecError::ResponseLimit { limit: 3 })
     );
     let value = ScalarReturn::Scalar(ScalarValue::Text("x".repeat(256 * 1024)));
     assert_eq!(
         encode_return(
-            &text, &value, CodecLimits { max_response_bytes: usize::MAX, ..codec }, limits, &control()
+            &text,
+            &value,
+            CodecLimits {
+                max_response_bytes: usize::MAX,
+                ..codec
+            },
+            limits,
+            &control()
         ),
         Err(CodecError::ResponseLimit { limit: 256 * 1024 })
     );
@@ -316,7 +367,10 @@ fn output_limits_include_quotes_and_escapes_and_never_return_partial_bytes() {
             &text,
             &ScalarReturn::Scalar(ScalarValue::Text("🧪".into())),
             CodecLimits::default(),
-            RuntimeLimits { max_total_text_bytes: 3, ..limits },
+            RuntimeLimits {
+                max_total_text_bytes: 3,
+                ..limits
+            },
             &control(),
         ),
         Err(CodecError::ReturnTextLimit { limit: 3 })
@@ -329,17 +383,32 @@ fn already_cancelled_or_expired_codec_cannot_return_data() {
     let token = CancellationToken::new();
     token.cancel();
     for (control, exit) in [
-        (InvocationControl::new(token, Instant::now()), ControlExit::Cancelled),
-        (InvocationControl::new(CancellationToken::new(), Instant::now()), ControlExit::DeadlineExceeded),
+        (
+            InvocationControl::new(token, Instant::now()),
+            ControlExit::Cancelled,
+        ),
+        (
+            InvocationControl::new(CancellationToken::new(), Instant::now()),
+            ControlExit::DeadlineExceeded,
+        ),
     ] {
         assert_eq!(
-            decode_arguments(&int, b"[1]", CodecLimits::default(), RuntimeLimits::default(), &control),
+            decode_arguments(
+                &int,
+                b"[1]",
+                CodecLimits::default(),
+                RuntimeLimits::default(),
+                &control
+            ),
             Err(CodecError::Control(exit))
         );
         assert_eq!(
             encode_return(
-                &int, &ScalarReturn::Scalar(ScalarValue::Int(1)), CodecLimits::default(),
-                RuntimeLimits::default(), &control,
+                &int,
+                &ScalarReturn::Scalar(ScalarValue::Int(1)),
+                CodecLimits::default(),
+                RuntimeLimits::default(),
+                &control,
             ),
             Err(CodecError::Control(exit))
         );
@@ -358,9 +427,13 @@ fn fixture_decode_invoke_encode_preserves_checked_bundle_and_typed_outcome() {
     let codec_control = InvocationControl::new(token.clone(), deadline);
     let limits = RuntimeLimits::default();
     let codec = CodecLimits::default();
-    let arguments = decode_arguments(entry.contract(), b"[6,7]", codec, limits, &codec_control).unwrap();
+    let arguments =
+        decode_arguments(entry.contract(), b"[6,7]", codec, limits, &codec_control).unwrap();
     let report = bundle.invoke_controlled_report(
-        &entry, arguments, limits, InvocationControl::new(token.clone(), deadline),
+        &entry,
+        arguments,
+        limits,
+        InvocationControl::new(token.clone(), deadline),
     );
     let result = report.outcome.unwrap();
     assert!(report.usage.is_some());
