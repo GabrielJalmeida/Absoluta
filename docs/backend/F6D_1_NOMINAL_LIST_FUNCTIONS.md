@@ -1,5 +1,7 @@
 # F6d.1h — Assinaturas de listas nominais e bindings de retorno
 
+**Estado verificado em 31/12/2026:** PR #60 integrado: merge `9fdeb1b`, CI 52966862061 (15/15), E3 52966862108 (2/2), distribuição 52966862092 (3/3); pós-merge verde. Veja o [checkpoint de retomada](F6D_HANDOFF_2026-12-31.md); referências a CI pendente abaixo são históricas.
+
 31/12/2026. Base PR #59 integrada à main `b45719b`, CI 15/15,
 E3 2/2, distribuição 3/3, pós-merge verdes. Autor aprovou estas duas formas.
 
