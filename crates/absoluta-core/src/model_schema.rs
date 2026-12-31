@@ -1,4 +1,4 @@
-//! Program-local model declarations. Schemas are not runtime types or effects.
+//! Program-local model declarations and nominal identities. Schemas grant no effects.
 
 use crate::{Diagnostic, DiagnosticCode, ModelDecl, ScalarType, Type};
 

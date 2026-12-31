@@ -34,6 +34,9 @@ const ALL: Domain = VALUE | UNIT;
 // function signatures. Exact schema identity is checked sequentially.
 const TABLE: Domain = 1 << 9;
 const DOCUMENT: Domain = 1 << 10;
+// Local nominal storage only; exact identity is checked sequentially.
+// Not a candidate for inferred signatures in this checkpoint.
+const MODEL: Domain = 1 << 11;
 
 fn domain(ty: Type) -> Domain {
     match ty {
@@ -45,6 +48,7 @@ fn domain(ty: Type) -> Domain {
         Type::List(element) => domain(Type::from_scalar(element)) << LIST_SHIFT,
         Type::Table(_) => TABLE,
         Type::Document => DOCUMENT,
+        Type::Model(_) => MODEL,
     }
 }
 
@@ -149,9 +153,9 @@ impl Graph {
 
     fn frame(&mut self, slot_count: usize, result: Option<Var>) -> Frame {
         let mask = if result.is_none() {
-            VALUE | TABLE | DOCUMENT
+            VALUE | TABLE | DOCUMENT | MODEL
         } else {
-            VALUE
+            VALUE | MODEL
         };
         Frame {
             slots: (0..slot_count).map(|_| self.variable(mask)).collect(),
@@ -396,6 +400,11 @@ impl Graph {
             ResolvedExprKind::Text(_) => self.variable(TEXT),
             ResolvedExprKind::Bool(_) => self.variable(BOOL),
             ResolvedExprKind::Variable(slot) => frame.slot(*slot, span)?,
+            ResolvedExprKind::ModelField(projection) => {
+                let model = frame.slot(projection.slot, span)?;
+                self.require(model, MODEL, span, "invalid model projection")?;
+                self.variable(domain(projection.ty))
+            }
             ResolvedExprKind::GuardedSlot(guard) => {
                 let flag = frame.slot(guard.flag, span)?;
                 self.require(flag, BOOL, span, "invalid wrapper flag")?;
@@ -547,21 +556,16 @@ impl Graph {
                     false
                 }
                 ResolvedStmtKind::ModelBinding(binding) => {
+                    let model = frame.slot(binding.slot, stmt.span)?;
+                    self.require(model, MODEL, stmt.span, "invalid model slot")?;
                     for field in &binding.fields {
-                        let target = frame.slot(field.slot, field.name_span)?;
                         let value = self.expression(&field.value, frame, functions)?;
                         self.require(
-                            target,
-                            domain(field.ty),
-                            field.name_span,
-                            "model field type mismatch",
-                        )?;
-                        self.equal(
-                            target,
                             value,
+                            domain(field.ty),
                             field.value.span,
                             "model initializer type mismatch",
-                        );
+                        )?;
                     }
                     false
                 }

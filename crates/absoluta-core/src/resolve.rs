@@ -89,18 +89,18 @@ pub struct ResolvedStmt {
     pub span: Span,
 }
 
-/// Local models own distinct field slots. The layout is nominal and lexically scoped;
-/// no whole-model argument, copy or return is admitted in this checkpoint.
+/// Local models occupy a single nominal slot, with checked declaration-order fields.
+/// No whole-model argument, copy or return is admitted in this checkpoint.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ResolvedModelBinding {
     pub model: ModelId,
+    pub slot: SlotId,
     pub fields: Vec<ResolvedModelField>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct ResolvedModelField {
     pub position: usize,
-    pub slot: SlotId,
     pub name_span: Span,
     pub ty: Type,
     pub value: ResolvedExpr,
@@ -118,6 +118,14 @@ pub struct ResolvedWrapperPayload {
     pub slot: SlotId,
     pub ty: Type,
     pub value: ResolvedExpr,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ModelProjection {
+    pub slot: SlotId,
+    pub model: ModelId,
+    pub position: usize,
+    pub ty: Type,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -216,6 +224,7 @@ pub enum ResolvedExprKind {
 
     Variable(SlotId),
     GuardedSlot(Box<GuardedSlot>),
+    ModelField(Box<ModelProjection>),
 
     Unary {
         op: UnaryOp,
@@ -268,7 +277,7 @@ enum LocalBinding {
     Value(SlotId),
     Model {
         schema: ModelId,
-        slots: Vec<SlotId>,
+        slot: SlotId,
     },
     Wrapper {
         kind: WrapperType,
@@ -1032,32 +1041,19 @@ impl<'a> Resolver<'a> {
                 Some(binding.name_span),
             ));
         }
-        let mut slots = vec![None; seen.len()];
         let mut fields = Vec::with_capacity(binding.fields.len());
         for (field, (position, ty)) in binding.fields.into_iter().zip(positions) {
             // The instance is not visible to any of its own initializers.
             let value = self.expression(field.value)?;
-            let slot = SlotId(self.slot_count);
-            self.slot_count += 1;
-            slots[position] = Some(slot);
             fields.push(ResolvedModelField {
                 position,
-                slot,
                 name_span: field.name_span,
                 ty,
                 value,
             });
         }
-        let slots = slots
-            .into_iter()
-            .collect::<Option<Vec<_>>>()
-            .ok_or_else(|| {
-                Diagnostic::error(
-                    DiagnosticCode::InternalError,
-                    "incomplete model field layout",
-                    Some(binding.name_span),
-                )
-            })?;
+        let slot = SlotId(self.slot_count);
+        self.slot_count += 1;
         let scope = self.scopes.last_mut().ok_or_else(|| {
             Diagnostic::error(
                 DiagnosticCode::InternalError,
@@ -1065,9 +1061,13 @@ impl<'a> Resolver<'a> {
                 Some(binding.name_span),
             )
         })?;
-        scope.insert(binding.name, LocalBinding::Model { schema: id, slots });
+        scope.insert(binding.name, LocalBinding::Model { schema: id, slot });
         Ok(ResolvedStmtKind::ModelBinding(Box::new(
-            ResolvedModelBinding { model: id, fields },
+            ResolvedModelBinding {
+                model: id,
+                slot,
+                fields,
+            },
         )))
     }
 
@@ -1076,7 +1076,7 @@ impl<'a> Resolver<'a> {
         &self,
         access: &ModelFieldAccess,
     ) -> Result<ResolvedExprKind, Diagnostic> {
-        let Some(LocalBinding::Model { schema, slots }) = self.lookup_binding(&access.target)
+        let Some(LocalBinding::Model { schema, slot }) = self.lookup_binding(&access.target)
         else {
             return Err(Diagnostic::error(
                 DiagnosticCode::UndefinedName,
@@ -1106,14 +1106,12 @@ impl<'a> Resolver<'a> {
                     Some(access.field_span),
                 )
             })?;
-        let slot = slots.get(position).copied().ok_or_else(|| {
-            Diagnostic::error(
-                DiagnosticCode::InternalError,
-                "missing model field slot",
-                Some(access.field_span),
-            )
-        })?;
-        Ok(ResolvedExprKind::Variable(slot))
+        Ok(ResolvedExprKind::ModelField(Box::new(ModelProjection {
+            slot: *slot,
+            model: schema.id(),
+            position,
+            ty: schema.fields()[position].ty(),
+        })))
     }
 
     #[inline(never)]

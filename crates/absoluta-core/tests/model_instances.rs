@@ -2,7 +2,7 @@
 
 use absoluta_core::{
     CapabilitySet, CheckedProgram, Diagnostic, DiagnosticCode, Effect, FileId, RuntimeHost,
-    RuntimeLimits, SourceFile, StmtKind, analyze_effects, check_program, lower_program,
+    RuntimeLimits, SourceFile, StmtKind, Type, analyze_effects, check_program, lower_program,
     parse_program, resolve_program, run_program, run_program_with_capabilities,
 };
 
@@ -137,7 +137,7 @@ fn exact_shape_types_and_visibility_are_checked_before_execution() {
 }
 
 #[test]
-fn immutable_fields_and_unapproved_whole_model_syntax_are_rejected() {
+fn immutable_fields_and_not_yet_implemented_whole_model_forms_are_rejected() {
     for suffix in [
         "produto.nome = \"A\"",
         "produto.codigos[0] = 2",
@@ -201,4 +201,59 @@ fn syntax_remains_contextual_and_existing_decimal_and_named_commands_work() {
         "7\n12.5\n1\n"
     );
     assert!(checked("v = 1\nshow v.campo").is_err());
+}
+
+#[test]
+fn each_instance_has_one_nominal_checked_slot_even_for_equal_schema_shapes() {
+    let input = "model Produto:\n    int id\n    text nome\nmodel Pedido:\n    int id\n    text nome\nProduto p:\n    nome: \"Notebook\"\n    id: 1\nPedido pedido:\n    id: 2\n    nome: \"Compra\"";
+    let program = checked(input).unwrap();
+    let product = program.models().find("Produto").unwrap();
+    let order = program.models().find("Pedido").unwrap();
+    assert_eq!(
+        program.slot_types(),
+        &[Type::Model(product.id()), Type::Model(order.id())]
+    );
+    assert_ne!(product.id(), order.id());
+}
+
+#[test]
+fn indexed_model_lists_preserve_direct_read_budget_without_copying_the_list() {
+    let input =
+        "model P:\n    list int xs\nP item:\n    xs: [10, 20]\nshow item.xs[1]";
+    let limits = RuntimeLimits {
+        max_total_list_items: 2,
+        ..RuntimeLimits::default()
+    };
+    assert_eq!(output(input, limits).unwrap(), "20\n");
+    let copy = "model P:\n    list int xs\nP item:\n    xs: [10, 20]\ncopia = item.xs";
+    assert_eq!(
+        output(copy, limits).unwrap_err().code,
+        DiagnosticCode::RuntimeLimit
+    );
+}
+
+#[test]
+fn a_single_nominal_slot_preserves_the_prior_logical_frame_charge() {
+    use std::time::{Duration, Instant};
+
+    use absoluta_core::backend_compound::CompoundBundle;
+    use absoluta_core::backend_control::{CancellationToken, InvocationControl};
+
+    let with_model = "model P:\n    int a\n    int b\nfn f() -> int:\n    if false:\n        P item:\n            a: 1\n            b: 2\n    7";
+    let with_scalars =
+        "fn f() -> int:\n    if false:\n        a = 1\n        b = 2\n    7";
+    let usage = |input| {
+        let program = checked(input).unwrap();
+        let function = &program.functions()[0];
+        let bundle = CompoundBundle::new(&program, &[function]).unwrap();
+        let entry = bundle.entrypoint(function).unwrap();
+        let control = InvocationControl::new(
+            CancellationToken::new(),
+            Instant::now() + Duration::from_secs(60),
+        );
+        let report = bundle.invoke(&entry, vec![], RuntimeLimits::default(), &control);
+        assert!(report.outcome.is_ok());
+        report.usage.unwrap()
+    };
+    assert_eq!(usage(with_model), usage(with_scalars));
 }
