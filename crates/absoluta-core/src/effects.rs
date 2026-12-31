@@ -425,7 +425,8 @@ where
             | CheckedExprKind::Text(_)
             | CheckedExprKind::Bool(_)
             | CheckedExprKind::Variable(_)
-            | CheckedExprKind::GuardedSlot(_) => {}
+            | CheckedExprKind::GuardedSlot(_)
+            | CheckedExprKind::ModelField(_) => {}
             CheckedExprKind::Interpolated(parts) => {
                 for part in parts {
                     if let TextPart::Value(value) = part {

@@ -191,6 +191,8 @@ pub struct CheckedFunction {
     return_type: Type,
     statements: Vec<CheckedStmt>,
     slot_types: Vec<Type>,
+    // Preserve the previous logical frame charge for every model field.
+    logical_slot_count: usize,
 }
 
 impl CheckedFunction {
@@ -221,6 +223,10 @@ impl CheckedFunction {
     pub fn slot_types(&self) -> &[Type] {
         &self.slot_types
     }
+
+    pub(crate) fn logical_slot_count(&self) -> usize {
+        self.logical_slot_count
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -232,13 +238,13 @@ pub struct CheckedStmt {
 #[derive(Debug, PartialEq, Eq)]
 pub struct CheckedModelBinding {
     pub model: crate::model_schema::ModelId,
+    pub slot: SlotId,
     pub fields: Vec<CheckedModelField>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct CheckedModelField {
     pub position: usize,
-    pub slot: SlotId,
     pub name_span: Span,
     pub value: CheckedExpr,
 }
@@ -336,6 +342,7 @@ pub enum CheckedExprKind {
     },
     Variable(SlotId),
     GuardedSlot(Box<crate::resolve::GuardedSlot>),
+    ModelField(Box<crate::resolve::ModelProjection>),
 
     Unary {
         op: UnaryOp,
@@ -467,6 +474,20 @@ pub fn analyze_program(program: ResolvedProgram) -> Result<CheckedAnalysis, Diag
                 Some(function.span),
             ));
         }
+        let logical_slot_count = checker.slot_types.iter().try_fold(0usize, |count, ty| {
+            let weight = match ty {
+                Type::Model(id) => program
+                    .models
+                    .get(*id)
+                    .ok_or_else(|| internal_error("invalid model schema", Some(function.span)))?
+                    .fields()
+                    .len(),
+                _ => 1,
+            };
+            count
+                .checked_add(weight)
+                .ok_or_else(|| internal_error("invalid logical slot count", Some(function.span)))
+        })?;
         functions.push(CheckedFunction {
             id: function.id,
             name: function.name,
@@ -475,6 +496,7 @@ pub fn analyze_program(program: ResolvedProgram) -> Result<CheckedAnalysis, Diag
             return_type: signature.result,
             statements,
             slot_types: checker.slot_types,
+            logical_slot_count,
         });
     }
 
@@ -843,23 +865,20 @@ impl TypeChecker<'_> {
                     value.span,
                 ));
             }
-            if field.slot.index() != self.slot_types.len() {
-                return Err(internal_error(
-                    "invalid model field slot",
-                    Some(field.name_span),
-                ));
-            }
-            self.slot_types.push(field.ty);
             fields.push(CheckedModelField {
                 position: field.position,
-                slot: field.slot,
                 name_span: field.name_span,
                 value,
             });
         }
+        if binding.slot.index() != self.slot_types.len() {
+            return Err(internal_error("invalid model slot", None));
+        }
+        self.slot_types.push(Type::Model(binding.model));
         Ok(CheckedStmtKind::ModelBinding(Box::new(
             CheckedModelBinding {
                 model: binding.model,
+                slot: binding.slot,
                 fields,
             },
         )))
@@ -1351,6 +1370,21 @@ impl TypeChecker<'_> {
                 return self.check_operator_chain(ResolvedExpr { kind, span });
             }
 
+            ResolvedExprKind::ModelField(projection) => {
+                if self.slot_type(projection.slot, span)? != Type::Model(projection.model) {
+                    return Err(internal_error("invalid model projection slot", Some(span)));
+                }
+                let declared = self
+                    .models
+                    .get(projection.model)
+                    .and_then(|schema| schema.fields().get(projection.position))
+                    .ok_or_else(|| internal_error("invalid model projection field", Some(span)))?;
+                if declared.ty() != projection.ty {
+                    return Err(internal_error("invalid model projection type", Some(span)));
+                }
+                let ty = projection.ty;
+                (CheckedExprKind::ModelField(projection), ty)
+            }
             ResolvedExprKind::GuardedSlot(guard) => {
                 if guard.ty.as_scalar().is_none() || self.slot_type(guard.flag, span)? != Type::Bool
                 {

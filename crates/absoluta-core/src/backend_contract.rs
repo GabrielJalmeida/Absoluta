@@ -21,7 +21,7 @@ impl ScalarKind {
             Type::Float => Some(Self::Float),
             Type::Text => Some(Self::Text),
             Type::Bool => Some(Self::Bool),
-            Type::Unit | Type::List(_) | Type::Table(_) | Type::Document => None,
+            Type::Unit | Type::List(_) | Type::Table(_) | Type::Document | Type::Model(_) => None,
         }
     }
 }
@@ -88,9 +88,11 @@ impl TryFrom<Value> for ScalarValue {
             Value::Float(value) => Ok(Self::Float(value)),
             Value::Text(value) => Ok(Self::Text(value)),
             Value::Bool(value) => Ok(Self::Bool(value)),
-            Value::Unit | Value::List(_) | Value::Table(_) | Value::Document(_) => {
-                Err(ContractError::NonScalarValue)
-            }
+            Value::Unit
+            | Value::List(_)
+            | Value::Table(_)
+            | Value::Document(_)
+            | Value::Model(_) => Err(ContractError::NonScalarValue),
         }
     }
 }

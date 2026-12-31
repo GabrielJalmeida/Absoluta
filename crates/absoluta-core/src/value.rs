@@ -1,5 +1,6 @@
 use crate::diag::{Diagnostic, DiagnosticCode};
 use crate::float::FiniteFloat;
+use crate::model_schema::{ModelId, ModelSchema};
 use crate::source::Span;
 use crate::syntax::{BinaryOp, ScalarType, UnaryOp};
 use crate::table::SchemaId;
@@ -85,6 +86,56 @@ pub struct RuntimeTable {
     pub(crate) value: TableValue,
 }
 
+/// An immutable, program-local nominal value. Construction is restricted to
+/// the checked evaluator; model IDs must never cross a program boundary.
+#[derive(PartialEq, Eq)]
+pub struct RuntimeModel {
+    schema: ModelId,
+    fields: Vec<Value>,
+}
+
+impl std::fmt::Debug for RuntimeModel {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RuntimeModel")
+            .field("schema", &self.schema)
+            .field("field_count", &self.fields.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl RuntimeModel {
+    pub(crate) fn new(
+        schema: &ModelSchema,
+        fields: Vec<Value>,
+        span: Span,
+    ) -> Result<Self, Diagnostic> {
+        if fields.len() != schema.fields().len()
+            || fields
+                .iter()
+                .zip(schema.fields())
+                .any(|(value, field)| value.ty() != field.ty())
+        {
+            return Err(invalid_operation(span));
+        }
+        Ok(Self {
+            schema: schema.id(),
+            fields,
+        })
+    }
+
+    pub(crate) fn into_fields(self) -> Vec<Value> {
+        self.fields
+    }
+
+    pub(crate) fn field(&self, schema: ModelId, position: usize) -> Option<&Value> {
+        if self.schema != schema {
+            return None;
+        }
+        self.fields.get(position)
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Value {
     Int(i64),
@@ -94,6 +145,7 @@ pub enum Value {
     List(ListValue),
     Table(Box<RuntimeTable>),
     Document(DocumentValue),
+    Model(Box<RuntimeModel>),
     Unit,
 }
 
@@ -108,6 +160,7 @@ impl Value {
             Self::List(list) => Type::List(list.element_type()),
             Self::Table(table) => Type::Table(table.schema),
             Self::Document(_) => Type::Document,
+            Self::Model(model) => Type::Model(model.schema),
         }
     }
 

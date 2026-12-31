@@ -8,7 +8,7 @@ pub use crate::host::RuntimeHost;
 use crate::host::{AuthorizedHost, CapabilitySet};
 use crate::input::parse_input;
 use crate::intent::Builtin;
-use crate::resolve::{AssignmentKind, FunctionId, SlotId};
+use crate::resolve::{AssignmentKind, FunctionId, ModelProjection, SlotId};
 use crate::source::Span;
 use crate::syntax::{BinaryOp, DocumentView, ScalarType, TextPart};
 use crate::table::{
@@ -16,7 +16,7 @@ use crate::table::{
 };
 use crate::table_runtime::{TableLimits, TableRuntime, TableRuntimeError};
 use crate::types::Type;
-use crate::value::{ListValue, RuntimeTable, Value};
+use crate::value::{ListValue, RuntimeModel, RuntimeTable, Value};
 
 // Hard ceilings protect the native evaluator stack even when the host
 // supplies unusually large limits. The descent budget is shared by
@@ -442,7 +442,11 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                         }
                     }
                 }
-                Value::Unit | Value::List(_) | Value::Table(_) | Value::Document(_) => {
+                Value::Unit
+                | Value::List(_)
+                | Value::Table(_)
+                | Value::Document(_)
+                | Value::Model(_) => {
                     return Err(internal_error("unsupported invocation argument", span));
                 }
             }
@@ -638,19 +642,22 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         span: Span,
         depth: usize,
     ) -> Result<(), Diagnostic> {
+        if !self
+            .slots
+            .get(binding.slot.index())
+            .is_some_and(Option::is_none)
+        {
+            return Err(internal_error("invalid model slot", span));
+        }
         let mut values = Vec::new();
         values
             .try_reserve_exact(binding.fields.len())
             .map_err(|_| limit_error("model field allocation failed", Some(span)))?;
+        // Unit is only a private, unobservable initialization sentinel.
+        // The checked schema contains no Unit fields.
+        values.resize_with(binding.fields.len(), || Value::Unit);
         for field in &binding.fields {
             self.control.checkpoint(field.name_span)?;
-            if !self
-                .slots
-                .get(field.slot.index())
-                .is_some_and(Option::is_none)
-            {
-                return Err(internal_error("invalid model field slot", field.name_span));
-            }
             let value = self.expression(&field.value, depth)?;
             if value.ty() != field.value.ty {
                 return Err(internal_error(
@@ -658,13 +665,30 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                     field.name_span,
                 ));
             }
-            values.push(value);
+            let target = values
+                .get_mut(field.position)
+                .ok_or_else(|| internal_error("invalid model field position", field.name_span))?;
+            if !matches!(&*target, Value::Unit) {
+                return Err(internal_error(
+                    "duplicate runtime model field",
+                    field.name_span,
+                ));
+            }
+            *target = value;
         }
+        let schema = self
+            .program
+            .models()
+            .get(binding.model)
+            .ok_or_else(|| internal_error("invalid model schema", span))?;
+        let value = RuntimeModel::new(schema, values, span)?;
         self.control.checkpoint(span)?;
-        for (field, value) in binding.fields.iter().zip(values) {
-            self.store_slot(field.slot, AssignmentKind::Create, field.name_span, value)?;
-        }
-        Ok(())
+        self.store_slot(
+            binding.slot,
+            AssignmentKind::Create,
+            span,
+            Value::Model(Box::new(value)),
+        )
     }
 
     fn store_slot(
@@ -775,12 +799,18 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 }
             }
             if let CheckedStmtKind::ModelBinding(binding) = &statement.kind {
-                for field in &binding.fields {
-                    self.control.checkpoint(field.name_span)?;
-                    let current = self.slots.get_mut(field.slot.index()).ok_or_else(|| {
-                        internal_error("invalid model block slot", field.name_span)
-                    })?;
-                    *current = None;
+                let current = self
+                    .slots
+                    .get_mut(binding.slot.index())
+                    .ok_or_else(|| internal_error("invalid model block slot", statement.span))?;
+                let Some(Value::Model(model)) = current.take() else {
+                    return Err(internal_error("missing model block value", statement.span));
+                };
+                // Keep the previous field-by-field cancellation checkpoints
+                // while releasing the single owned nominal value.
+                for field in (*model).into_fields() {
+                    self.control.checkpoint(statement.span)?;
+                    drop(field);
                 }
             }
             if let CheckedStmtKind::Assignment {
@@ -868,6 +898,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
 
             CheckedExprKind::Index { target, index } => self.read_index(target, index, depth)?,
 
+            CheckedExprKind::ModelField(projection) => self.read_model_field(projection, span)?,
             CheckedExprKind::GuardedSlot(guard) => {
                 let Value::Bool(active) = self.read_slot(guard.flag, span)? else {
                     return Err(internal_error("invalid wrapper flag", span));
@@ -1467,7 +1498,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         // most of its locals are never reached. Charge it before allocation.
         charge(
             &mut self.budget.steps,
-            slot_count,
+            function.logical_slot_count(),
             "runtime execution step limit exceeded while allocating function frame",
             span,
         )?;
@@ -1536,13 +1567,24 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         index: &CheckedExpr,
         depth: usize,
     ) -> Result<Value, Diagnostic> {
-        if let CheckedExprKind::Variable(slot) = &target.kind {
+        if matches!(
+            &target.kind,
+            CheckedExprKind::Variable(_) | CheckedExprKind::ModelField(_)
+        ) {
             // Direct indexing reads only the selected scalar, not a full
-            // copy of the list. A Text element still charges its copy.
+            // copy of the list, including a list held inside an immutable model.
             self.step(target.span)?;
             let numeric = self.index_value(index, depth)?;
-            let Some(Value::List(list)) = self.slots.get(slot.index()).and_then(Option::as_ref)
-            else {
+            let value = match &target.kind {
+                CheckedExprKind::Variable(slot) => {
+                    self.slots.get(slot.index()).and_then(Option::as_ref)
+                }
+                CheckedExprKind::ModelField(projection) => {
+                    Some(Self::model_field_ref(&self.slots, projection, target.span)?)
+                }
+                _ => None,
+            };
+            let Some(Value::List(list)) = value else {
                 return Err(internal_error("invalid indexed variable", target.span));
             };
             let position = list.checked_position(numeric, index.span)?;
@@ -1625,50 +1667,98 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         Ok(Value::Text(text))
     }
 
+    fn model_field_ref<'slot>(
+        slots: &'slot [Option<Value>],
+        projection: &ModelProjection,
+        span: Span,
+    ) -> Result<&'slot Value, Diagnostic> {
+        let Some(Value::Model(model)) = slots.get(projection.slot.index()).and_then(Option::as_ref)
+        else {
+            return Err(internal_error("invalid model projection slot", span));
+        };
+        let value = model
+            .field(projection.model, projection.position)
+            .ok_or_else(|| internal_error("invalid model projection field", span))?;
+        if value.ty() != projection.ty {
+            return Err(internal_error("invalid model projection type", span));
+        }
+        Ok(value)
+    }
+
+    fn read_model_field(
+        &mut self,
+        projection: &ModelProjection,
+        span: Span,
+    ) -> Result<Value, Diagnostic> {
+        let value = Self::model_field_ref(&self.slots, projection, span)?;
+        Self::copy_value(
+            value,
+            self.limits,
+            &mut self.budget,
+            &mut self.tables,
+            &mut self.control,
+            span,
+        )
+    }
+
     fn read_slot(&mut self, slot: SlotId, span: Span) -> Result<Value, Diagnostic> {
         let value = self
             .slots
             .get(slot.index())
             .and_then(Option::as_ref)
             .ok_or_else(|| internal_error("uninitialized or invalid runtime slot", span))?;
+        Self::copy_value(
+            value,
+            self.limits,
+            &mut self.budget,
+            &mut self.tables,
+            &mut self.control,
+            span,
+        )
+    }
 
+    fn copy_value(
+        value: &Value,
+        limits: RuntimeLimits,
+        budget: &mut BudgetLedger,
+        tables: &mut TableRuntime,
+        control: &mut EvaluationControl<'_>,
+        span: Span,
+    ) -> Result<Value, Diagnostic> {
         match value {
             Value::Int(value) => Ok(Value::Int(*value)),
             Value::Float(value) => Ok(Value::Float(*value)),
 
             Value::Bool(value) => Ok(Value::Bool(*value)),
 
-            Value::Text(value) => materialize_text(
-                value,
-                self.limits.max_text_bytes,
-                &mut self.budget.text_bytes,
-                span,
-            ),
+            Value::Text(value) => {
+                materialize_text(value, limits.max_text_bytes, &mut budget.text_bytes, span)
+            }
 
             Value::List(list) => {
                 let mut items = allocate_list(
                     list.items().len(),
-                    self.limits.max_list_items,
-                    &mut self.budget.list_items,
+                    limits.max_list_items,
+                    &mut budget.list_items,
                     span,
                 )?;
                 charge(
-                    &mut self.budget.steps,
+                    &mut budget.steps,
                     list.items().len(),
                     "runtime execution step limit exceeded",
                     span,
                 )?;
 
                 for item in list.items() {
-                    self.control.checkpoint(span)?;
+                    control.checkpoint(span)?;
                     let copied = match item {
                         Value::Int(value) => Value::Int(*value),
                         Value::Float(value) => Value::Float(*value),
                         Value::Bool(value) => Value::Bool(*value),
                         Value::Text(value) => materialize_text(
                             value,
-                            self.limits.max_text_bytes,
-                            &mut self.budget.text_bytes,
+                            limits.max_text_bytes,
+                            &mut budget.text_bytes,
                             span,
                         )?,
                         _ => return Err(internal_error("invalid list element", span)),
@@ -1683,8 +1773,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             }
 
             Value::Table(table) => {
-                let value = self
-                    .tables
+                let value = tables
                     .share(&table.value)
                     .map_err(|e| table_error(e, span))?;
                 Ok(Value::Table(Box::new(RuntimeTable {
@@ -1693,11 +1782,12 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 })))
             }
             Value::Document(value) => Ok(Value::Document(
-                self.tables
+                tables
                     .share_document(value)
                     .map_err(|e| table_error(e, span))?,
             )),
             Value::Unit => Err(internal_error("invalid Unit variable", span)),
+            Value::Model(_) => Err(internal_error("unsupported whole model read", span)),
         }
     }
 
@@ -1759,7 +1849,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 )?;
                 return self.host.write(&text, span);
             }
-            Value::Unit => {
+            Value::Unit | Value::Model(_) => {
                 return Err(internal_error("cannot display non-printable value", span));
             }
         };

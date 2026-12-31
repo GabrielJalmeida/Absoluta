@@ -1,3 +1,4 @@
+use crate::model_schema::ModelId;
 use crate::syntax::{BinaryOp, ScalarType, TypeAnnotation, UnaryOp};
 use crate::table::SchemaId;
 
@@ -11,6 +12,7 @@ pub enum Type {
     List(ScalarType),
     Table(SchemaId),
     Document,
+    Model(ModelId),
 }
 
 impl Type {
@@ -41,6 +43,7 @@ impl Type {
             Self::List(ScalarType::Bool) => "List<Bool>",
             Self::Table(_) => "Table",
             Self::Document => "Document",
+            Self::Model(_) => "Model",
         }
     }
 
@@ -140,7 +143,10 @@ impl Type {
 
             (BinaryOp::Equal | BinaryOp::NotEqual, left, right)
                 if left == right
-                    && !matches!(left, Self::Unit | Self::Table(_) | Self::Document) =>
+                    && !matches!(
+                        left,
+                        Self::Unit | Self::Table(_) | Self::Document | Self::Model(_)
+                    ) =>
             {
                 Some(Self::Bool)
             }
