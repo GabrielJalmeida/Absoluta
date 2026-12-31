@@ -1,12 +1,19 @@
 //! Experimental local module graph over caller-supplied sources.
 //! No filesystem discovery, network access, implicit execution, or stable ABI.
 
-use crate::backend_compound::{CompoundBundle, CompoundInvokeError, CompoundReport, DataValue};
+use crate::backend_compound::{
+    CompoundBundle, CompoundInvokeError, CompoundReport, DataError, DataReturn, DataValue,
+    checkpoint,
+};
 use crate::backend_control::InvocationControl;
+use crate::backend_domain::{
+    AtomValue, DomainContract, DomainError, DomainInvokeError, DomainReport, DomainReturn,
+    DomainValue,
+};
 use crate::resolve::{LinkModule, resolve_linked_modules};
 use crate::{
-    CheckedProgram, Diagnostic, FileId, MAX_SOURCE_BYTES, RuntimeLimits, SourceFile, StmtKind,
-    check_program, lower_program, parse_program,
+    CheckedFunction, CheckedProgram, Diagnostic, FileId, MAX_SOURCE_BYTES, RuntimeLimits,
+    SourceFile, StmtKind, check_program, lower_program, parse_program,
 };
 
 pub const MAX_MODULES: usize = 64;
@@ -318,6 +325,41 @@ impl ModuleProject {
             .map(|&index| self.modules[index].name.as_str()))
     }
 
+    fn authorized_export(
+        &self,
+        caller: &str,
+        target: &str,
+        name: &str,
+    ) -> Result<(usize, &CheckedFunction), ProjectError> {
+        let caller = self.index(caller)?;
+        let target = self.index(target)?;
+        if caller != target && !self.modules[caller].imports.contains(&target) {
+            return Err(ProjectError::NotImported);
+        }
+        let module = &self.modules[target];
+        let qualified = format!("{}.{}", module.name, name);
+        let function = module
+            .exports
+            .iter()
+            .map(|&index| &self.program.functions()[index])
+            .find(|function| function.name() == qualified)
+            .ok_or(ProjectError::NotExported)?;
+        Ok((target, function))
+    }
+
+    /// Checked metadata, restricted to exactly the same host allowlist and
+    /// direct imports as dispatch. Does not itself authorize execution.
+    pub fn export_domain_contract(
+        &self,
+        caller: &str,
+        target: &str,
+        name: &str,
+    ) -> Result<DomainContract<'_>, ProjectError> {
+        let (_, function) = self.authorized_export(caller, target, name)?;
+        DomainContract::from_checked(&self.program, function)
+            .map_err(|error| ProjectError::Invocation(error.into()))
+    }
+
     /// A trusted host can dispatch an explicitly exported checked scalar/list
     /// function from a direct dependency (or the caller itself). Does not
     /// implicitly forward dependencies or grant effects. Source calls use the
@@ -331,28 +373,77 @@ impl ModuleProject {
         limits: RuntimeLimits,
         control: &InvocationControl,
     ) -> Result<CompoundReport, ProjectError> {
-        let caller = self.index(caller)?;
-        let target = self.index(target)?;
-        if caller != target && !self.modules[caller].imports.contains(&target) {
-            return Err(ProjectError::NotImported);
-        }
-        let module = &self.modules[target];
-        let allowed: Vec<_> = module
+        let (target, function) = self.authorized_export(caller, target, name)?;
+        let allowed: Vec<_> = self.modules[target]
             .exports
             .iter()
             .map(|&index| &self.program.functions()[index])
             .collect();
-        let qualified = format!("{}.{}", module.name, name);
-        let function = allowed
-            .iter()
-            .copied()
-            .find(|function| function.name() == qualified)
-            .ok_or(ProjectError::NotExported)?;
         let bundle =
             CompoundBundle::new(&self.program, &allowed).map_err(ProjectError::Invocation)?;
         let entry = bundle
             .entrypoint(function)
             .map_err(ProjectError::Invocation)?;
         Ok(bundle.invoke(&entry, arguments, limits, control))
+    }
+
+    /// Transitional domain dispatch for the currently checked scalar/list
+    /// signatures. Never coerces a model or wrapper into a scalar. The existing
+    /// compound evaluator remains the only execution path and revalidates its
+    /// boundary and ledger. No public wire format is defined here.
+    pub fn invoke_domain_export(
+        &self,
+        caller: &str,
+        target: &str,
+        name: &str,
+        arguments: Vec<DomainValue<'_>>,
+        limits: RuntimeLimits,
+        control: &InvocationControl,
+    ) -> Result<DomainReport<'_>, ProjectError> {
+        let contract = self.export_domain_contract(caller, target, name)?;
+        let prepare = || -> Result<Vec<DataValue>, DomainError> {
+            contract.validate_arguments(&arguments, limits, control)?;
+            let mut data = Vec::new();
+            data.try_reserve_exact(arguments.len())
+                .map_err(|_| DataError::Allocation)?;
+            for (index, argument) in arguments.into_iter().enumerate() {
+                checkpoint(control)?;
+                let DomainValue::Atom(AtomValue::Data(value)) = argument else {
+                    return Err(DomainError::PayloadType { index });
+                };
+                data.push(value);
+            }
+            checkpoint(control)?;
+            Ok(data)
+        };
+        let arguments = match prepare() {
+            Ok(arguments) => arguments,
+            Err(error) => {
+                return Ok(DomainReport {
+                    outcome: Err(DomainInvokeError::Domain(error)),
+                    usage: None,
+                });
+            }
+        };
+        let report = self.invoke_export(caller, target, name, arguments, limits, control)?;
+        let outcome = report
+            .outcome
+            .map_err(DomainInvokeError::Compound)
+            .and_then(|value| {
+                let value = match value {
+                    DataReturn::Unit => DomainReturn::Unit,
+                    DataReturn::Value(value) => {
+                        DomainReturn::Value(DomainValue::Atom(AtomValue::Data(value)))
+                    }
+                };
+                contract
+                    .validate_return(&value, limits, control)
+                    .map_err(DomainInvokeError::Domain)?;
+                Ok(value)
+            });
+        Ok(DomainReport {
+            outcome,
+            usage: report.usage,
+        })
     }
 }

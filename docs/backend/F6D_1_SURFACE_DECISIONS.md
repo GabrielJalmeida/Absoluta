@@ -51,8 +51,9 @@ A fronteira HTTP permanece escalar e não recebe nova autoridade.
 
 ## Decisões pendentes
 
-- Valores nominais de primeira classe, assinaturas, listas de models,
-  construção em posição de expressão, cópia e eventual reatribuição.
+- Valores nominais de primeira classe: as assinaturas e as formas de lista
+  abaixo foram homologadas em 31/12/2026; construção em posição de
+  expressão, cópia por atribuição e eventual reatribuição ainda pendentes.
   [Construção local por indentação](F6D_1_MODEL_INSTANCES.md) tem recorte
   próprio; nenhuma forma alternativa de construção foi aprovada.
 - Optional/result: sintaxe local homologada acima; composição nativa com
@@ -70,3 +71,29 @@ abertos até as entregas e gates correspondentes.
 
 Atualização do autor: `fail` substitui integralmente `err` na construção de
 `result`; `ok`, `is_ok`, `value` e `error` permanecem. Não há alias legado.
+
+## Decisões adicionais — 31/12/2026
+
+O autor aprovou expressamente parâmetros e retornos de model inteiro:
+
+```abs
+fn consultar(Produto produto) -> Produto:
+    return produto
+```
+
+A construção continua exclusivamente por bloco indentado, e campos
+continuam imutáveis. O autor também aprovou as seguintes formas de lista:
+
+```abs
+list Produto produtos = []
+list Produto catalogo = [produto1, produto2]
+catalogo[0]
+for produto in catalogo:
+    show produto.nome
+```
+
+Aprovação da forma não significa execução já implementada. O solver,
+o runtime e os contratos precisam preservar a identidade nominal,
+inclusive de listas vazias; rejeitar tipos incompatíveis e não ampliar
+a autoridade. Não se homologou mutação, escrita por índice, construção
+inline nem import de tipos nominalmente qualificados.
