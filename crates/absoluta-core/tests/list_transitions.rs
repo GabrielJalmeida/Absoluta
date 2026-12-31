@@ -17,6 +17,19 @@ use absoluta_core::{
 };
 
 const TRANSITIONS: &str = include_str!("../../../examples/core/produto_transitions.abs");
+
+fn crlf(source: &str) -> String {
+    source.replace("\r\n", "\n").replace('\n', "\r\n")
+}
+
+fn transition_definitions(source: &str) -> String {
+    source
+        .split("Produto caderno:")
+        .next()
+        .unwrap()
+        .trim_end_matches(['\r', '\n'])
+        .replace("fn criar", "pub fn criar")
+}
 const PREFIX: &str = "model Produto:\n    int id\n    text nome\n    int quantidade\nmodel Pedido:\n    int id\n    text nome\n    int quantidade\nProduto p1:\n    id: 1\n    nome: \"A\"\n    quantidade: 2\nProduto p2:\n    id: 2\n    nome: \"B\"\n    quantidade: 3\nPedido pedido:\n    id: 3\n    nome: \"C\"\n    quantidade: 4\nlist Produto produtos = [p1]\n";
 
 fn checked(text: &str) -> Result<CheckedProgram, Diagnostic> {
@@ -210,6 +223,14 @@ fn produto_example_proves_create_list_and_original_snapshot() {
 }
 
 #[test]
+fn produto_example_executes_with_crlf_line_endings() {
+    assert_eq!(
+        output(&crlf(TRANSITIONS)).unwrap(),
+        "true\n2\n1\nCaderno\nCaneta\n"
+    );
+}
+
+#[test]
 fn produto_transitions_cover_update_delete_consult_and_failures() {
     let source = format!(
         "{TRANSITIONS}\n\
@@ -297,11 +318,10 @@ fn product<'a>(kind: ModelKind<'a>, id: i64) -> ModelValue<'a> {
 
 #[test]
 fn produto_capacity_is_enforced_by_the_pure_transition() {
-    let definitions = TRANSITIONS
-        .split("\nProduto caderno:")
-        .next()
-        .unwrap()
-        .replace("fn criar", "pub fn criar");
+    // Force the Windows checkout shape even when this test runs on Linux.
+    // Splitting on the marker alone leaves the preceding CRLF at the end of
+    // the definitions; removing that final line break must not leave a lone CR.
+    let definitions = transition_definitions(&crlf(TRANSITIONS));
     let project = ModuleProject::load_with("estoque", &["criar"], |name, _| {
         (name == "estoque.abs").then(|| definitions.as_bytes().to_vec())
     })
