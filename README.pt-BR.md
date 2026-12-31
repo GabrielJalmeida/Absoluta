@@ -232,11 +232,11 @@ cargo test --workspace --features absoluta-cli/experimental-files --release --lo
 
 ## Roadmap
 
-| F0–F5 · Implementado | F6 · Próximo marco | Objetivo de longo prazo |
+| F0–F5 · Implementado | F6 · Em andamento | Objetivo de longo prazo |
 |---|---|---|
-| Fundamentos, execução, dados, simulação e IA experimental. | Ferramentas, HTTP, APIs, persistência, autenticação e operação. | Um ERP real desenvolvido com a Absoluta, para validar um ecossistema prático. |
+| Fundamentos, execução, dados, simulação e IA experimental. | Ferramentas, HTTP local experimental e APIs tipadas; persistência, autenticação e operação planejadas. | Um ERP real desenvolvido com a Absoluta, para validar um ecossistema prático. |
 
-Nenhum recurso backend é anunciado como já disponível. Veja o [roadmap detalhado](docs/ROADMAP_BACKEND.md).
+O código-fonte inclui o servidor HTTP experimental local (F6c) e o codec JSON tipado de domínio (F6d, até PR #62). Optional/result nominais e fixture HTTP composta estão nos drafts #63/#64 ainda não integrados. Não se anuncia backend de produção ou CRUD; a versão pública pré-alpha não mudou. Veja o [roadmap detalhado](docs/ROADMAP_BACKEND.md) e o [checkpoint de retomada](docs/backend/F6D_HANDOFF_2026-12-31.md).
 
 [Documentação online (EN / PT-BR)](https://absoluta-manual.vercel.app/) · [Fonte HTML](docs/ABSOLUTA_MANUAL.html) · [Estado e histórico](docs/STATE.md) · [Contribuir](CONTRIBUTING.md) · [Segurança](SECURITY.md)
 
