@@ -281,7 +281,10 @@ where
                 use crate::syntax::NominalWrapperInit;
                 match &binding.init {
                     NominalWrapperInit::None => {}
-                    NominalWrapperInit::PresentOrReturned(value) | NominalWrapperInit::Success(value) | NominalWrapperInit::Failure(value) | NominalWrapperInit::Returned(value) => self.expression(value, condition)?,
+                    NominalWrapperInit::PresentOrReturned(value)
+                    | NominalWrapperInit::Success(value)
+                    | NominalWrapperInit::Failure(value)
+                    | NominalWrapperInit::Returned(value) => self.expression(value, condition)?,
                 }
             }
             CheckedStmtKind::WrapperBinding(binding) => {

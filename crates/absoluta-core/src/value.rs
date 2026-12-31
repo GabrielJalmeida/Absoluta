@@ -5,7 +5,7 @@ use crate::source::Span;
 use crate::syntax::{BinaryOp, ScalarType, UnaryOp};
 use crate::table::SchemaId;
 use crate::table_runtime::{DocumentValue, TableValue};
-use crate::types::{Type, NominalWrapper};
+use crate::types::{NominalWrapper, Type};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct ListValue {
@@ -228,23 +228,49 @@ pub struct RuntimeWrapper {
 
 impl std::fmt::Debug for RuntimeWrapper {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("RuntimeWrapper").field("kind", &self.kind)
-            .field("active", &self.active).finish_non_exhaustive()
+        formatter
+            .debug_struct("RuntimeWrapper")
+            .field("kind", &self.kind)
+            .field("active", &self.active)
+            .finish_non_exhaustive()
     }
 }
 
 impl RuntimeWrapper {
-    pub(crate) fn new(kind: NominalWrapper, active: bool, payload: Option<Value>, span: Span) -> Result<Self, Diagnostic> {
-        let expected = if active { Some(kind.success().ty()) } else if matches!(kind, NominalWrapper::Result(_)) { Some(Type::Text) } else { None };
+    pub(crate) fn new(
+        kind: NominalWrapper,
+        active: bool,
+        payload: Option<Value>,
+        span: Span,
+    ) -> Result<Self, Diagnostic> {
+        let expected = if active {
+            Some(kind.success().ty())
+        } else if matches!(kind, NominalWrapper::Result(_)) {
+            Some(Type::Text)
+        } else {
+            None
+        };
         if payload.as_ref().map(Value::ty) != expected {
             return Err(invalid_operation(span));
         }
-        Ok(Self { kind, active, payload })
+        Ok(Self {
+            kind,
+            active,
+            payload,
+        })
     }
-    pub(crate) fn kind(&self) -> NominalWrapper { self.kind }
-    pub(crate) fn active(&self) -> bool { self.active }
-    pub(crate) fn payload(&self) -> Option<&Value> { self.payload.as_ref() }
-    pub(crate) fn into_payload(self) -> Option<Value> { self.payload }
+    pub(crate) fn kind(&self) -> NominalWrapper {
+        self.kind
+    }
+    pub(crate) fn active(&self) -> bool {
+        self.active
+    }
+    pub(crate) fn payload(&self) -> Option<&Value> {
+        self.payload.as_ref()
+    }
+    pub(crate) fn into_payload(self) -> Option<Value> {
+        self.payload
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]

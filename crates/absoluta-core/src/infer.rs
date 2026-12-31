@@ -566,14 +566,21 @@ impl Graph {
                     let success = domain(binding.kind.success().ty());
                     let initializer = match &binding.init {
                         NominalWrapperInit::None => None,
-                        NominalWrapperInit::PresentOrReturned(value) => Some((value, success | WRAPPER)),
+                        NominalWrapperInit::PresentOrReturned(value) => {
+                            Some((value, success | WRAPPER))
+                        }
                         NominalWrapperInit::Success(value) => Some((value, success)),
                         NominalWrapperInit::Failure(value) => Some((value, TEXT)),
                         NominalWrapperInit::Returned(value) => Some((value, WRAPPER)),
                     };
                     if let Some((value, allowed)) = initializer {
                         let actual = self.expression(value, frame, functions)?;
-                        self.require(actual, allowed, value.span, "nominal wrapper initializer mismatch")?;
+                        self.require(
+                            actual,
+                            allowed,
+                            value.span,
+                            "nominal wrapper initializer mismatch",
+                        )?;
                     }
                     false
                 }

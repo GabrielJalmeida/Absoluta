@@ -7,6 +7,7 @@ use crate::backend_compound::{
     CompoundInvokeError, DataBudget, DataError, DataKind, DataReturn, DataReturnKind, DataValue,
     checkpoint, owned_return, runtime_argument,
 };
+use crate::backend_contract::ScalarKind;
 use crate::backend_control::InvocationControl;
 use crate::backend_invoke::InvokeError;
 use crate::backend_model::ModelValue;
@@ -14,9 +15,8 @@ use crate::backend_usage::InvocationUsage;
 use crate::effects::analyze_function_effects;
 use crate::interpreter::{ScalarExecutionError, execute_domain_function};
 use crate::model_schema::ModelSchema;
-use crate::value::{RuntimeModel, RuntimeModelList, RuntimeWrapper};
 use crate::types::{NominalPayload, NominalWrapper};
-use crate::backend_contract::ScalarKind;
+use crate::value::{RuntimeModel, RuntimeModelList, RuntimeWrapper};
 use crate::{CheckedFunction, CheckedProgram, RuntimeLimits, Span, Type, Value};
 
 /// Nominal identity is the actual checked schema, not its program-local index
@@ -218,7 +218,9 @@ fn atom_from_checked(program: &CheckedProgram, ty: Type) -> Option<AtomKind<'_>>
 
 fn domain_from_checked(program: &CheckedProgram, ty: Type) -> Option<DomainKind<'_>> {
     match ty {
-        Type::Wrapper(NominalWrapper::Optional(kind)) => Some(DomainKind::Optional(atom_from_checked(program, kind.ty())?)),
+        Type::Wrapper(NominalWrapper::Optional(kind)) => {
+            Some(DomainKind::Optional(atom_from_checked(program, kind.ty())?))
+        }
         Type::Wrapper(NominalWrapper::Result(kind)) => Some(DomainKind::Result {
             success: atom_from_checked(program, kind.ty())?,
             failure: AtomKind::Data(DataKind::Scalar(ScalarKind::Text)),
@@ -257,13 +259,17 @@ impl<'a> DomainContract<'a> {
             .try_reserve_exact(member.parameter_types().len())
             .map_err(|_| DataError::Allocation)?;
         for (index, ty) in member.parameter_types().iter().copied().enumerate() {
-            let kind = domain_from_checked(program, ty).ok_or(DataError::UnsupportedParameter { index })?;
+            let kind = domain_from_checked(program, ty)
+                .ok_or(DataError::UnsupportedParameter { index })?;
             parameters.push(kind);
         }
         let result = if member.return_type() == Type::Unit {
             DomainReturnKind::Unit
         } else {
-            DomainReturnKind::Value(domain_from_checked(program, member.return_type()).ok_or(DataError::UnsupportedReturn)?)
+            DomainReturnKind::Value(
+                domain_from_checked(program, member.return_type())
+                    .ok_or(DataError::UnsupportedReturn)?,
+            )
         };
         Ok(Self { parameters, result })
     }
@@ -407,20 +413,46 @@ fn nominal_payload(kind: AtomKind<'_>) -> Result<NominalPayload, DataError> {
     }
 }
 
-fn to_runtime(value: DomainValue<'_>, span: Span, control: &InvocationControl) -> Result<Value, DataError> {
+fn to_runtime(
+    value: DomainValue<'_>,
+    span: Span,
+    control: &InvocationControl,
+) -> Result<Value, DataError> {
     let (kind, active, payload) = match value {
         DomainValue::Atom(atom) => return to_runtime_atom(atom, span, control),
         DomainValue::Optional { element, value } => {
             let active = value.is_some();
-            (NominalWrapper::Optional(nominal_payload(element)?), active, value.map(|atom| to_runtime_atom(atom, span, control)).transpose()?)
+            (
+                NominalWrapper::Optional(nominal_payload(element)?),
+                active,
+                value
+                    .map(|atom| to_runtime_atom(atom, span, control))
+                    .transpose()?,
+            )
         }
-        DomainValue::Result { success, failure, outcome } => {
-            if failure != AtomKind::Data(DataKind::Scalar(ScalarKind::Text)) { return Err(DataError::InvalidRuntimeValue); }
-            let (active, payload) = match outcome { Ok(value) => (true, value), Err(value) => (false, value) };
-            (NominalWrapper::Result(nominal_payload(success)?), active, Some(to_runtime_atom(payload, span, control)?))
+        DomainValue::Result {
+            success,
+            failure,
+            outcome,
+        } => {
+            if failure != AtomKind::Data(DataKind::Scalar(ScalarKind::Text)) {
+                return Err(DataError::InvalidRuntimeValue);
+            }
+            let (active, payload) = match outcome {
+                Ok(value) => (true, value),
+                Err(value) => (false, value),
+            };
+            (
+                NominalWrapper::Result(nominal_payload(success)?),
+                active,
+                Some(to_runtime_atom(payload, span, control)?),
+            )
         }
     };
-    Ok(Value::Wrapper(Box::new(RuntimeWrapper::new(kind, active, payload, span).map_err(|_| DataError::InvalidRuntimeValue)?)))
+    Ok(Value::Wrapper(Box::new(
+        RuntimeWrapper::new(kind, active, payload, span)
+            .map_err(|_| DataError::InvalidRuntimeValue)?,
+    )))
 }
 
 fn from_runtime_data(
@@ -465,17 +497,32 @@ fn from_runtime_model<'a>(
     Ok(ModelValue::from_ordered(schema, values))
 }
 
-fn from_runtime_atom<'a>(value: Value, kind: AtomKind<'a>, limits: RuntimeLimits, control: &InvocationControl) -> Result<AtomValue<'a>, DomainError> {
+fn from_runtime_atom<'a>(
+    value: Value,
+    kind: AtomKind<'a>,
+    limits: RuntimeLimits,
+    control: &InvocationControl,
+) -> Result<AtomValue<'a>, DomainError> {
     checkpoint(control)?;
     match kind {
-        AtomKind::Data(kind) => Ok(AtomValue::Data(from_runtime_data(value, kind, limits, control)?)),
-        AtomKind::Model(kind) => Ok(AtomValue::Model(from_runtime_model(value, kind, limits, control)?)),
+        AtomKind::Data(kind) => Ok(AtomValue::Data(from_runtime_data(
+            value, kind, limits, control,
+        )?)),
+        AtomKind::Model(kind) => Ok(AtomValue::Model(from_runtime_model(
+            value, kind, limits, control,
+        )?)),
         AtomKind::ModelList(element) => {
-            let Value::ModelList(list) = value else { return Err(DomainError::ReturnKind); };
-            if list.schema() != element.schema().id() { return Err(DomainError::ReturnKind); }
+            let Value::ModelList(list) = value else {
+                return Err(DomainError::ReturnKind);
+            };
+            if list.schema() != element.schema().id() {
+                return Err(DomainError::ReturnKind);
+            }
             DataBudget::new(limits).check_list_size(0, list.items().len())?;
             let mut items = Vec::new();
-            items.try_reserve_exact(list.items().len()).map_err(|_| DataError::Allocation)?;
+            items
+                .try_reserve_exact(list.items().len())
+                .map_err(|_| DataError::Allocation)?;
             for item in list.into_items() {
                 checkpoint(control)?;
                 items.push(from_runtime_model(item, element, limits, control)?);
@@ -485,26 +532,58 @@ fn from_runtime_atom<'a>(value: Value, kind: AtomKind<'a>, limits: RuntimeLimits
     }
 }
 
-fn from_runtime<'a>(value: Value, expected: DomainReturnKind<'a>, limits: RuntimeLimits, control: &InvocationControl) -> Result<DomainReturn<'a>, DomainError> {
+fn from_runtime<'a>(
+    value: Value,
+    expected: DomainReturnKind<'a>,
+    limits: RuntimeLimits,
+    control: &InvocationControl,
+) -> Result<DomainReturn<'a>, DomainError> {
     checkpoint(control)?;
     let result = match expected {
         DomainReturnKind::Unit if value.ty() == Type::Unit => return Ok(DomainReturn::Unit),
-        DomainReturnKind::Value(DomainKind::Atom(kind)) => DomainValue::Atom(from_runtime_atom(value, kind, limits, control)?),
+        DomainReturnKind::Value(DomainKind::Atom(kind)) => {
+            DomainValue::Atom(from_runtime_atom(value, kind, limits, control)?)
+        }
         DomainReturnKind::Value(DomainKind::Optional(element)) => {
-            let Value::Wrapper(wrapper) = value else { return Err(DomainError::ReturnKind); };
-            if wrapper.kind() != NominalWrapper::Optional(nominal_payload(element)?) { return Err(DomainError::ReturnKind); }
+            let Value::Wrapper(wrapper) = value else {
+                return Err(DomainError::ReturnKind);
+            };
+            if wrapper.kind() != NominalWrapper::Optional(nominal_payload(element)?) {
+                return Err(DomainError::ReturnKind);
+            }
             let active = wrapper.active();
             let payload = wrapper.into_payload();
-            if active != payload.is_some() { return Err(DomainError::ReturnKind); }
-            DomainValue::Optional { element, value: payload.map(|value| from_runtime_atom(value, element, limits, control)).transpose()? }
+            if active != payload.is_some() {
+                return Err(DomainError::ReturnKind);
+            }
+            DomainValue::Optional {
+                element,
+                value: payload
+                    .map(|value| from_runtime_atom(value, element, limits, control))
+                    .transpose()?,
+            }
         }
         DomainReturnKind::Value(DomainKind::Result { success, failure }) => {
-            let Value::Wrapper(wrapper) = value else { return Err(DomainError::ReturnKind); };
-            if wrapper.kind() != NominalWrapper::Result(nominal_payload(success)?) || failure != AtomKind::Data(DataKind::Scalar(ScalarKind::Text)) { return Err(DomainError::ReturnKind); }
+            let Value::Wrapper(wrapper) = value else {
+                return Err(DomainError::ReturnKind);
+            };
+            if wrapper.kind() != NominalWrapper::Result(nominal_payload(success)?)
+                || failure != AtomKind::Data(DataKind::Scalar(ScalarKind::Text))
+            {
+                return Err(DomainError::ReturnKind);
+            }
             let active = wrapper.active();
             let payload = wrapper.into_payload().ok_or(DomainError::ReturnKind)?;
-            let outcome = if active { Ok(from_runtime_atom(payload, success, limits, control)?) } else { Err(from_runtime_atom(payload, failure, limits, control)?) };
-            DomainValue::Result { success, failure, outcome }
+            let outcome = if active {
+                Ok(from_runtime_atom(payload, success, limits, control)?)
+            } else {
+                Err(from_runtime_atom(payload, failure, limits, control)?)
+            };
+            DomainValue::Result {
+                success,
+                failure,
+                outcome,
+            }
         }
         _ => return Err(DomainError::ReturnKind),
     };

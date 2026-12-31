@@ -144,7 +144,9 @@ fn collect_origins(statements: &[CheckedStmt], slots: &mut [PathOrigin]) {
             // Model projections are intentionally not literal-path proofs in this
             // checkpoint. A field read cannot broaden the existing file policy.
             CheckedStmtKind::NominalWrapperBinding(binding) => {
-                if let Some(origin) = origin_mut(slots, binding.slot) { *origin = PathOrigin::Dynamic; }
+                if let Some(origin) = origin_mut(slots, binding.slot) {
+                    *origin = PathOrigin::Dynamic;
+                }
             }
             CheckedStmtKind::WrapperBinding(binding) => {
                 if let Some(origin) = origin_mut(slots, binding.flag) {

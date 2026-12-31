@@ -1,8 +1,9 @@
 use crate::source::Span;
 use crate::syntax::{
     BinaryOp, ColumnDecl, Expr, ExprKind, ModelBinding, ModelDecl, ModelFieldAccess,
-    ModelListBinding, ModelValueBinding, NamedArgument, Parameter, Program, ScalarType,
-    SignatureAnnotation, Stmt, StmtKind, TextPart, TypeAnnotation, UnaryOp, WrapperBinding, NominalWrapperBinding,
+    ModelListBinding, ModelValueBinding, NamedArgument, NominalWrapperBinding, Parameter, Program,
+    ScalarType, SignatureAnnotation, Stmt, StmtKind, TextPart, TypeAnnotation, UnaryOp,
+    WrapperBinding,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -261,7 +262,9 @@ fn lower_statement(statement: Stmt) -> LoweredStmt {
         },
         StmtKind::NominalWrapperBinding(binding) => {
             LoweredStmtKind::NominalWrapperBinding(Box::new(NominalWrapperBinding {
-                kind: binding.kind, name: binding.name, name_span: binding.name_span,
+                kind: binding.kind,
+                name: binding.name,
+                name_span: binding.name_span,
                 init: binding.init.map(lower_expression),
             }))
         }
