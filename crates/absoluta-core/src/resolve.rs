@@ -605,9 +605,13 @@ fn resolve_function(
                 LocalBinding::ModelList { schema, slot }
             }
             Some(ty) if ty.nominal_wrapper().is_some() => {
-                let kind = ty.nominal_wrapper().ok_or_else(|| Diagnostic::error(
-                    DiagnosticCode::InternalError, "invalid nominal wrapper parameter", Some(parameter.name_span),
-                ))?;
+                let kind = ty.nominal_wrapper().ok_or_else(|| {
+                    Diagnostic::error(
+                        DiagnosticCode::InternalError,
+                        "invalid nominal wrapper parameter",
+                        Some(parameter.name_span),
+                    )
+                })?;
                 LocalBinding::NominalWrapper { kind, slot }
             }
             _ => LocalBinding::Value(slot),

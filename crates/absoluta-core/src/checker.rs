@@ -712,7 +712,12 @@ impl TypeChecker<'_> {
                 }
                 if matches!(
                     value.ty,
-                    Type::Model(_) | Type::ModelList(_) | Type::OptionalModel(_) | Type::OptionalModelList(_) | Type::ResultModel(_) | Type::ResultModelList(_)
+                    Type::Model(_)
+                        | Type::ModelList(_)
+                        | Type::OptionalModel(_)
+                        | Type::OptionalModelList(_)
+                        | Type::ResultModel(_)
+                        | Type::ResultModelList(_)
                 ) {
                     return Err(Diagnostic::error(
                         DiagnosticCode::UnsupportedFeature,

@@ -52,7 +52,10 @@ fn domain(ty: Type) -> Domain {
         Type::Document => DOCUMENT,
         Type::Model(_) => MODEL,
         Type::ModelList(_) => MODEL_LIST,
-        Type::OptionalModel(_) | Type::OptionalModelList(_) | Type::ResultModel(_) | Type::ResultModelList(_) => WRAPPER,
+        Type::OptionalModel(_)
+        | Type::OptionalModelList(_)
+        | Type::ResultModel(_)
+        | Type::ResultModelList(_) => WRAPPER,
     }
 }
 
