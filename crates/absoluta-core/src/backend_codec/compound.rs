@@ -164,7 +164,10 @@ pub fn decode_arguments(
     Ok(arguments)
 }
 
-pub(super) fn write_scalar(writer: &mut BoundedWriter<'_>, value: &ScalarValue) -> Result<(), CodecError> {
+pub(super) fn write_scalar(
+    writer: &mut BoundedWriter<'_>,
+    value: &ScalarValue,
+) -> Result<(), CodecError> {
     let result = match value {
         ScalarValue::Int(n) => serde_json::to_writer(&mut *writer, n),
         ScalarValue::Float(n) => serde_json::to_writer(&mut *writer, &n.get()),

@@ -1,19 +1,20 @@
 //! Experimental typed JSON domain contract. No listener or effect grants.
 //! Decode against the checked descriptor without building a generic JSON DOM.
 
+use super::compound::{CompoundCodecError, bytes, list, scalar, write_scalar};
 use super::{
     BoundedWriter, CodecError, CodecLimits, Cursor, MAX_ARGUMENTS, MAX_REQUEST_BYTES,
     MAX_RESPONSE_BYTES, checkpoint,
 };
-use super::compound::{CompoundCodecError, bytes, list, scalar, write_scalar};
+use crate::RuntimeLimits;
 use crate::backend_compound::{DataBudget, DataError, DataKind, DataValue};
 use crate::backend_contract::ScalarKind;
 use crate::backend_control::InvocationControl;
 use crate::backend_domain::{
-    AtomKind, AtomValue, DomainContract, DomainError, DomainKind, DomainReturn, DomainValue, ModelKind,
+    AtomKind, AtomValue, DomainContract, DomainError, DomainKind, DomainReturn, DomainValue,
+    ModelKind,
 };
 use crate::backend_model::{ModelValue, ModelValueError, NamedField};
-use crate::RuntimeLimits;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DomainCodecError {
@@ -31,19 +32,29 @@ pub enum DomainCodecError {
 }
 
 impl From<CodecError> for DomainCodecError {
-    fn from(error: CodecError) -> Self { Self::Scalar(error) }
+    fn from(error: CodecError) -> Self {
+        Self::Scalar(error)
+    }
 }
 impl From<CompoundCodecError> for DomainCodecError {
-    fn from(error: CompoundCodecError) -> Self { Self::Compound(error) }
+    fn from(error: CompoundCodecError) -> Self {
+        Self::Compound(error)
+    }
 }
 impl From<DataError> for DomainCodecError {
-    fn from(error: DataError) -> Self { Self::Data(error) }
+    fn from(error: DataError) -> Self {
+        Self::Data(error)
+    }
 }
 impl From<DomainError> for DomainCodecError {
-    fn from(error: DomainError) -> Self { Self::Domain(error) }
+    fn from(error: DomainError) -> Self {
+        Self::Domain(error)
+    }
 }
 impl From<ModelValueError> for DomainCodecError {
-    fn from(error: ModelValueError) -> Self { Self::Model(error) }
+    fn from(error: ModelValueError) -> Self {
+        Self::Model(error)
+    }
 }
 
 struct Decoder<'body, 'control> {
@@ -67,8 +78,20 @@ impl Decoder<'_, '_> {
 
     fn data(&mut self, index: usize, kind: DataKind) -> Result<DataValue, DomainCodecError> {
         match kind {
-            DataKind::Scalar(kind) => Ok(DataValue::Scalar(scalar(&mut self.cursor, index, kind, &mut self.budget, self.control)?)),
-            DataKind::List(kind) => Ok(list(&mut self.cursor, index, kind, &mut self.budget, self.control)?),
+            DataKind::Scalar(kind) => Ok(DataValue::Scalar(scalar(
+                &mut self.cursor,
+                index,
+                kind,
+                &mut self.budget,
+                self.control,
+            )?)),
+            DataKind::List(kind) => Ok(list(
+                &mut self.cursor,
+                index,
+                kind,
+                &mut self.budget,
+                self.control,
+            )?),
         }
     }
 
@@ -83,7 +106,11 @@ impl Decoder<'_, '_> {
         Ok(key)
     }
 
-    fn model<'a>(&mut self, index: usize, kind: ModelKind<'a>) -> Result<ModelValue<'a>, DomainCodecError> {
+    fn model<'a>(
+        &mut self,
+        index: usize,
+        kind: ModelKind<'a>,
+    ) -> Result<ModelValue<'a>, DomainCodecError> {
         if self.cursor.peek() != Some(b'{') {
             return Err(DomainCodecError::ExpectedObject { index });
         }
@@ -91,15 +118,23 @@ impl Decoder<'_, '_> {
         let schema = kind.schema();
         let mut seen = vec![false; schema.fields().len()];
         let mut fields = Vec::new();
-        fields.try_reserve_exact(seen.len()).map_err(|_| CodecError::Allocation)?;
+        fields
+            .try_reserve_exact(seen.len())
+            .map_err(|_| CodecError::Allocation)?;
         if self.cursor.peek() != Some(b'}') {
             loop {
                 checkpoint(self.control)?;
                 let name = self.key(index)?;
-                let position = schema.fields().iter().position(|field| field.name() == name)
+                let position = schema
+                    .fields()
+                    .iter()
+                    .position(|field| field.name() == name)
                     .ok_or(DomainCodecError::UnknownField { index })?;
                 if seen[position] {
-                    return Err(DomainCodecError::DuplicateField { index, field: position });
+                    return Err(DomainCodecError::DuplicateField {
+                        index,
+                        field: position,
+                    });
                 }
                 let kind = DataKind::from_type(schema.fields()[position].ty())
                     .ok_or(DataError::InvalidRuntimeValue)?;
@@ -107,7 +142,9 @@ impl Decoder<'_, '_> {
                 seen[position] = true;
                 fields.push(NamedField { name, value });
                 self.whitespace()?;
-                if self.cursor.peek() == Some(b'}') { break; }
+                if self.cursor.peek() == Some(b'}') {
+                    break;
+                }
                 self.expect(b',')?;
             }
         }
@@ -115,10 +152,19 @@ impl Decoder<'_, '_> {
         if let Some(field) = seen.iter().position(|value| !value) {
             return Err(DomainCodecError::MissingField { index, field });
         }
-        Ok(ModelValue::construct_named(schema, fields, self.runtime, self.control)?)
+        Ok(ModelValue::construct_named(
+            schema,
+            fields,
+            self.runtime,
+            self.control,
+        )?)
     }
 
-    fn atom<'a>(&mut self, index: usize, kind: AtomKind<'a>) -> Result<AtomValue<'a>, DomainCodecError> {
+    fn atom<'a>(
+        &mut self,
+        index: usize,
+        kind: AtomKind<'a>,
+    ) -> Result<AtomValue<'a>, DomainCodecError> {
         self.whitespace()?;
         match kind {
             AtomKind::Data(kind) => Ok(AtomValue::Data(self.data(index, kind)?)),
@@ -138,7 +184,9 @@ impl Decoder<'_, '_> {
                         items.try_reserve(1).map_err(|_| CodecError::Allocation)?;
                         items.push(item);
                         self.whitespace()?;
-                        if self.cursor.peek() == Some(b']') { break; }
+                        if self.cursor.peek() == Some(b']') {
+                            break;
+                        }
                         self.expect(b',')?;
                     }
                 }
@@ -148,14 +196,20 @@ impl Decoder<'_, '_> {
         }
     }
 
-    fn value<'a>(&mut self, index: usize, kind: DomainKind<'a>) -> Result<DomainValue<'a>, DomainCodecError> {
+    fn value<'a>(
+        &mut self,
+        index: usize,
+        kind: DomainKind<'a>,
+    ) -> Result<DomainValue<'a>, DomainCodecError> {
         self.whitespace()?;
         match kind {
             DomainKind::Atom(kind) => Ok(DomainValue::Atom(self.atom(index, kind)?)),
             DomainKind::Optional(element) => {
                 let value = if self.cursor.peek() == Some(b'n') {
                     let token = self.cursor.token(index, ScalarKind::Bool, self.control)?;
-                    if token != b"null" { return Err(CodecError::InvalidJson.into()); }
+                    if token != b"null" {
+                        return Err(CodecError::InvalidJson.into());
+                    }
                     None
                 } else {
                     Some(self.atom(index, element)?)
@@ -175,7 +229,11 @@ impl Decoder<'_, '_> {
                 };
                 self.whitespace()?;
                 self.expect(b'}')?;
-                Ok(DomainValue::Result { success, failure, outcome })
+                Ok(DomainValue::Result {
+                    success,
+                    failure,
+                    outcome,
+                })
             }
         }
     }
@@ -198,10 +256,16 @@ pub fn decode_arguments<'a>(
     let expected = contract.parameters();
     let parameter_limit = codec.max_arguments.min(MAX_ARGUMENTS);
     if expected.len() > parameter_limit {
-        return Err(CodecError::ParameterLimit { limit: parameter_limit }.into());
+        return Err(CodecError::ParameterLimit {
+            limit: parameter_limit,
+        }
+        .into());
     }
     let mut decoder = Decoder {
-        cursor: Cursor { bytes: body, pos: 0 },
+        cursor: Cursor {
+            bytes: body,
+            pos: 0,
+        },
         runtime,
         budget: DataBudget::new(runtime),
         control,
@@ -209,17 +273,24 @@ pub fn decode_arguments<'a>(
     decoder.whitespace()?;
     decoder.expect(b'[')?;
     let mut arguments = Vec::new();
-    arguments.try_reserve_exact(expected.len()).map_err(|_| CodecError::Allocation)?;
+    arguments
+        .try_reserve_exact(expected.len())
+        .map_err(|_| CodecError::Allocation)?;
     for (index, &kind) in expected.iter().enumerate() {
         if decoder.cursor.peek() == Some(b']') {
             return Err(CodecError::MissingArgument { index }.into());
         }
-        if index != 0 { decoder.expect(b',')?; }
+        if index != 0 {
+            decoder.expect(b',')?;
+        }
         arguments.push(decoder.value(index, kind)?);
         decoder.whitespace()?;
     }
     if decoder.cursor.peek() != Some(b']') {
-        return Err(CodecError::ExtraArgument { expected: expected.len() }.into());
+        return Err(CodecError::ExtraArgument {
+            expected: expected.len(),
+        }
+        .into());
     }
     decoder.expect(b']')?;
     if decoder.cursor.pos != body.len() {
@@ -237,7 +308,9 @@ fn write_data(writer: &mut BoundedWriter<'_>, value: &DataValue) -> Result<(), D
             bytes(writer, b"[")?;
             for (index, item) in items.iter().enumerate() {
                 checkpoint(writer.control)?;
-                if index != 0 { bytes(writer, b",")?; }
+                if index != 0 {
+                    bytes(writer, b",")?;
+                }
                 write_scalar(writer, item)?;
             }
             bytes(writer, b"]")?;
@@ -246,22 +319,32 @@ fn write_data(writer: &mut BoundedWriter<'_>, value: &DataValue) -> Result<(), D
     Ok(())
 }
 
-fn write_model(writer: &mut BoundedWriter<'_>, value: &ModelValue<'_>) -> Result<(), DomainCodecError> {
+fn write_model(
+    writer: &mut BoundedWriter<'_>,
+    value: &ModelValue<'_>,
+) -> Result<(), DomainCodecError> {
     bytes(writer, b"{")?;
     for (index, field) in value.schema().fields().iter().enumerate() {
         checkpoint(writer.control)?;
-        if index != 0 { bytes(writer, b",")?; }
+        if index != 0 {
+            bytes(writer, b",")?;
+        }
         serde_json::to_writer(&mut *writer, field.name())
             .map_err(|_| writer.failure.unwrap_or(CodecError::Encoding))?;
         bytes(writer, b":")?;
-        let field = value.field(field.name()).ok_or(DataError::InvalidRuntimeValue)?;
+        let field = value
+            .field(field.name())
+            .ok_or(DataError::InvalidRuntimeValue)?;
         write_data(writer, field)?;
     }
     bytes(writer, b"}")?;
     Ok(())
 }
 
-fn write_atom(writer: &mut BoundedWriter<'_>, value: &AtomValue<'_>) -> Result<(), DomainCodecError> {
+fn write_atom(
+    writer: &mut BoundedWriter<'_>,
+    value: &AtomValue<'_>,
+) -> Result<(), DomainCodecError> {
     checkpoint(writer.control)?;
     match value {
         AtomValue::Data(value) => write_data(writer, value)?,
@@ -270,7 +353,9 @@ fn write_atom(writer: &mut BoundedWriter<'_>, value: &AtomValue<'_>) -> Result<(
             bytes(writer, b"[")?;
             for (index, item) in items.iter().enumerate() {
                 checkpoint(writer.control)?;
-                if index != 0 { bytes(writer, b",")?; }
+                if index != 0 {
+                    bytes(writer, b",")?;
+                }
                 write_model(writer, item)?;
             }
             bytes(writer, b"]")?;
@@ -297,10 +382,15 @@ pub fn encode_return(
         failure: None,
     };
     match value {
-        DomainReturn::Unit | DomainReturn::Value(DomainValue::Optional { value: None, .. }) =>
-            bytes(&mut writer, b"null")?,
-        DomainReturn::Value(DomainValue::Atom(value) | DomainValue::Optional { value: Some(value), .. }) =>
-            write_atom(&mut writer, value)?,
+        DomainReturn::Unit | DomainReturn::Value(DomainValue::Optional { value: None, .. }) => {
+            bytes(&mut writer, b"null")?
+        }
+        DomainReturn::Value(
+            DomainValue::Atom(value)
+            | DomainValue::Optional {
+                value: Some(value), ..
+            },
+        ) => write_atom(&mut writer, value)?,
         DomainReturn::Value(DomainValue::Result { outcome, .. }) => {
             let (variant, value): (&[u8], _) = match outcome {
                 Ok(value) => (b"{\"ok\":", value),
