@@ -9,9 +9,6 @@ publish = false
 default = []
 experimental-files = [
     "absoluta-core/experimental-files",
-    "dep:cap-std",
-    "dep:cap-fs-ext",
-    "dep:winapi-util",
     "dep:ureq",
 ]
 
@@ -26,13 +23,14 @@ toml = "1.2.3"
 # Experimental HTTPS/HTTP transport; no compression, cookies or proxy features.
 ureq = { version = "=3.6.1", default-features = false, features = ["rustls"], optional = true }
 
-# Disabled in ordinary builds. Experimental host API and controlled local CLI.
+# Contained local module loading in ordinary builds; also used by the
+# experimental host API and controlled local CLI.
 [target.'cfg(any(windows, unix))'.dependencies]
-cap-std = { version = "=4.0.3", optional = true }
-cap-fs-ext = { version = "=4.0.3", features = ["std"], optional = true }
+cap-std = "=4.0.3"
+cap-fs-ext = { version = "=4.0.3", features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]
-winapi-util = { version = "=0.1.11", optional = true }
+winapi-util = "=0.1.11"
 
 [[bin]]
 name = "absoluta"
