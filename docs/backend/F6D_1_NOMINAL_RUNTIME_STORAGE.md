@@ -7,7 +7,9 @@ após CI 52894092532 (15/15), E3 52894092588 (2/2) e distribuição
 ## Mudança
 
 - `Type::Model(ModelId)` e `Value::Model(Box<RuntimeModel>)` preservam
-  identidade de esquema no frame. O valor é construído exclusivamente
+  identidade de esquema no frame. O ModelId compacto de 16 bits preserva
+  o limite de 4 bytes de Type; o registro já é limitado a 256 modelos.
+  O valor é construído exclusivamente
   pelo avaliador com a forma indentada já homologada. Campos imutáveis
   armazenados em ordem do esquema; avaliação uma única vez em ordem
   escrita e publicação do slot apenas ao finalizar com sucesso.
@@ -32,7 +34,9 @@ Três testes novos: um slot nominal por instância com identidade distinta
 mesmo para esquemas estruturalmente iguais; orçamento de indexação direta
 de lista em campo; equivalência do custo lógico de frame em ramo pulado.
 Os testes anteriores cobrem ordem, visibilidade, imutabilidade, efeitos,
-isolamento, tipos e limites. CI Windows/Linux pendente.
+isolamento, tipos e limites. CI inicial detectou inflação de Type > 4 bytes; corrigida com ModelId
+compacto de 16 bits, sem aumentar o limite do registro ou relaxar testes.
+CI final Windows/Linux pendente.
 
 ## Próximo passo
 

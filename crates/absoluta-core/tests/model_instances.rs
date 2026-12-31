@@ -214,6 +214,8 @@ fn each_instance_has_one_nominal_checked_slot_even_for_equal_schema_shapes() {
         &[Type::Model(product.id()), Type::Model(order.id())]
     );
     assert_ne!(product.id(), order.id());
+    assert!(std::mem::size_of_val(&product.id()) <= 2);
+    assert!(std::mem::size_of::<Type>() <= 4);
 }
 
 #[test]

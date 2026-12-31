@@ -6,11 +6,11 @@ pub const MAX_MODELS: usize = 256;
 pub const MAX_MODEL_FIELDS: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ModelId(usize);
+pub struct ModelId(u16);
 
 impl ModelId {
     pub fn index(self) -> usize {
-        self.0
+        usize::from(self.0)
     }
 }
 
@@ -129,7 +129,14 @@ impl ModelRegistry {
                 ty: Type::from_annotation(field.annotation),
             });
         }
-        let id = ModelId(self.schemas.len());
+        // The bounded registry fits in u16. Do not inflate every scalar Type.
+        let id = ModelId(u16::try_from(self.schemas.len()).map_err(|_| {
+            Diagnostic::error(
+                DiagnosticCode::InternalError,
+                "model schema index does not fit compact identity",
+                Some(model.name_span),
+            )
+        })?);
         self.schemas.push(ModelSchema {
             id,
             name: name.into(),
