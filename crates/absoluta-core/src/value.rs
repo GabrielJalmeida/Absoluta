@@ -1,5 +1,6 @@
 use crate::diag::{Diagnostic, DiagnosticCode};
 use crate::float::FiniteFloat;
+use crate::model_schema::ModelId;
 use crate::source::Span;
 use crate::syntax::{BinaryOp, ScalarType, UnaryOp};
 use crate::table::SchemaId;
@@ -85,6 +86,32 @@ pub struct RuntimeTable {
     pub(crate) value: TableValue,
 }
 
+/// Immutable, program-local model. The evaluator creates values in schema order.
+#[derive(Debug, PartialEq, Eq)]
+pub struct RuntimeModel {
+    pub(crate) schema: ModelId,
+    pub(crate) fields: Vec<Value>,
+}
+
+/// A homogeneous nominal list retains its schema even when empty.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ModelListValue {
+    schema: ModelId,
+    items: Vec<Value>,
+}
+
+impl ModelListValue {
+    pub(crate) fn new(schema: ModelId, items: Vec<Value>, span: Span) -> Result<Self, Diagnostic> {
+        if items.iter().any(|item| item.ty() != Type::Model(schema)) {
+            return Err(invalid_operation(span));
+        }
+        Ok(Self { schema, items })
+    }
+
+    pub fn schema(&self) -> ModelId { self.schema }
+    pub fn items(&self) -> &[Value] { &self.items }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Value {
     Int(i64),
@@ -92,6 +119,8 @@ pub enum Value {
     Text(String),
     Bool(bool),
     List(ListValue),
+    Model(Box<RuntimeModel>),
+    ModelList(Box<ModelListValue>),
     Table(Box<RuntimeTable>),
     Document(DocumentValue),
     Unit,
@@ -106,8 +135,47 @@ impl Value {
             Self::Bool(_) => Type::Bool,
             Self::Unit => Type::Unit,
             Self::List(list) => Type::List(list.element_type()),
+            Self::Model(model) => Type::Model(model.schema),
+            Self::ModelList(list) => Type::ModelList(list.schema),
             Self::Table(table) => Type::Table(table.schema),
             Self::Document(_) => Type::Document,
+        }
+    }
+
+    pub(crate) fn list_items(&self) -> Option<&[Value]> {
+        match self {
+            Self::List(list) => Some(list.items()),
+            Self::ModelList(list) => Some(list.items()),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn list_position(&self, index: i64, span: Span) -> Result<usize, Diagnostic> {
+        if let Self::List(list) = self { return list.checked_position(index, span); }
+        let items = self.list_items().ok_or_else(|| invalid_operation(span))?;
+        usize::try_from(index).ok().filter(|position| *position < items.len()).ok_or_else(|| Diagnostic::error(
+            DiagnosticCode::IndexOutOfBounds,
+            format!("list index {index} out of bounds for length {}", items.len()),
+            Some(span),
+        ))
+    }
+
+    pub(crate) fn list_replace(&mut self, position: usize, value: Self, span: Span) -> Result<(), Diagnostic> {
+        match self {
+            Self::List(list) => list.replace(position, value, span),
+            Self::ModelList(list) if value.ty() == Type::Model(list.schema) => {
+                *list.items.get_mut(position).ok_or_else(|| invalid_operation(span))? = value;
+                Ok(())
+            }
+            _ => Err(invalid_operation(span)),
+        }
+    }
+
+    pub(crate) fn into_list_items(self) -> Option<Vec<Value>> {
+        match self {
+            Self::List(list) => Some(list.into_items()),
+            Self::ModelList(list) => Some(list.items),
+            _ => None,
         }
     }
 

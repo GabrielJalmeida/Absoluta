@@ -1,5 +1,25 @@
-use crate::syntax::{BinaryOp, ScalarType, TypeAnnotation, UnaryOp};
+use crate::model_schema::ModelId;
+use crate::syntax::{BinaryOp, ScalarType, UnaryOp};
 use crate::table::SchemaId;
+
+/// Resolved annotations carry a program-local nominal identity, never a name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResolvedTypeAnnotation {
+    Scalar(ScalarType),
+    List(ScalarType),
+    Model(ModelId),
+    ModelList(ModelId),
+}
+
+impl ResolvedTypeAnnotation {
+    pub(crate) fn list_context(self) -> Option<Type> {
+        match self {
+            Self::Scalar(element) | Self::List(element) => Some(Type::from_scalar(element)),
+            Self::ModelList(id) => Some(Type::Model(id)),
+            Self::Model(_) => None,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Type {
@@ -9,6 +29,8 @@ pub enum Type {
     Bool,
     Unit,
     List(ScalarType),
+    Model(ModelId),
+    ModelList(ModelId),
     Table(SchemaId),
     Document,
 }
@@ -39,24 +61,28 @@ impl Type {
             Self::List(ScalarType::Float) => "List<Float>",
             Self::List(ScalarType::Text) => "List<Text>",
             Self::List(ScalarType::Bool) => "List<Bool>",
+            Self::Model(_) => "Model",
+            Self::ModelList(_) => "List<Model>",
             Self::Table(_) => "Table",
             Self::Document => "Document",
         }
     }
 
-    pub(crate) fn from_annotation(annotation: TypeAnnotation) -> Self {
+    pub(crate) fn from_annotation(annotation: ResolvedTypeAnnotation) -> Self {
         match annotation {
-            TypeAnnotation::Scalar(scalar) => Self::from_scalar(scalar),
-            TypeAnnotation::List(element) => Self::List(element),
+            ResolvedTypeAnnotation::Scalar(scalar) => Self::from_scalar(scalar),
+            ResolvedTypeAnnotation::List(element) => Self::List(element),
+            ResolvedTypeAnnotation::Model(id) => Self::Model(id),
+            ResolvedTypeAnnotation::ModelList(id) => Self::ModelList(id),
         }
     }
 
-    pub(crate) fn accepts_binding_annotation(self, annotation: TypeAnnotation) -> bool {
+    pub(crate) fn accepts_binding_annotation(self, annotation: ResolvedTypeAnnotation) -> bool {
         match annotation {
-            TypeAnnotation::Scalar(element) => {
+            ResolvedTypeAnnotation::Scalar(element) => {
                 self.as_scalar() == Some(element) || self.list_element() == Some(element)
             }
-            TypeAnnotation::List(element) => self == Self::List(element),
+            other => self == Self::from_annotation(other),
         }
     }
 
@@ -83,6 +109,22 @@ impl Type {
         match self {
             Self::List(element) => Some(element),
             _ => None,
+        }
+    }
+
+    /// General list element identity. Legacy scalar-list consumers keep list_element().
+    pub fn list_element_type(self) -> Option<Self> {
+        match self {
+            Self::List(element) => Some(Self::from_scalar(element)),
+            Self::ModelList(id) => Some(Self::Model(id)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn list_of(element: Self) -> Option<Self> {
+        match element {
+            Self::Model(id) => Some(Self::ModelList(id)),
+            other => other.as_scalar().map(Self::List),
         }
     }
 
@@ -140,7 +182,7 @@ impl Type {
 
             (BinaryOp::Equal | BinaryOp::NotEqual, left, right)
                 if left == right
-                    && !matches!(left, Self::Unit | Self::Table(_) | Self::Document) =>
+                    && !matches!(left, Self::Unit | Self::Table(_) | Self::Document | Self::Model(_) | Self::ModelList(_)) =>
             {
                 Some(Self::Bool)
             }

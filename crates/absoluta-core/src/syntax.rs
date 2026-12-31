@@ -23,18 +23,11 @@ impl ScalarType {
 /// A surface annotation, not an expanded runtime type universe. Scalar
 /// binding annotations retain the legacy scalar-or-list context in the
 /// checker. An explicit List annotation always denotes a list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TypeAnnotation {
     Scalar(ScalarType),
     List(ScalarType),
-}
-
-impl TypeAnnotation {
-    pub(crate) fn element(self) -> ScalarType {
-        match self {
-            Self::Scalar(element) | Self::List(element) => element,
-        }
-    }
+    Named { name: String, list: bool },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

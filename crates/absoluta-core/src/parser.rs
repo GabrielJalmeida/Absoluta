@@ -205,26 +205,17 @@ impl Parser<'_> {
     // typed declarations. Only existing homogeneous scalar lists enter here.
     fn signature_annotation(&mut self, first: Token) -> Result<TypeAnnotation, Diagnostic> {
         let text = self.token_text(first)?;
-        if text == "list" {
+        let (name, list) = if text == "list" {
             let element = self.expect_token(TokenKind::Identifier, "expected list element type")?;
-            let element =
-                ScalarType::from_keyword(&self.token_text(element)?).ok_or_else(|| {
-                    syntax_error(
-                        "expected list element type: int, float, text or bool",
-                        element.span,
-                    )
-                })?;
-            Ok(TypeAnnotation::List(element))
+            (self.token_text(element)?, true)
         } else {
-            ScalarType::from_keyword(&text)
-                .map(TypeAnnotation::Scalar)
-                .ok_or_else(|| {
-                    syntax_error(
-                        "expected type: int, float, text, bool or list followed by an element type",
-                        first.span,
-                    )
-                })
-        }
+            (text, false)
+        };
+        Ok(match ScalarType::from_keyword(&name) {
+            Some(element) if list => TypeAnnotation::List(element),
+            Some(element) => TypeAnnotation::Scalar(element),
+            None => TypeAnnotation::Named { name, list },
+        })
     }
 
     fn model_declaration(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
@@ -250,6 +241,9 @@ impl Parser<'_> {
                 return Err(syntax_error("model field limit exceeded", first_type.span));
             }
             let annotation = self.signature_annotation(first_type)?;
+            if matches!(&annotation, TypeAnnotation::Named { .. }) {
+                return Err(syntax_error("model fields currently require scalar or scalar-list types", first_type.span));
+            }
             let field = self.expect_token(TokenKind::Identifier, "expected model field name")?;
             fields.push(ModelFieldDecl {
                 name: self.token_text(field)?,
@@ -3428,8 +3422,6 @@ mod tests {
             "fn f(int a):\n    return a",
             "fn f(int: a) -> int:\n    a",
             "fn f(a: int) -> int:\n    a",
-            "fn f(string a) -> text:\n    a",
-            "fn f() -> Int:\n    1",
             "fn f(a,):\n    return a",
             "fn (a):\n    return a",
         ] {

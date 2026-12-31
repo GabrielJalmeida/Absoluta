@@ -12,7 +12,7 @@ use crate::syntax::{
     TypeAnnotation, UnaryOp, WrapperBinding, WrapperType,
 };
 use crate::table::{MAX_SCHEMAS, Schema, SchemaId, Separator};
-use crate::types::Type;
+use crate::types::{ResolvedTypeAnnotation, Type};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlotId(usize);
@@ -67,7 +67,7 @@ pub struct ResolvedParameter {
     pub name: String,
     pub name_span: Span,
     pub slot: SlotId,
-    pub annotation: Option<TypeAnnotation>,
+    pub annotation: Option<ResolvedTypeAnnotation>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -76,7 +76,7 @@ pub struct ResolvedFunction {
     pub name: String,
     pub name_span: Span,
     pub parameters: Vec<ResolvedParameter>,
-    pub return_type: Option<TypeAnnotation>,
+    pub return_type: Option<ResolvedTypeAnnotation>,
     pub body: Vec<ResolvedStmt>,
     // Independent frame slot space: parameters occupy the first slots.
     pub slot_count: usize,
@@ -94,13 +94,13 @@ pub struct ResolvedStmt {
 #[derive(Debug, PartialEq, Eq)]
 pub struct ResolvedModelBinding {
     pub model: ModelId,
+    pub slot: SlotId,
     pub fields: Vec<ResolvedModelField>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct ResolvedModelField {
     pub position: usize,
-    pub slot: SlotId,
     pub name_span: Span,
     pub ty: Type,
     pub value: ResolvedExpr,
@@ -118,6 +118,15 @@ pub struct ResolvedWrapperPayload {
     pub slot: SlotId,
     pub ty: Type,
     pub value: ResolvedExpr,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ResolvedModelAccess {
+    pub slot: SlotId,
+    pub field: String,
+    pub field_span: Span,
+    // Candidate types for the kind-level solver; the checker uses the exact schema.
+    pub candidates: Vec<Type>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -142,7 +151,7 @@ pub enum ResolvedStmtKind {
     Return(Option<Box<ResolvedExpr>>),
 
     Assignment {
-        annotation: Option<TypeAnnotation>,
+        annotation: Option<ResolvedTypeAnnotation>,
         slot: SlotId,
         action: AssignmentKind,
         name_span: Span,
@@ -216,6 +225,7 @@ pub enum ResolvedExprKind {
 
     Variable(SlotId),
     GuardedSlot(Box<GuardedSlot>),
+    ModelField(Box<ResolvedModelAccess>),
 
     Unary {
         op: UnaryOp,
@@ -268,7 +278,7 @@ enum LocalBinding {
     Value(SlotId),
     Model {
         schema: ModelId,
-        slots: Vec<SlotId>,
+        slot: SlotId,
     },
     Wrapper {
         kind: WrapperType,
@@ -515,15 +525,21 @@ fn resolve_function(
         }
         let slot = SlotId(resolver.slot_count);
         resolver.slot_count += 1;
-        resolver.scopes[0].insert(parameter.name.clone(), LocalBinding::Value(slot));
+        let annotation = parameter.annotation.map(|annotation| resolver.resolve_annotation(annotation, parameter.name_span)).transpose()?;
+        let binding = match annotation {
+            Some(ResolvedTypeAnnotation::Model(schema)) => LocalBinding::Model {schema, slot},
+            _ => LocalBinding::Value(slot),
+        };
+        resolver.scopes[0].insert(parameter.name.clone(), binding);
         parameters.push(ResolvedParameter {
             name: parameter.name,
             name_span: parameter.name_span,
             slot,
-            annotation: parameter.annotation,
+            annotation,
         });
     }
 
+    let return_type = function.return_type.map(|annotation| resolver.resolve_annotation(annotation, function.name_span)).transpose()?;
     let body = function
         .body
         .into_iter()
@@ -536,7 +552,7 @@ fn resolve_function(
             name: function.name,
             name_span: function.name_span,
             parameters,
-            return_type: function.return_type,
+            return_type,
             body,
             slot_count: resolver.slot_count,
             span,
@@ -646,6 +662,19 @@ impl<'a> Resolver<'a> {
         }
     }
 
+    fn resolve_annotation(&self, annotation: TypeAnnotation, span: Span) -> Result<ResolvedTypeAnnotation, Diagnostic> {
+        Ok(match annotation {
+            TypeAnnotation::Scalar(ty) => ResolvedTypeAnnotation::Scalar(ty),
+            TypeAnnotation::List(ty) => ResolvedTypeAnnotation::List(ty),
+            TypeAnnotation::Named { name, list } => {
+                let schema = self.find_model(&name).ok_or_else(|| Diagnostic::error(
+                    DiagnosticCode::UndefinedName, format!("undefined model type '{name}'"), Some(span),
+                ))?.id();
+                if list { ResolvedTypeAnnotation::ModelList(schema) } else { ResolvedTypeAnnotation::Model(schema) }
+            }
+        })
+    }
+
     fn is_callable_name(&self, name: &str) -> bool {
         Builtin::lookup(name).is_some()
             || self.functions.contains_key(name)
@@ -683,7 +712,7 @@ impl<'a> Resolver<'a> {
 
     fn lookup(&self, name: &str) -> Option<SlotId> {
         match self.lookup_binding(name) {
-            Some(LocalBinding::Value(slot)) => Some(*slot),
+            Some(LocalBinding::Value(slot) | LocalBinding::Model { slot, .. }) => Some(*slot),
             _ => None,
         }
     }
@@ -818,6 +847,7 @@ impl<'a> Resolver<'a> {
 
                 let value = self.expression(value)?;
 
+                let annotation = annotation.map(|annotation| self.resolve_annotation(annotation, name_span)).transpose()?;
                 let (slot, action) = self.assignment_target(name, name_span)?;
 
                 ResolvedStmtKind::Assignment {
@@ -1032,32 +1062,13 @@ impl<'a> Resolver<'a> {
                 Some(binding.name_span),
             ));
         }
-        let mut slots = vec![None; seen.len()];
         let mut fields = Vec::with_capacity(binding.fields.len());
         for (field, (position, ty)) in binding.fields.into_iter().zip(positions) {
-            // The instance is not visible to any of its own initializers.
             let value = self.expression(field.value)?;
-            let slot = SlotId(self.slot_count);
-            self.slot_count += 1;
-            slots[position] = Some(slot);
-            fields.push(ResolvedModelField {
-                position,
-                slot,
-                name_span: field.name_span,
-                ty,
-                value,
-            });
+            fields.push(ResolvedModelField { position, name_span: field.name_span, ty, value });
         }
-        let slots = slots
-            .into_iter()
-            .collect::<Option<Vec<_>>>()
-            .ok_or_else(|| {
-                Diagnostic::error(
-                    DiagnosticCode::InternalError,
-                    "incomplete model field layout",
-                    Some(binding.name_span),
-                )
-            })?;
+        let slot = SlotId(self.slot_count);
+        self.slot_count += 1;
         let scope = self.scopes.last_mut().ok_or_else(|| {
             Diagnostic::error(
                 DiagnosticCode::InternalError,
@@ -1065,9 +1076,9 @@ impl<'a> Resolver<'a> {
                 Some(binding.name_span),
             )
         })?;
-        scope.insert(binding.name, LocalBinding::Model { schema: id, slots });
+        scope.insert(binding.name, LocalBinding::Model { schema: id, slot });
         Ok(ResolvedStmtKind::ModelBinding(Box::new(
-            ResolvedModelBinding { model: id, fields },
+            ResolvedModelBinding { model: id, slot, fields },
         )))
     }
 
@@ -1076,44 +1087,32 @@ impl<'a> Resolver<'a> {
         &self,
         access: &ModelFieldAccess,
     ) -> Result<ResolvedExprKind, Diagnostic> {
-        let Some(LocalBinding::Model { schema, slots }) = self.lookup_binding(&access.target)
-        else {
-            return Err(Diagnostic::error(
-                DiagnosticCode::UndefinedName,
-                format!("'{}' is not a visible model instance", access.target),
-                Some(access.target_span),
-            ));
+        let slot = self.lookup(&access.target).ok_or_else(|| Diagnostic::error(
+            DiagnosticCode::UndefinedName, format!("'{}' is not a visible model value", access.target), Some(access.target_span),
+        ))?;
+        let candidates = if let Some(LocalBinding::Model { schema, .. }) = self.lookup_binding(&access.target) {
+            let schema = self.models.get(*schema).ok_or_else(|| Diagnostic::error(
+                DiagnosticCode::InternalError, "missing model schema", Some(access.target_span),
+            ))?;
+            vec![schema.field(&access.field).ok_or_else(|| Diagnostic::error(
+                DiagnosticCode::UndefinedName, format!("unknown field '{}' in model '{}'", access.field, schema.name()), Some(access.field_span),
+            ))?.ty()]
+        } else {
+            let mut candidates = Vec::new();
+            for schema in self.models.schemas() {
+                if let Some(field) = schema.field(&access.field)
+                    && !candidates.contains(&field.ty()) {
+                    candidates.push(field.ty());
+                }
+            }
+            if candidates.is_empty() {
+                return Err(Diagnostic::error(DiagnosticCode::UndefinedName, "unknown model field", Some(access.field_span)));
+            }
+            candidates
         };
-        let schema = self.models.get(*schema).ok_or_else(|| {
-            Diagnostic::error(
-                DiagnosticCode::InternalError,
-                "missing model schema",
-                Some(access.target_span),
-            )
-        })?;
-        let position = schema
-            .fields()
-            .iter()
-            .position(|field| field.name() == access.field)
-            .ok_or_else(|| {
-                Diagnostic::error(
-                    DiagnosticCode::UndefinedName,
-                    format!(
-                        "unknown field '{}' in model '{}'",
-                        access.field,
-                        schema.name()
-                    ),
-                    Some(access.field_span),
-                )
-            })?;
-        let slot = slots.get(position).copied().ok_or_else(|| {
-            Diagnostic::error(
-                DiagnosticCode::InternalError,
-                "missing model field slot",
-                Some(access.field_span),
-            )
-        })?;
-        Ok(ResolvedExprKind::Variable(slot))
+        Ok(ResolvedExprKind::ModelField(Box::new(ResolvedModelAccess {
+            slot, field: access.field.clone(), field_span: access.field_span, candidates,
+        })))
     }
 
     #[inline(never)]
@@ -1514,13 +1513,6 @@ impl<'a> Resolver<'a> {
                         return Err(Diagnostic::error(
                             DiagnosticCode::UnsupportedFeature,
                             "use an optional/result inspection; whole wrapper values are not yet supported",
-                            Some(span),
-                        ));
-                    }
-                    if matches!(self.lookup_binding(&name), Some(LocalBinding::Model { .. })) {
-                        return Err(Diagnostic::error(
-                            DiagnosticCode::UnsupportedFeature,
-                            "use a named field; whole-model values are not yet supported",
                             Some(span),
                         ));
                     }
@@ -1958,11 +1950,11 @@ mod tests {
         assert_eq!(program.functions[0].parameters[0].annotation, None);
         assert_eq!(
             program.functions[1].parameters[0].annotation,
-            Some(TypeAnnotation::Scalar(ScalarType::Int))
+            Some(ResolvedTypeAnnotation::Scalar(ScalarType::Int))
         );
         assert_eq!(
             program.functions[1].return_type,
-            Some(TypeAnnotation::Scalar(ScalarType::Int))
+            Some(ResolvedTypeAnnotation::Scalar(ScalarType::Int))
         );
 
         let ResolvedStmtKind::Assignment { value, .. } = &program.statements[1].kind else {
@@ -2186,7 +2178,7 @@ mod tests {
         else {
             panic!("expected assignment");
         };
-        assert_eq!(*annotation, Some(TypeAnnotation::Scalar(ScalarType::Float)));
+        assert_eq!(*annotation, Some(ResolvedTypeAnnotation::Scalar(ScalarType::Float)));
         assert_eq!(value.kind, ResolvedExprKind::Float("12.50".into()));
     }
 

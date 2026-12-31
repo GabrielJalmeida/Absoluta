@@ -10,8 +10,8 @@ use crate::resolve::{
     ResolvedStmtKind, SlotId,
 };
 use crate::source::Span;
-use crate::syntax::{BinaryOp, ScalarType, TextPart, TypeAnnotation, UnaryOp};
-use crate::types::Type;
+use crate::syntax::{BinaryOp, ScalarType, TextPart, UnaryOp};
+use crate::types::{ResolvedTypeAnnotation, Type};
 
 type Var = usize;
 type Domain = u16;
@@ -28,7 +28,14 @@ const LIST_INT: Domain = INT << LIST_SHIFT;
 const LIST_TEXT: Domain = TEXT << LIST_SHIFT;
 const LIST_BOOL: Domain = BOOL << LIST_SHIFT;
 const LIST_FLOAT: Domain = FLOAT << LIST_SHIFT;
-const VALUE: Domain = SCALAR | LIST;
+// Nominal kinds participate in constraints; explicit annotations and the
+// sequential checker retain the exact ModelId. No model identity is inferred
+// from shape or a shared kind bit.
+const MODEL: Domain = 1 << 11;
+const MODEL_LIST: Domain = 1 << 12;
+const ELEMENT: Domain = SCALAR | MODEL;
+const LISTS: Domain = LIST | MODEL_LIST;
+const VALUE: Domain = ELEMENT | LISTS;
 const ALL: Domain = VALUE | UNIT;
 // One kind bit for root-frame table values, not a candidate for inferred
 // function signatures. Exact schema identity is checked sequentially.
@@ -45,12 +52,15 @@ fn domain(ty: Type) -> Domain {
         Type::List(element) => domain(Type::from_scalar(element)) << LIST_SHIFT,
         Type::Table(_) => TABLE,
         Type::Document => DOCUMENT,
+        Type::Model(_) => MODEL,
+        Type::ModelList(_) => MODEL_LIST,
     }
 }
 
 fn argument_domain(types: ArgumentTypes) -> Domain {
     Type::ALL.into_iter().filter(|ty| types.accepts(*ty)).fold(
         (if types.accepts_table() { TABLE } else { 0 })
+            | (if matches!(types, ArgumentTypes::List | ArgumentTypes::ListOrTable) { MODEL_LIST } else { 0 })
             | (if types.accepts(Type::Document) {
                 DOCUMENT
             } else {
@@ -234,7 +244,10 @@ impl Graph {
             let right = self.domains[edge.right];
             let (allowed_left, allowed_right) = match edge.relation {
                 Relation::Equal => (right, left),
-                Relation::Element => ((right & SCALAR) << LIST_SHIFT, (left & LIST) >> LIST_SHIFT),
+                Relation::Element => (
+                    ((right & SCALAR) << LIST_SHIFT) | if right & MODEL != 0 { MODEL_LIST } else { 0 },
+                    ((left & LIST) >> LIST_SHIFT) | if left & MODEL_LIST != 0 { MODEL } else { 0 },
+                ),
             };
             for (var, allowed) in [(edge.left, allowed_left), (edge.right, allowed_right)] {
                 if self.narrow(var, allowed, edge.span, edge.message)? {
@@ -315,7 +328,7 @@ impl Graph {
                         | BinaryOp::LessEqual
                         | BinaryOp::Greater
                         | BinaryOp::GreaterEqual => (NUMERIC, BOOL),
-                        BinaryOp::Equal | BinaryOp::NotEqual => (VALUE, BOOL),
+                        BinaryOp::Equal | BinaryOp::NotEqual => (SCALAR | LIST, BOOL),
                         BinaryOp::And | BinaryOp::Or => (BOOL, BOOL),
                     };
                     self.require(a, operand_mask, left_span, "invalid left operand type")?;
@@ -336,7 +349,7 @@ impl Graph {
                 Pending::Index { index, span } => {
                     let subscript = self.expression(index, frame, functions)?;
                     self.require(subscript, INT, index.span, "list index must be Int")?;
-                    let result = self.variable(SCALAR);
+                    let result = self.variable(ELEMENT);
                     self.element(value, result, span);
                     result
                 }
@@ -396,6 +409,13 @@ impl Graph {
             ResolvedExprKind::Text(_) => self.variable(TEXT),
             ResolvedExprKind::Bool(_) => self.variable(BOOL),
             ResolvedExprKind::Variable(slot) => frame.slot(*slot, span)?,
+            ResolvedExprKind::ModelField(access) => {
+                let target = frame.slot(access.slot, span)?;
+                self.require(target, MODEL, span, "field access requires a model")?;
+                let kinds = access.candidates.iter().fold(0, |mask, ty| mask | domain(*ty));
+                if kinds == 0 { return Err(type_error("unknown model field", access.field_span)); }
+                self.variable(kinds)
+            }
             ResolvedExprKind::GuardedSlot(guard) => {
                 let flag = frame.slot(guard.flag, span)?;
                 self.require(flag, BOOL, span, "invalid wrapper flag")?;
@@ -420,7 +440,7 @@ impl Graph {
                 self.variable(TEXT)
             }
             ResolvedExprKind::List(items) => {
-                let list = self.variable(LIST);
+                let list = self.variable(LISTS);
                 for item in items {
                     let scalar = self.expression(item, frame, functions)?;
                     self.element(list, scalar, item.span);
@@ -547,21 +567,11 @@ impl Graph {
                     false
                 }
                 ResolvedStmtKind::ModelBinding(binding) => {
+                    let target = frame.slot(binding.slot, stmt.span)?;
+                    self.require(target, MODEL, stmt.span, "model binding requires a model")?;
                     for field in &binding.fields {
-                        let target = frame.slot(field.slot, field.name_span)?;
                         let value = self.expression(&field.value, frame, functions)?;
-                        self.require(
-                            target,
-                            domain(field.ty),
-                            field.name_span,
-                            "model field type mismatch",
-                        )?;
-                        self.equal(
-                            target,
-                            value,
-                            field.value.span,
-                            "model initializer type mismatch",
-                        );
+                        self.require(value, domain(field.ty), field.name_span, "model initializer type mismatch")?;
                     }
                     false
                 }
@@ -576,11 +586,11 @@ impl Graph {
                     let value_id = self.expression(value, frame, functions)?;
                     if let Some(annotation) = annotation {
                         let allowed = match annotation {
-                            TypeAnnotation::Scalar(element) => {
+                            ResolvedTypeAnnotation::Scalar(element) => {
                                 let scalar = domain(Type::from_scalar(*element));
                                 scalar | (scalar << LIST_SHIFT)
                             }
-                            TypeAnnotation::List(element) => domain(Type::List(*element)),
+                            other => domain(Type::from_annotation(*other)),
                         };
                         self.require(target, allowed, *name_span, "incompatible type annotation")?;
                     }
@@ -744,12 +754,12 @@ pub(super) fn infer_signatures(program: &ResolvedProgram) -> Result<Vec<Signatur
 
     program.functions.iter().zip(&functions).map(|(function, vars)| {
         let parameters = function.parameters.iter().zip(&vars.parameters).map(|(parameter, var)| {
-            unique_type(graph.domains[*var]).ok_or_else(|| type_error(
+            parameter.annotation.map(Type::from_annotation).or_else(|| unique_type(graph.domains[*var])).ok_or_else(|| type_error(
                 format!("cannot infer type of parameter '{}' in '{}'; use a typed signature or a compatible call", parameter.name, function.name),
                 parameter.name_span,
             ))
         }).collect::<Result<Vec<_>, _>>()?;
-        let result = unique_type(graph.domains[vars.result]).ok_or_else(|| type_error(
+        let result = function.return_type.map(Type::from_annotation).or_else(|| unique_type(graph.domains[vars.result])).ok_or_else(|| type_error(
             format!("cannot infer return type of '{}'; use a typed signature or a compatible call", function.name),
             function.name_span,
         ))?;

@@ -83,7 +83,7 @@ pub use syntax::{
 };
 pub use table::SchemaId;
 pub use token::{Token, TokenKind};
-pub use types::Type;
+pub use types::{ResolvedTypeAnnotation, Type};
 pub use value::{ListValue, Value};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

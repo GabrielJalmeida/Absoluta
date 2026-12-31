@@ -126,7 +126,13 @@ impl ModelRegistry {
             fields.push(ModelField {
                 name: field.name.clone(),
                 // Unlike a legacy variable binding, a model field has exactly one type.
-                ty: Type::from_annotation(field.annotation),
+                ty: match &field.annotation {
+                    crate::syntax::TypeAnnotation::Scalar(ty) => Type::from_scalar(*ty),
+                    crate::syntax::TypeAnnotation::List(ty) => Type::List(*ty),
+                    crate::syntax::TypeAnnotation::Named { .. } => return Err(Diagnostic::error(
+                        DiagnosticCode::UnsupportedFeature, "nested model fields are not yet supported", Some(field.name_span),
+                    )),
+                },
             });
         }
         let id = ModelId(self.schemas.len());

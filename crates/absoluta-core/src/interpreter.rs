@@ -16,7 +16,7 @@ use crate::table::{
 };
 use crate::table_runtime::{TableLimits, TableRuntime, TableRuntimeError};
 use crate::types::Type;
-use crate::value::{ListValue, RuntimeTable, Value};
+use crate::value::{ListValue, ModelListValue, RuntimeModel, RuntimeTable, Value};
 
 // Hard ceilings protect the native evaluator stack even when the host
 // supplies unusually large limits. The descent budget is shared by
@@ -442,7 +442,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                         }
                     }
                 }
-                Value::Unit | Value::List(_) | Value::Table(_) | Value::Document(_) => {
+                Value::Unit | Value::List(_) | Value::Model(_) | Value::ModelList(_) | Value::Table(_) | Value::Document(_) => {
                     return Err(internal_error("unsupported invocation argument", span));
                 }
             }
@@ -530,7 +530,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 // Check the index before evaluating the replacement. No
                 // mutation occurs until both index and value are valid.
                 let position = {
-                    let Some(Value::List(list)) =
+                    let Some(list) =
                         self.slots.get(slot.index()).and_then(Option::as_ref)
                     else {
                         return Err(internal_error(
@@ -538,12 +538,12 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                             *name_span,
                         ));
                     };
-                    list.checked_position(index_value, index.span)?
+                    list.list_position(index_value, index.span)?
                 };
 
                 let value_span = value.span;
                 let value = self.expression(value, depth)?;
-                let Some(Value::List(list)) =
+                let Some(list) =
                     self.slots.get_mut(slot.index()).and_then(Option::as_mut)
                 else {
                     return Err(internal_error(
@@ -551,7 +551,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                         *name_span,
                     ));
                 };
-                list.replace(position, value, value_span)?;
+                list.list_replace(position, value, value_span)?;
             }
 
             CheckedStmtKind::Call(expression) => {
@@ -565,11 +565,11 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 body,
             } => {
                 // Evaluate once. Move elements from the owned list snapshot.
-                let Value::List(list) = self.expression(iterable, depth)? else {
+                let Some(items) = self.expression(iterable, depth)?.into_list_items() else {
                     return Err(internal_error("invalid checked iterable", iterable.span));
                 };
 
-                for item in list.into_items() {
+                for item in items {
                     self.step(statement.span)?;
                     let current = self
                         .slots
@@ -638,33 +638,30 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         span: Span,
         depth: usize,
     ) -> Result<(), Diagnostic> {
-        let mut values = Vec::new();
-        values
-            .try_reserve_exact(binding.fields.len())
-            .map_err(|_| limit_error("model field allocation failed", Some(span)))?;
+        if !self.slots.get(binding.slot.index()).is_some_and(Option::is_none) {
+            return Err(internal_error("invalid model slot", span));
+        }
+        let mut ordered = Vec::new();
+        ordered.try_reserve_exact(binding.fields.len()).map_err(|_| limit_error("model field allocation failed", Some(span)))?;
+        ordered.resize_with(binding.fields.len(), || None);
         for field in &binding.fields {
             self.control.checkpoint(field.name_span)?;
-            if !self
-                .slots
-                .get(field.slot.index())
-                .is_some_and(Option::is_none)
-            {
-                return Err(internal_error("invalid model field slot", field.name_span));
-            }
             let value = self.expression(&field.value, depth)?;
             if value.ty() != field.value.ty {
-                return Err(internal_error(
-                    "invalid model field runtime type",
-                    field.name_span,
-                ));
+                return Err(internal_error("invalid model field runtime type", field.name_span));
             }
-            values.push(value);
+            let target = ordered.get_mut(field.position).ok_or_else(|| internal_error("invalid model field position", field.name_span))?;
+            if target.replace(value).is_some() {
+                return Err(internal_error("duplicate model field position", field.name_span));
+            }
         }
-        self.control.checkpoint(span)?;
-        for (field, value) in binding.fields.iter().zip(values) {
-            self.store_slot(field.slot, AssignmentKind::Create, field.name_span, value)?;
+        let mut fields = Vec::new();
+        fields.try_reserve_exact(ordered.len()).map_err(|_| limit_error("model field allocation failed", Some(span)))?;
+        for value in ordered {
+            self.control.checkpoint(span)?;
+            fields.push(value.ok_or_else(|| internal_error("missing model field", span))?);
         }
-        Ok(())
+        self.store_slot(binding.slot, AssignmentKind::Create, span, Value::Model(Box::new(RuntimeModel { schema: binding.model, fields })))
     }
 
     fn store_slot(
@@ -775,13 +772,8 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 }
             }
             if let CheckedStmtKind::ModelBinding(binding) = &statement.kind {
-                for field in &binding.fields {
-                    self.control.checkpoint(field.name_span)?;
-                    let current = self.slots.get_mut(field.slot.index()).ok_or_else(|| {
-                        internal_error("invalid model block slot", field.name_span)
-                    })?;
-                    *current = None;
-                }
+                let current = self.slots.get_mut(binding.slot.index()).ok_or_else(|| internal_error("invalid model block slot", statement.span))?;
+                *current = None;
             }
             if let CheckedStmtKind::Assignment {
                 slot,
@@ -851,9 +843,6 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             CheckedExprKind::Bool(value) => Value::Bool(*value),
 
             CheckedExprKind::List(items) => {
-                let Type::List(element_type) = expression.ty else {
-                    return Err(internal_error("invalid checked list type", span));
-                };
                 let mut values = allocate_list(
                     items.len(),
                     self.limits.max_list_items,
@@ -863,11 +852,22 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 for item in items {
                     values.push(self.expression(item, depth)?);
                 }
-                Value::List(ListValue::new(element_type, values, span)?)
+                match expression.ty {
+                    Type::List(element_type) => Value::List(ListValue::new(element_type, values, span)?),
+                    Type::ModelList(schema) => Value::ModelList(Box::new(ModelListValue::new(schema, values, span)?)),
+                    _ => return Err(internal_error("invalid checked list type", span)),
+                }
             }
 
             CheckedExprKind::Index { target, index } => self.read_index(target, index, depth)?,
 
+            CheckedExprKind::ModelField { slot, position } => {
+                let Some(Value::Model(model)) = self.slots.get(slot.index()).and_then(Option::as_ref) else {
+                    return Err(internal_error("invalid checked model field target", span));
+                };
+                let value = model.fields.get(*position).ok_or_else(|| internal_error("invalid model field position", span))?;
+                copy_domain_value(value, self.limits, &mut self.budget, &mut self.control, span)?
+            }
             CheckedExprKind::GuardedSlot(guard) => {
                 let Value::Bool(active) = self.read_slot(guard.flag, span)? else {
                     return Err(internal_error("invalid wrapper flag", span));
@@ -1056,6 +1056,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                         })?;
                         Value::Int(length)
                     }
+                    Value::ModelList(list) => Value::Int(i64::try_from(list.items().len()).map_err(|_| Diagnostic::error(DiagnosticCode::ArithmeticOverflow, "list length exceeds Int range", Some(span)))?),
                     Value::Table(table) => Value::Int(
                         self.tables
                             .len(&table.value)
@@ -1541,42 +1542,20 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             // copy of the list. A Text element still charges its copy.
             self.step(target.span)?;
             let numeric = self.index_value(index, depth)?;
-            let Some(Value::List(list)) = self.slots.get(slot.index()).and_then(Option::as_ref)
-            else {
-                return Err(internal_error("invalid indexed variable", target.span));
-            };
-            let position = list.checked_position(numeric, index.span)?;
-            let item = list
-                .items()
-                .get(position)
+            let list = self.slots.get(slot.index()).and_then(Option::as_ref)
+                .ok_or_else(|| internal_error("invalid indexed variable", target.span))?;
+            let position = list.list_position(numeric, index.span)?;
+            let item = list.list_items().and_then(|items| items.get(position))
                 .ok_or_else(|| internal_error("invalid checked list position", index.span))?;
-            return match item {
-                Value::Int(value) => Ok(Value::Int(*value)),
-                Value::Float(value) => Ok(Value::Float(*value)),
-                Value::Bool(value) => Ok(Value::Bool(*value)),
-                Value::Text(value) => materialize_text(
-                    value,
-                    self.limits.max_text_bytes,
-                    &mut self.budget.text_bytes,
-                    target.span,
-                ),
-                _ => Err(internal_error("invalid list element", target.span)),
-            };
+            return copy_domain_value(item, self.limits, &mut self.budget, &mut self.control, target.span);
         }
 
         // Temporary list values are evaluated normally; move the selected
         // element out of the owned list, without creating another copy.
-        let Value::List(list) = self.expression(target, depth)? else {
-            return Err(internal_error(
-                "invalid checked indexed expression",
-                target.span,
-            ));
-        };
+        let list = self.expression(target, depth)?;
         let numeric = self.index_value(index, depth)?;
-        let position = list.checked_position(numeric, index.span)?;
-        list.into_items()
-            .into_iter()
-            .nth(position)
+        let position = list.list_position(numeric, index.span)?;
+        list.into_list_items().and_then(|items| items.into_iter().nth(position))
             .ok_or_else(|| internal_error("invalid checked list position", index.span))
     }
 
@@ -1682,6 +1661,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 )?))
             }
 
+            Value::Model(_) | Value::ModelList(_) => copy_domain_value(value, self.limits, &mut self.budget, &mut self.control, span),
             Value::Table(table) => {
                 let value = self
                     .tables
@@ -1759,7 +1739,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 )?;
                 return self.host.write(&text, span);
             }
-            Value::Unit => {
+            Value::Unit | Value::Model(_) | Value::ModelList(_) => {
                 return Err(internal_error("cannot display non-printable value", span));
             }
         };
@@ -1975,6 +1955,49 @@ fn render_list(list: &ListValue, max_bytes: usize, span: Span) -> Result<String,
 
     append_output(&mut output, "]", max_bytes, span)?;
     Ok(output)
+}
+
+// Compound values are copied under the same cumulative budgets as scalar
+// expressions. No public Clone implementation bypasses ledger accounting.
+fn copy_domain_value(
+    value: &Value, limits: RuntimeLimits, budget: &mut BudgetLedger,
+    control: &mut EvaluationControl<'_>, span: Span,
+) -> Result<Value, Diagnostic> {
+    Ok(match value {
+        Value::Int(value) => Value::Int(*value),
+        Value::Float(value) => Value::Float(*value),
+        Value::Bool(value) => Value::Bool(*value),
+        Value::Text(value) => materialize_text(value, limits.max_text_bytes, &mut budget.text_bytes, span)?,
+        Value::Model(model) => {
+            charge(&mut budget.steps, model.fields.len(), "runtime execution step limit exceeded", span)?;
+            let mut fields = Vec::new();
+            fields.try_reserve_exact(model.fields.len()).map_err(|_| limit_error("model copy allocation failed", Some(span)))?;
+            for field in &model.fields {
+                control.checkpoint(span)?;
+                fields.push(copy_domain_value(field, limits, budget, control, span)?);
+            }
+            Value::Model(Box::new(RuntimeModel { schema: model.schema, fields }))
+        }
+        Value::List(list) => {
+            let mut items = allocate_list(list.items().len(), limits.max_list_items, &mut budget.list_items, span)?;
+            charge(&mut budget.steps, list.items().len(), "runtime execution step limit exceeded", span)?;
+            for item in list.items() {
+                control.checkpoint(span)?;
+                items.push(copy_domain_value(item, limits, budget, control, span)?);
+            }
+            Value::List(ListValue::new(list.element_type(), items, span)?)
+        }
+        Value::ModelList(list) => {
+            let mut items = allocate_list(list.items().len(), limits.max_list_items, &mut budget.list_items, span)?;
+            charge(&mut budget.steps, list.items().len(), "runtime execution step limit exceeded", span)?;
+            for item in list.items() {
+                control.checkpoint(span)?;
+                items.push(copy_domain_value(item, limits, budget, control, span)?);
+            }
+            Value::ModelList(Box::new(ModelListValue::new(list.schema(), items, span)?))
+        }
+        _ => return Err(internal_error("invalid domain value", span)),
+    })
 }
 
 fn allocate_list(

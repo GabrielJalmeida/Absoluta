@@ -137,15 +137,13 @@ fn exact_shape_types_and_visibility_are_checked_before_execution() {
 }
 
 #[test]
-fn immutable_fields_and_unapproved_whole_model_syntax_are_rejected() {
+fn immutable_fields_and_unapproved_construction_syntax_are_rejected() {
     for suffix in [
         "produto.nome = \"A\"",
         "produto.codigos[0] = 2",
         "produto = 7",
         "ask produto",
         "show produto",
-        "p = produto",
-        "list Produto produtos = []",
         "show produto.nome.outro",
     ] {
         assert!(

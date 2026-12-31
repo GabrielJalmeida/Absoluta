@@ -8,9 +8,9 @@ use crate::resolve::{
     ResolvedStmt, ResolvedStmtKind, ResolvedTableEquality, ResolvedTableFilter, SlotId,
 };
 use crate::source::Span;
-use crate::syntax::{BinaryOp, ColumnDecl, ScalarType, TextPart, TypeAnnotation, UnaryOp};
+use crate::syntax::{BinaryOp, ColumnDecl, ScalarType, TextPart, UnaryOp};
 use crate::table::{ColumnSpec, MAX_COLUMNS, MAX_SCHEMAS, Schema, SchemaId, Separator, identifier};
-use crate::types::Type;
+use crate::types::{ResolvedTypeAnnotation, Type};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct CheckedProgram {
@@ -232,13 +232,13 @@ pub struct CheckedStmt {
 #[derive(Debug, PartialEq, Eq)]
 pub struct CheckedModelBinding {
     pub model: crate::model_schema::ModelId,
+    pub slot: SlotId,
     pub fields: Vec<CheckedModelField>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct CheckedModelField {
     pub position: usize,
-    pub slot: SlotId,
     pub name_span: Span,
     pub value: CheckedExpr,
 }
@@ -336,6 +336,7 @@ pub enum CheckedExprKind {
     },
     Variable(SlotId),
     GuardedSlot(Box<crate::resolve::GuardedSlot>),
+    ModelField { slot: SlotId, position: usize },
 
     Unary {
         op: UnaryOp,
@@ -568,7 +569,7 @@ impl TypeChecker<'_> {
                 })?;
                 let value = value
                     .map(|value| {
-                        self.expression_with_list_context(*value, expected.list_element())
+                        self.expression_with_list_context(*value, expected.list_element_type())
                             .map(Box::new)
                     })
                     .transpose()?;
@@ -634,8 +635,8 @@ impl TypeChecker<'_> {
                     AssignmentKind::Update => Some(self.slot_type(slot, name_span)?),
                 };
                 let context = existing_type
-                    .and_then(Type::list_element)
-                    .or(annotation.map(TypeAnnotation::element));
+                    .and_then(Type::list_element_type)
+                    .or(annotation.and_then(ResolvedTypeAnnotation::list_context));
                 let value = self.check_binding_value(value, context)?;
 
                 if let Some(expected) = annotation
@@ -751,7 +752,7 @@ impl TypeChecker<'_> {
                 body,
             } => {
                 let iterable = self.expression(iterable)?;
-                let element_type = iterable.ty.list_element().ok_or_else(|| {
+                let element_type = iterable.ty.list_element_type().ok_or_else(|| {
                     type_error(
                         format!("for expects a list, got {}", iterable.ty.as_str()),
                         iterable.span,
@@ -763,7 +764,7 @@ impl TypeChecker<'_> {
                         Some(name_span),
                     ));
                 }
-                self.slot_types.push(Type::from_scalar(element_type));
+                self.slot_types.push(element_type);
                 let body = self.block(body)?;
                 CheckedStmtKind::For {
                     slot,
@@ -832,7 +833,7 @@ impl TypeChecker<'_> {
                 ));
             }
             seen[field.position] = true;
-            let value = self.expression_with_list_context(field.value, field.ty.list_element())?;
+            let value = self.expression_with_list_context(field.value, field.ty.list_element_type())?;
             if value.ty != field.ty {
                 return Err(type_error(
                     format!(
@@ -843,23 +844,16 @@ impl TypeChecker<'_> {
                     value.span,
                 ));
             }
-            if field.slot.index() != self.slot_types.len() {
-                return Err(internal_error(
-                    "invalid model field slot",
-                    Some(field.name_span),
-                ));
-            }
-            self.slot_types.push(field.ty);
-            fields.push(CheckedModelField {
-                position: field.position,
-                slot: field.slot,
-                name_span: field.name_span,
-                value,
-            });
+            fields.push(CheckedModelField { position: field.position, name_span: field.name_span, value });
         }
+        if binding.slot.index() != self.slot_types.len() {
+            return Err(internal_error("invalid model slot", None));
+        }
+        self.slot_types.push(Type::Model(binding.model));
         Ok(CheckedStmtKind::ModelBinding(Box::new(
             CheckedModelBinding {
                 model: binding.model,
+                slot: binding.slot,
                 fields,
             },
         )))
@@ -900,7 +894,7 @@ impl TypeChecker<'_> {
     fn check_binding_value(
         &mut self,
         value: ResolvedExpr,
-        context: Option<ScalarType>,
+        context: Option<Type>,
     ) -> Result<CheckedExpr, Diagnostic> {
         let ResolvedExpr { kind, span } = value;
         match kind {
@@ -1066,7 +1060,7 @@ impl TypeChecker<'_> {
             .zip(&signature.parameters)
             .map(|(argument, expected)| {
                 let argument =
-                    self.expression_with_list_context(argument, expected.list_element())?;
+                    self.expression_with_list_context(argument, expected.list_element_type())?;
                 if argument.ty != *expected {
                     return Err(type_error(
                         format!(
@@ -1101,7 +1095,7 @@ impl TypeChecker<'_> {
                 let context = spec
                     .parameters
                     .get(index)
-                    .and_then(|parameter| parameter.types.list_context());
+                    .and_then(|parameter| parameter.types.list_context()).map(Type::from_scalar);
                 self.expression_with_list_context(argument, context)
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -1159,7 +1153,7 @@ impl TypeChecker<'_> {
                     {
                         let right = self.expression(*right)?;
                         let left =
-                            self.expression_with_list_context(*left, right.ty.list_element())?;
+                            self.expression_with_list_context(*left, right.ty.list_element_type())?;
                         break Self::checked_binary(op, left, right, span)?;
                     }
                     pending.push(Pending::Binary { op, right, span });
@@ -1179,7 +1173,7 @@ impl TypeChecker<'_> {
             checked = match operation {
                 Pending::Binary { op, right, span } => {
                     let context = if matches!(op, BinaryOp::Equal | BinaryOp::NotEqual) {
-                        checked.ty.list_element()
+                        checked.ty.list_element_type()
                     } else {
                         None
                     };
@@ -1235,7 +1229,7 @@ impl TypeChecker<'_> {
     fn expression_with_list_context(
         &self,
         expression: ResolvedExpr,
-        list_context: Option<ScalarType>,
+        list_context: Option<Type>,
     ) -> Result<CheckedExpr, Diagnostic> {
         let ResolvedExpr { kind, span } = expression;
 
@@ -1319,16 +1313,17 @@ impl TypeChecker<'_> {
 
                 for item in items {
                     let item = self.expression(item)?;
-                    let element = item.ty.as_scalar().ok_or_else(|| {
-                        type_error("list elements must be Int, Float, Text or Bool", item.span)
-                    })?;
+                    let element = item.ty;
+                    if Type::list_of(element).is_none() {
+                        return Err(type_error("list elements must be scalar or model values", item.span));
+                    }
                     if let Some(expected) = element_type
                         && element != expected
                     {
                         return Err(type_error(
                             format!(
                                 "list requires {} elements, got {}",
-                                Type::from_scalar(expected).as_str(),
+                                expected.as_str(),
                                 item.ty.as_str()
                             ),
                             item.span,
@@ -1343,7 +1338,7 @@ impl TypeChecker<'_> {
 
                 (
                     CheckedExprKind::List(checked_items),
-                    Type::List(element_type),
+                    Type::list_of(element_type).ok_or_else(|| type_error("invalid list element type", span))?,
                 )
             }
 
@@ -1351,6 +1346,16 @@ impl TypeChecker<'_> {
                 return self.check_operator_chain(ResolvedExpr { kind, span });
             }
 
+            ResolvedExprKind::ModelField(access) => {
+                let Type::Model(id) = self.slot_type(access.slot, span)? else {
+                    return Err(type_error("field access requires a model", span));
+                };
+                let schema = self.models.get(id).ok_or_else(|| internal_error("missing model schema", Some(span)))?;
+                let position = schema.fields().iter().position(|field| field.name() == access.field)
+                    .ok_or_else(|| Diagnostic::error(DiagnosticCode::UndefinedName,
+                        format!("unknown field '{}' in model '{}'", access.field, schema.name()), Some(access.field_span)))?;
+                (CheckedExprKind::ModelField { slot: access.slot, position }, schema.fields()[position].ty())
+            }
             ResolvedExprKind::GuardedSlot(guard) => {
                 if guard.ty.as_scalar().is_none() || self.slot_type(guard.flag, span)? != Type::Bool
                 {
@@ -1604,7 +1609,7 @@ fn resolve_table_literal(literal: LoweredExpr) -> Result<ResolvedExpr, Diagnosti
 }
 
 fn indexed_element_type(ty: Type, span: Span) -> Result<Type, Diagnostic> {
-    ty.list_element().map(Type::from_scalar).ok_or_else(|| {
+    ty.list_element_type().ok_or_else(|| {
         type_error(
             format!("indexing requires a list, got {}", ty.as_str()),
             span,

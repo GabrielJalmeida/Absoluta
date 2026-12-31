@@ -37,8 +37,8 @@ impl ArgumentTypes {
     pub fn accepts(self, ty: Type) -> bool {
         match self {
             Self::Printable => ty.is_printable(),
-            Self::List => ty.list_element().is_some(),
-            Self::ListOrTable => ty.list_element().is_some() || ty.table_schema().is_some(),
+            Self::List => ty.list_element_type().is_some(),
+            Self::ListOrTable => ty.list_element_type().is_some() || ty.table_schema().is_some(),
             Self::TextOrTable => ty == Type::Text || ty.table_schema().is_some(),
             Self::Exact(expected) => ty == expected,
         }
