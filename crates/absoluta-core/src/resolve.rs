@@ -1217,13 +1217,24 @@ impl<'a> Resolver<'a> {
             )
         })?;
         let local = if binding.list {
-            LocalBinding::ModelList { schema: model, slot }
+            LocalBinding::ModelList {
+                schema: model,
+                slot,
+            }
         } else {
-            LocalBinding::Model { schema: model, slot }
+            LocalBinding::Model {
+                schema: model,
+                slot,
+            }
         };
         scope.insert(binding.name, local);
         Ok(ResolvedStmtKind::ModelValueBinding(Box::new(
-            ResolvedModelValueBinding { list: binding.list, model, slot, value },
+            ResolvedModelValueBinding {
+                list: binding.list,
+                model,
+                slot,
+                value,
+            },
         )))
     }
 

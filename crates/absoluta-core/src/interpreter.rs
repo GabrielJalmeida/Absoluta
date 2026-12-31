@@ -301,7 +301,15 @@ pub(crate) fn execute_scalar_function(
 ) -> ScalarExecutionReport {
     let mut adapter = NoEffectsHost;
     let host = AuthorizedHost::new(&mut adapter, CapabilitySet::none());
-    execute_scalar_with_host(program, function, arguments, limits, poll, host, RootInput::Scalar)
+    execute_scalar_with_host(
+        program,
+        function,
+        arguments,
+        limits,
+        poll,
+        host,
+        RootInput::Scalar,
+    )
 }
 
 /// Separate internal list admission path; the scalar and simulated-output
@@ -315,7 +323,15 @@ pub(crate) fn execute_compound_function(
 ) -> ScalarExecutionReport {
     let mut adapter = NoEffectsHost;
     let host = AuthorizedHost::new(&mut adapter, CapabilitySet::none());
-    execute_scalar_with_host(program, function, arguments, limits, poll, host, RootInput::Data)
+    execute_scalar_with_host(
+        program,
+        function,
+        arguments,
+        limits,
+        poll,
+        host,
+        RootInput::Data,
+    )
 }
 
 /// Local pure domain entry. The checked domain adapter verifies nominal
@@ -329,7 +345,15 @@ pub(crate) fn execute_domain_function(
 ) -> ScalarExecutionReport {
     let mut adapter = NoEffectsHost;
     let host = AuthorizedHost::new(&mut adapter, CapabilitySet::none());
-    execute_scalar_with_host(program, function, arguments, limits, poll, host, RootInput::Domain)
+    execute_scalar_with_host(
+        program,
+        function,
+        arguments,
+        limits,
+        poll,
+        host,
+        RootInput::Domain,
+    )
 }
 
 /// The only effectful local invocation experiment accepts the sealed

@@ -1475,7 +1475,10 @@ impl Parser<'_> {
                 let span = self.join_spans(first.span, value.span)?;
                 if matches!(
                     &value.kind,
-                    ExprKind::Call { style: CallStyle::Regular, .. }
+                    ExprKind::Call {
+                        style: CallStyle::Regular,
+                        ..
+                    }
                 ) {
                     return Ok(Stmt {
                         kind: StmtKind::ModelValueBinding(Box::new(ModelValueBinding {

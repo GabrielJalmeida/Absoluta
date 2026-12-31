@@ -8,13 +8,13 @@ use crate::backend_compound::{
     checkpoint, owned_return, runtime_argument,
 };
 use crate::backend_control::InvocationControl;
-use crate::backend_model::ModelValue;
 use crate::backend_invoke::InvokeError;
+use crate::backend_model::ModelValue;
+use crate::backend_usage::InvocationUsage;
 use crate::effects::analyze_function_effects;
 use crate::interpreter::{ScalarExecutionError, execute_domain_function};
-use crate::value::{RuntimeModel, RuntimeModelList};
-use crate::backend_usage::InvocationUsage;
 use crate::model_schema::ModelSchema;
+use crate::value::{RuntimeModel, RuntimeModelList};
 use crate::{CheckedFunction, CheckedProgram, RuntimeLimits, Span, Type, Value};
 
 /// Nominal identity is the actual checked schema, not its program-local index
@@ -318,7 +318,6 @@ pub struct DomainReport<'a> {
     pub usage: Option<InvocationUsage>,
 }
 
-
 /// A project can admit nominal exports only after the same no-table and
 /// transitive no-effects checks as the scalar/list bundle. Metadata alone
 /// never grants entrypoint permission.
@@ -331,7 +330,10 @@ pub(crate) fn validate_exports(
         .map_err(|error| InvokeError::UnsupportedProgram(error.code))?;
     for (index, function) in allowed.iter().enumerate() {
         DomainContract::from_checked(program, function)?;
-        if allowed[..index].iter().any(|previous| std::ptr::eq(*previous, *function)) {
+        if allowed[..index]
+            .iter()
+            .any(|previous| std::ptr::eq(*previous, *function))
+        {
             return Err(InvokeError::DuplicateEntrypoint.into());
         }
         let effects = analyze_function_effects(program, function)
@@ -351,13 +353,15 @@ fn to_runtime_model(
     let schema = model.schema();
     let fields = model.into_ordered();
     let mut values = Vec::new();
-    values.try_reserve_exact(fields.len()).map_err(|_| DataError::Allocation)?;
+    values
+        .try_reserve_exact(fields.len())
+        .map_err(|_| DataError::Allocation)?;
     for field in fields {
         checkpoint(control)?;
         values.push(runtime_argument(field, span, control)?);
     }
-    let model = RuntimeModel::new(schema, values, span)
-        .map_err(|_| DataError::InvalidRuntimeValue)?;
+    let model =
+        RuntimeModel::new(schema, values, span).map_err(|_| DataError::InvalidRuntimeValue)?;
     Ok(Value::Model(Box::new(model)))
 }
 
@@ -372,7 +376,9 @@ fn to_runtime(
         DomainValue::Atom(AtomValue::Model(model)) => to_runtime_model(model, span, control),
         DomainValue::Atom(AtomValue::ModelList { element, items }) => {
             let mut values = Vec::new();
-            values.try_reserve_exact(items.len()).map_err(|_| DataError::Allocation)?;
+            values
+                .try_reserve_exact(items.len())
+                .map_err(|_| DataError::Allocation)?;
             for item in items {
                 checkpoint(control)?;
                 values.push(to_runtime_model(item, span, control)?);
@@ -416,7 +422,9 @@ fn from_runtime_model<'a>(
         return Err(DataError::InvalidRuntimeValue);
     }
     let mut values = Vec::new();
-    values.try_reserve_exact(fields.len()).map_err(|_| DataError::Allocation)?;
+    values
+        .try_reserve_exact(fields.len())
+        .map_err(|_| DataError::Allocation)?;
     for (field, expected) in fields.into_iter().zip(schema.fields()) {
         checkpoint(control)?;
         let kind = DataKind::from_type(expected.ty()).ok_or(DataError::InvalidRuntimeValue)?;
@@ -449,7 +457,9 @@ fn from_runtime<'a>(
             }
             DataBudget::new(limits).check_list_size(0, list.items().len())?;
             let mut items = Vec::new();
-            items.try_reserve_exact(list.items().len()).map_err(|_| DataError::Allocation)?;
+            items
+                .try_reserve_exact(list.items().len())
+                .map_err(|_| DataError::Allocation)?;
             for item in list.into_items() {
                 checkpoint(control)?;
                 items.push(from_runtime_model(item, element, limits, control)?);
@@ -473,7 +483,9 @@ pub(crate) fn invoke_checked<'a>(
     let prepare = || -> Result<Vec<Value>, DomainError> {
         contract.validate_arguments(&arguments, limits, control)?;
         let mut values = Vec::new();
-        values.try_reserve_exact(arguments.len()).map_err(|_| DataError::Allocation)?;
+        values
+            .try_reserve_exact(arguments.len())
+            .map_err(|_| DataError::Allocation)?;
         for argument in arguments {
             checkpoint(control)?;
             values.push(to_runtime(argument, function.span(), control)?);
@@ -483,22 +495,38 @@ pub(crate) fn invoke_checked<'a>(
     };
     let values = match prepare() {
         Ok(values) => values,
-        Err(error) => return DomainReport {
-            outcome: Err(DomainInvokeError::Domain(error)),
-            usage: None,
-        },
+        Err(error) => {
+            return DomainReport {
+                outcome: Err(DomainInvokeError::Domain(error)),
+                usage: None,
+            };
+        }
     };
-    let execution = execute_domain_function(program, function, values, limits, Some(&|| control.reason()));
-    let outcome = execution.outcome
-        .map_err(|error| DomainInvokeError::Compound(match error {
-            ScalarExecutionError::Runtime(error) => InvokeError::Runtime(error.code).into(),
-            ScalarExecutionError::Control(exit) => DataError::Control(exit).into(),
-        }))
+    let execution = execute_domain_function(
+        program,
+        function,
+        values,
+        limits,
+        Some(&|| control.reason()),
+    );
+    let outcome = execution
+        .outcome
+        .map_err(|error| {
+            DomainInvokeError::Compound(match error {
+                ScalarExecutionError::Runtime(error) => InvokeError::Runtime(error.code).into(),
+                ScalarExecutionError::Control(exit) => DataError::Control(exit).into(),
+            })
+        })
         .and_then(|value| {
             let result = from_runtime(value, contract.return_kind(), limits, control)
                 .map_err(DomainInvokeError::Domain)?;
-            contract.validate_return(&result, limits, control).map_err(DomainInvokeError::Domain)?;
+            contract
+                .validate_return(&result, limits, control)
+                .map_err(DomainInvokeError::Domain)?;
             Ok(result)
         });
-    DomainReport { outcome, usage: execution.usage }
+    DomainReport {
+        outcome,
+        usage: execution.usage,
+    }
 }

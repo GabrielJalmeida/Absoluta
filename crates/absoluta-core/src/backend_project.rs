@@ -1,9 +1,7 @@
 //! Experimental local module graph over caller-supplied sources.
 //! No filesystem discovery, network access, implicit execution, or stable ABI.
 
-use crate::backend_compound::{
-    CompoundBundle, CompoundInvokeError, CompoundReport, DataValue,
-};
+use crate::backend_compound::{CompoundBundle, CompoundInvokeError, CompoundReport, DataValue};
 use crate::backend_control::InvocationControl;
 use crate::backend_domain::{
     DomainContract, DomainReport, DomainValue, invoke_checked, validate_exports,
@@ -372,8 +370,8 @@ impl ModuleProject {
         control: &InvocationControl,
     ) -> Result<CompoundReport, ProjectError> {
         let (_, function) = self.authorized_export(caller, target, name)?;
-        let bundle = CompoundBundle::new(&self.program, &[function])
-            .map_err(ProjectError::Invocation)?;
+        let bundle =
+            CompoundBundle::new(&self.program, &[function]).map_err(ProjectError::Invocation)?;
         let entry = bundle
             .entrypoint(function)
             .map_err(ProjectError::Invocation)?;
@@ -396,6 +394,13 @@ impl ModuleProject {
         let (_, function) = self.authorized_export(caller, target, name)?;
         let contract = DomainContract::from_checked(&self.program, function)
             .map_err(|error| ProjectError::Invocation(error.into()))?;
-        Ok(invoke_checked(&self.program, function, &contract, arguments, limits, control))
+        Ok(invoke_checked(
+            &self.program,
+            function,
+            &contract,
+            arguments,
+            limits,
+            control,
+        ))
     }
 }

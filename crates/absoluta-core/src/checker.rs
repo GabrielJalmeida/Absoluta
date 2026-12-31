@@ -877,9 +877,12 @@ impl TypeChecker<'_> {
             return Err(internal_error("invalid model value schema or slot", None));
         }
         let value = self.expression(binding.value)?;
-        let ty = if binding.list { Type::ModelList(binding.model) } else { Type::Model(binding.model) };
-        if !matches!(&value.kind, CheckedExprKind::FunctionCall { .. }) || value.ty != ty
-        {
+        let ty = if binding.list {
+            Type::ModelList(binding.model)
+        } else {
+            Type::Model(binding.model)
+        };
+        if !matches!(&value.kind, CheckedExprKind::FunctionCall { .. }) || value.ty != ty {
             return Err(type_error(
                 "model binding requires a function returning the exact model type",
                 value.span,
