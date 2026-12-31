@@ -1858,7 +1858,15 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         // Model parameters are now owned by the completed frame. Preserve
         // cooperative cleanup between fields before publishing the return.
         for (ty, slot) in function.parameter_types().iter().zip(&mut finished_slots) {
-            if matches!(ty, Type::Model(_) | Type::ModelList(_) | Type::OptionalModel(_) | Type::OptionalModelList(_) | Type::ResultModel(_) | Type::ResultModelList(_)) {
+            if matches!(
+                ty,
+                Type::Model(_)
+                    | Type::ModelList(_)
+                    | Type::OptionalModel(_)
+                    | Type::OptionalModelList(_)
+                    | Type::ResultModel(_)
+                    | Type::ResultModelList(_)
+            ) {
                 let value = slot
                     .take()
                     .ok_or_else(|| internal_error("invalid nominal parameter slot", span))?;
