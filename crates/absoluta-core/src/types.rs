@@ -147,7 +147,11 @@ impl Type {
                 if left == right
                     && !matches!(
                         left,
-                        Self::Unit | Self::Table(_) | Self::Document | Self::Model(_) | Self::ModelList(_)
+                        Self::Unit
+                            | Self::Table(_)
+                            | Self::Document
+                            | Self::Model(_)
+                            | Self::ModelList(_)
                     ) =>
             {
                 Some(Self::Bool)

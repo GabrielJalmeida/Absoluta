@@ -21,7 +21,12 @@ impl ScalarKind {
             Type::Float => Some(Self::Float),
             Type::Text => Some(Self::Text),
             Type::Bool => Some(Self::Bool),
-            Type::Unit | Type::List(_) | Type::Table(_) | Type::Document | Type::Model(_) | Type::ModelList(_) => None,
+            Type::Unit
+            | Type::List(_)
+            | Type::Table(_)
+            | Type::Document
+            | Type::Model(_)
+            | Type::ModelList(_) => None,
         }
     }
 }

@@ -8,8 +8,9 @@ use crate::lower::{
 };
 use crate::source::Span;
 use crate::syntax::{
-    BinaryOp, ColumnDecl, ModelBinding, ModelFieldAccess, ModelListBinding, NamedArgument, ScalarType,
-    SignatureAnnotation, TextPart, TypeAnnotation, UnaryOp, WrapperBinding, WrapperType,
+    BinaryOp, ColumnDecl, ModelBinding, ModelFieldAccess, ModelListBinding, NamedArgument,
+    ScalarType, SignatureAnnotation, TextPart, TypeAnnotation, UnaryOp, WrapperBinding,
+    WrapperType,
 };
 use crate::table::{MAX_SCHEMAS, Schema, SchemaId, Separator};
 use crate::types::Type;
@@ -720,7 +721,10 @@ impl<'a> Resolver<'a> {
             "model"
         } else if matches!(self.lookup_binding(name), Some(LocalBinding::Model { .. })) {
             "immutable model instance"
-        } else if matches!(self.lookup_binding(name), Some(LocalBinding::ModelList { .. })) {
+        } else if matches!(
+            self.lookup_binding(name),
+            Some(LocalBinding::ModelList { .. })
+        ) {
             "immutable model list"
         } else if matches!(
             self.lookup_binding(name),
@@ -770,7 +774,8 @@ impl<'a> Resolver<'a> {
         model: Option<ModelId>,
     ) -> Result<(SlotId, Vec<ResolvedStmt>), Diagnostic> {
         // Iteration introduces a new local, without implicit shadowing.
-        if self.is_callable_name(&name) || self.lookup_binding(&name).is_some()
+        if self.is_callable_name(&name)
+            || self.lookup_binding(&name).is_some()
             || (model.is_some() && name == "ai")
         {
             return Err(Diagnostic::error(
@@ -847,7 +852,9 @@ impl<'a> Resolver<'a> {
             }
             LoweredStmtKind::WrapperBinding(binding) => self.resolve_wrapper_binding(*binding)?,
             LoweredStmtKind::ModelBinding(binding) => self.resolve_model_binding(*binding)?,
-            LoweredStmtKind::ModelListBinding(binding) => self.resolve_model_list_binding(*binding)?,
+            LoweredStmtKind::ModelListBinding(binding) => {
+                self.resolve_model_list_binding(*binding)?
+            }
             LoweredStmtKind::Model(_) => {
                 return Err(Diagnostic::error(
                     DiagnosticCode::UnexpectedSyntax,
@@ -1150,15 +1157,20 @@ impl<'a> Resolver<'a> {
                 Some(binding.name_span),
             ));
         }
-        let model = self.find_model(&binding.model).ok_or_else(|| {
-            Diagnostic::error(
-                DiagnosticCode::UndefinedName,
-                format!("undefined model '{}'", binding.model),
-                Some(binding.model_span),
-            )
-        })?.id();
+        let model = self
+            .find_model(&binding.model)
+            .ok_or_else(|| {
+                Diagnostic::error(
+                    DiagnosticCode::UndefinedName,
+                    format!("undefined model '{}'", binding.model),
+                    Some(binding.model_span),
+                )
+            })?
+            .id();
         // Resolve all elements before introducing the new binding.
-        let items = binding.items.into_iter()
+        let items = binding
+            .items
+            .into_iter()
             .map(|item| self.expression(item))
             .collect::<Result<Vec<_>, _>>()?;
         let slot = SlotId(self.slot_count);
@@ -1170,12 +1182,16 @@ impl<'a> Resolver<'a> {
                 Some(binding.name_span),
             )
         })?;
-        scope.insert(binding.name, LocalBinding::ModelList { schema: model, slot });
-        Ok(ResolvedStmtKind::ModelListBinding(Box::new(ResolvedModelListBinding {
-            model,
-            slot,
-            items,
-        })))
+        scope.insert(
+            binding.name,
+            LocalBinding::ModelList {
+                schema: model,
+                slot,
+            },
+        );
+        Ok(ResolvedStmtKind::ModelListBinding(Box::new(
+            ResolvedModelListBinding { model, slot, items },
+        )))
     }
 
     #[inline(never)]
@@ -1631,14 +1647,18 @@ impl<'a> Resolver<'a> {
                         ));
                     }
                     let slot = match self.lookup_binding(&name) {
-                        Some(LocalBinding::Value(slot)
+                        Some(
+                            LocalBinding::Value(slot)
                             | LocalBinding::Model { slot, .. }
-                            | LocalBinding::ModelList { slot, .. }) => *slot,
-                        _ => return Err(Diagnostic::error(
-                            DiagnosticCode::UndefinedName,
-                            format!("undefined variable '{name}'"),
-                            Some(span),
-                        )),
+                            | LocalBinding::ModelList { slot, .. },
+                        ) => *slot,
+                        _ => {
+                            return Err(Diagnostic::error(
+                                DiagnosticCode::UndefinedName,
+                                format!("undefined variable '{name}'"),
+                                Some(span),
+                            ));
+                        }
                     };
 
                     ResolvedExprKind::Variable(slot)

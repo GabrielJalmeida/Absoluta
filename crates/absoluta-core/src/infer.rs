@@ -251,7 +251,8 @@ impl Graph {
             let (allowed_left, allowed_right) = match edge.relation {
                 Relation::Equal => (right, left),
                 Relation::Element => (
-                    ((right & SCALAR) << LIST_SHIFT) | if right & MODEL != 0 { MODEL_LIST } else { 0 },
+                    ((right & SCALAR) << LIST_SHIFT)
+                        | if right & MODEL != 0 { MODEL_LIST } else { 0 },
                     ((left & LIST) >> LIST_SHIFT) | if left & MODEL_LIST != 0 { MODEL } else { 0 },
                 ),
             };
@@ -589,7 +590,12 @@ impl Graph {
                     self.require(target, MODEL_LIST, stmt.span, "invalid model list slot")?;
                     for item in &binding.items {
                         let value = self.expression(item, frame, functions)?;
-                        self.require(value, MODEL, item.span, "model list requires model elements")?;
+                        self.require(
+                            value,
+                            MODEL,
+                            item.span,
+                            "model list requires model elements",
+                        )?;
                     }
                     false
                 }

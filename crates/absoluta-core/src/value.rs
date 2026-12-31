@@ -208,7 +208,10 @@ impl RuntimeModelList {
             .ok_or_else(|| {
                 Diagnostic::error(
                     DiagnosticCode::IndexOutOfBounds,
-                    format!("list index {index} out of bounds for length {}", self.items.len()),
+                    format!(
+                        "list index {index} out of bounds for length {}",
+                        self.items.len()
+                    ),
                     Some(span),
                 )
             })

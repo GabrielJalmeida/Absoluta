@@ -4,9 +4,9 @@ use crate::model_schema::MAX_MODEL_FIELDS;
 use crate::source::{SourceFile, Span};
 use crate::syntax::{
     BinaryOp, CallStyle, ColumnDecl, Expr, ExprKind, FunctionDecl, ModelBinding, ModelDecl,
-    ModelFieldAccess, ModelFieldDecl, ModelListBinding, NamedArgument, Parameter, Program, ScalarType,
-    SignatureAnnotation, Stmt, StmtKind, TextPart, TypeAnnotation, UnaryOp, WrapperBinding,
-    WrapperType,
+    ModelFieldAccess, ModelFieldDecl, ModelListBinding, NamedArgument, Parameter, Program,
+    ScalarType, SignatureAnnotation, Stmt, StmtKind, TextPart, TypeAnnotation, UnaryOp,
+    WrapperBinding, WrapperType,
 };
 use crate::token::{Token, TokenKind};
 
@@ -1458,7 +1458,10 @@ impl Parser<'_> {
                 let value = self.rhs(false, depth)?.expr;
                 let span = self.join_spans(first.span, value.span)?;
                 let ExprKind::List(items) = value.kind else {
-                    return Err(syntax_error("model list requires a list literal", value.span));
+                    return Err(syntax_error(
+                        "model list requires a list literal",
+                        value.span,
+                    ));
                 };
                 return Ok(Stmt {
                     kind: StmtKind::ModelListBinding(Box::new(ModelListBinding {

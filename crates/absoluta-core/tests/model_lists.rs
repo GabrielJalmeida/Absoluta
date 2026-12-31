@@ -7,7 +7,8 @@ use absoluta_core::{
 };
 
 const MODEL: &str = "model Produto:\n    int id\n    text nome\n";
-const VALUES: &str = "Produto p1:\n    id: 1\n    nome: \"A\"\nProduto p2:\n    id: 2\n    nome: \"B\"\n";
+const VALUES: &str =
+    "Produto p1:\n    id: 1\n    nome: \"A\"\nProduto p2:\n    id: 2\n    nome: \"B\"\n";
 const LIST: &str = "list Produto produtos = [p1, p2]\n";
 
 fn source(text: &str) -> SourceFile {
@@ -56,7 +57,12 @@ fn empty_and_populated_lists_keep_exact_nominal_identity_in_one_slot() {
     let model = program.models().find("Produto").unwrap().id();
     assert_eq!(
         program.slot_types(),
-        &[Type::Model(model), Type::Model(model), Type::ModelList(model), Type::ModelList(model)]
+        &[
+            Type::Model(model),
+            Type::Model(model),
+            Type::ModelList(model),
+            Type::ModelList(model)
+        ]
     );
     assert!(std::mem::size_of::<Type>() <= 4);
     assert!(!Type::ALL.contains(&Type::ModelList(model)));
@@ -64,7 +70,9 @@ fn empty_and_populated_lists_keep_exact_nominal_identity_in_one_slot() {
 
 #[test]
 fn index_passes_one_model_to_function_and_iteration_reads_fields_in_order() {
-    let input = format!("{MODEL}fn ler(Produto p) -> text:\n    p.nome\n{VALUES}{LIST}show ler(produtos[1])\nfor produto in produtos:\n    show produto.id\n    show produto.nome");
+    let input = format!(
+        "{MODEL}fn ler(Produto p) -> text:\n    p.nome\n{VALUES}{LIST}show ler(produtos[1])\nfor produto in produtos:\n    show produto.id\n    show produto.nome"
+    );
     assert_eq!(
         output(&input, RuntimeLimits::default()).unwrap(),
         "B\n1\nA\n2\nB\n"
@@ -73,7 +81,9 @@ fn index_passes_one_model_to_function_and_iteration_reads_fields_in_order() {
 
 #[test]
 fn empty_and_repeated_scoped_lists_have_no_stale_items() {
-    let input = format!("{MODEL}{VALUES}list Produto vazio = []\nfor produto in vazio:\n    show produto.nome\nfor n in [1, 2]:\n    {LIST}    for produto in produtos:\n        show produto.id");
+    let input = format!(
+        "{MODEL}{VALUES}list Produto vazio = []\nfor produto in vazio:\n    show produto.nome\nfor n in [1, 2]:\n    {LIST}    for produto in produtos:\n        show produto.id"
+    );
     assert_eq!(
         output(&input, RuntimeLimits::default()).unwrap(),
         "1\n2\n1\n2\n"
@@ -82,7 +92,9 @@ fn empty_and_repeated_scoped_lists_have_no_stale_items() {
 
 #[test]
 fn early_return_from_model_iteration_never_visits_remaining_items() {
-    let input = format!("{MODEL}fn primeiro(Produto a, Produto b) -> Produto:\n    list Produto items = [a, b]\n    for item in items:\n        return item\n    return b\nfn ler(Produto p) -> int:\n    p.id\n{VALUES}show ler(primeiro(p1, p2))");
+    let input = format!(
+        "{MODEL}fn primeiro(Produto a, Produto b) -> Produto:\n    list Produto items = [a, b]\n    for item in items:\n        return item\n    return b\nfn ler(Produto p) -> int:\n    p.id\n{VALUES}show ler(primeiro(p1, p2))"
+    );
     // Two root strings, two argument copies, two list copies, one
     // iteration copy and one returned model copy: no remaining item copied.
     let limits = RuntimeLimits {
@@ -95,7 +107,9 @@ fn early_return_from_model_iteration_never_visits_remaining_items() {
 
 #[test]
 fn direct_index_and_iteration_do_not_allocate_a_second_outer_list() {
-    let input = format!("{MODEL}fn ler(Produto p) -> int:\n    p.id\n{VALUES}{LIST}show ler(produtos[0])\nfor produto in produtos:\n    show produto.id");
+    let input = format!(
+        "{MODEL}fn ler(Produto p) -> int:\n    p.id\n{VALUES}{LIST}show ler(produtos[0])\nfor produto in produtos:\n    show produto.id"
+    );
     let limits = RuntimeLimits {
         max_total_list_items: 2,
         ..RuntimeLimits::default()
@@ -105,22 +119,32 @@ fn direct_index_and_iteration_do_not_allocate_a_second_outer_list() {
         max_total_list_items: 1,
         ..RuntimeLimits::default()
     };
-    assert_eq!(output(&input, limit).unwrap_err().code, DiagnosticCode::RuntimeLimit);
+    assert_eq!(
+        output(&input, limit).unwrap_err().code,
+        DiagnosticCode::RuntimeLimit
+    );
     let limit = RuntimeLimits {
         max_list_items: 1,
         ..RuntimeLimits::default()
     };
-    assert_eq!(output(&input, limit).unwrap_err().code, DiagnosticCode::RuntimeLimit);
+    assert_eq!(
+        output(&input, limit).unwrap_err().code,
+        DiagnosticCode::RuntimeLimit
+    );
 }
 
 #[test]
 fn copying_nested_scalar_fields_charges_the_shared_ledger() {
-    let input = format!("{MODEL}fn ler(Produto p) -> int:\n    p.id\n{VALUES}{LIST}show ler(produtos[0])");
+    let input =
+        format!("{MODEL}fn ler(Produto p) -> int:\n    p.id\n{VALUES}{LIST}show ler(produtos[0])");
     let limit = RuntimeLimits {
         max_total_text_bytes: 4,
         ..RuntimeLimits::default()
     };
-    assert_eq!(output(&input, limit).unwrap_err().code, DiagnosticCode::RuntimeLimit);
+    assert_eq!(
+        output(&input, limit).unwrap_err().code,
+        DiagnosticCode::RuntimeLimit
+    );
     let limit = RuntimeLimits {
         max_total_text_bytes: 5,
         ..RuntimeLimits::default()
@@ -132,16 +156,27 @@ fn copying_nested_scalar_fields_charges_the_shared_ledger() {
         max_total_list_items: 6,
         ..RuntimeLimits::default()
     };
-    assert_eq!(output(input, limit).unwrap_err().code, DiagnosticCode::RuntimeLimit);
+    assert_eq!(
+        output(input, limit).unwrap_err().code,
+        DiagnosticCode::RuntimeLimit
+    );
     assert_eq!(output(input, RuntimeLimits::default()).unwrap(), "1\n");
 }
 
 #[test]
 fn indexes_are_zero_based_and_bounds_are_controlled() {
-    let prefix = format!("{MODEL}fn ler(Produto p) -> int:\n    p.id\n{VALUES}{LIST}list Produto vazio = []\n");
-    for tail in ["show ler(produtos[-1])", "show ler(produtos[2])", "show ler(vazio[0])"] {
+    let prefix = format!(
+        "{MODEL}fn ler(Produto p) -> int:\n    p.id\n{VALUES}{LIST}list Produto vazio = []\n"
+    );
+    for tail in [
+        "show ler(produtos[-1])",
+        "show ler(produtos[2])",
+        "show ler(vazio[0])",
+    ] {
         assert_eq!(
-            output(&format!("{prefix}{tail}"), RuntimeLimits::default()).unwrap_err().code,
+            output(&format!("{prefix}{tail}"), RuntimeLimits::default())
+                .unwrap_err()
+                .code,
             DiagnosticCode::IndexOutOfBounds
         );
     }
@@ -149,7 +184,9 @@ fn indexes_are_zero_based_and_bounds_are_controlled() {
 
 #[test]
 fn nominal_identity_mutation_and_unapproved_forms_fail_closed() {
-    let prefix = format!("{MODEL}model Pedido:\n    int id\n    text nome\n{VALUES}Pedido pedido:\n    id: 3\n    nome: \"C\"\n{LIST}");
+    let prefix = format!(
+        "{MODEL}model Pedido:\n    int id\n    text nome\n{VALUES}Pedido pedido:\n    id: 3\n    nome: \"C\"\n{LIST}"
+    );
     for tail in [
         "list Produto outra = [pedido]",
         "list Produto outra = [1]",
@@ -175,7 +212,10 @@ fn nominal_identity_mutation_and_unapproved_forms_fail_closed() {
         "fn f(list Produto p) -> int:\n    1",
         "fn f() -> list Produto:\n    []",
     ] {
-        assert!(checked(&format!("{prefix}{tail}")).is_err(), "accepted {tail}");
+        assert!(
+            checked(&format!("{prefix}{tail}")).is_err(),
+            "accepted {tail}"
+        );
     }
 }
 
@@ -183,10 +223,22 @@ fn nominal_identity_mutation_and_unapproved_forms_fail_closed() {
 fn initializer_call_effects_are_preflighted_before_list_publication() {
     let input = "model P:\n    int id\nfn criar(int n) -> P:\n    show n\n    P p:\n        id: n\n    return p\nlist P ps = [criar(1), criar(2)]";
     let program = checked(input).unwrap();
-    assert!(analyze_effects(&program).unwrap().iter().any(|r| r.effect == Effect::ConsoleWrite));
+    assert!(
+        analyze_effects(&program)
+            .unwrap()
+            .iter()
+            .any(|r| r.effect == Effect::ConsoleWrite)
+    );
     let mut host = Host::default();
     assert_eq!(
-        run_program_with_capabilities(&program, &mut host, RuntimeLimits::default(), CapabilitySet::none()).unwrap_err().code,
+        run_program_with_capabilities(
+            &program,
+            &mut host,
+            RuntimeLimits::default(),
+            CapabilitySet::none()
+        )
+        .unwrap_err()
+        .code,
         DiagnosticCode::CapabilityDenied
     );
     assert!(host.0.is_empty());

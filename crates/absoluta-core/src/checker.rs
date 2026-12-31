@@ -652,7 +652,9 @@ impl TypeChecker<'_> {
                 }))
             }
             ResolvedStmtKind::ModelBinding(binding) => self.check_model_binding(*binding)?,
-            ResolvedStmtKind::ModelListBinding(binding) => self.check_model_list_binding(*binding)?,
+            ResolvedStmtKind::ModelListBinding(binding) => {
+                self.check_model_list_binding(*binding)?
+            }
             ResolvedStmtKind::Assignment {
                 annotation,
                 slot,
@@ -793,7 +795,11 @@ impl TypeChecker<'_> {
             } => {
                 let iterable = self.expression(iterable)?;
                 let element_type = match iterable.ty {
-                    Type::ModelList(model) if matches!(&iterable.kind, CheckedExprKind::Variable(_)) => Type::Model(model),
+                    Type::ModelList(model)
+                        if matches!(&iterable.kind, CheckedExprKind::Variable(_)) =>
+                    {
+                        Type::Model(model)
+                    }
                     ty => ty.list_element().map(Type::from_scalar).ok_or_else(|| {
                         type_error(
                             format!("for expects a list, got {}", iterable.ty.as_str()),
@@ -855,23 +861,29 @@ impl TypeChecker<'_> {
         &mut self,
         binding: crate::resolve::ResolvedModelListBinding,
     ) -> Result<CheckedStmtKind, Diagnostic> {
-        if self.models.get(binding.model).is_none() || binding.slot.index() != self.slot_types.len() {
+        if self.models.get(binding.model).is_none() || binding.slot.index() != self.slot_types.len()
+        {
             return Err(internal_error("invalid model list schema or slot", None));
         }
         let mut items = Vec::with_capacity(binding.items.len());
         for item in binding.items {
             let item = self.expression(item)?;
             if item.ty != Type::Model(binding.model) {
-                return Err(type_error("model list element has a different nominal type", item.span));
+                return Err(type_error(
+                    "model list element has a different nominal type",
+                    item.span,
+                ));
             }
             items.push(item);
         }
         self.slot_types.push(Type::ModelList(binding.model));
-        Ok(CheckedStmtKind::ModelListBinding(Box::new(CheckedModelListBinding {
-            model: binding.model,
-            slot: binding.slot,
-            items,
-        })))
+        Ok(CheckedStmtKind::ModelListBinding(Box::new(
+            CheckedModelListBinding {
+                model: binding.model,
+                slot: binding.slot,
+                items,
+            },
+        )))
     }
 
     #[inline(never)]

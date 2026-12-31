@@ -574,7 +574,12 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             } => {
                 if matches!(iterable.ty, Type::ModelList(_)) {
                     return self.iterate_model_list(
-                        *slot, *name_span, iterable, body, statement.span, depth,
+                        *slot,
+                        *name_span,
+                        iterable,
+                        body,
+                        statement.span,
+                        depth,
                     );
                 }
                 // Evaluate once. Move elements from the owned scalar-list snapshot.
@@ -657,36 +662,58 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
     ) -> Result<Flow, Diagnostic> {
         self.step(iterable.span)?;
         let CheckedExprKind::Variable(source) = &iterable.kind else {
-            return Err(internal_error("model list iteration requires a binding", iterable.span));
+            return Err(internal_error(
+                "model list iteration requires a binding",
+                iterable.span,
+            ));
         };
         let length = match self.slots.get(source.index()).and_then(Option::as_ref) {
-            Some(Value::ModelList(list)) if iterable.ty == Type::ModelList(list.schema()) => list.items().len(),
+            Some(Value::ModelList(list)) if iterable.ty == Type::ModelList(list.schema()) => {
+                list.items().len()
+            }
             _ => return Err(internal_error("invalid model list iterable", iterable.span)),
         };
         for position in 0..length {
             self.step(span)?;
             let item = {
-                let Some(Value::ModelList(list)) = self.slots.get(source.index()).and_then(Option::as_ref) else {
+                let Some(Value::ModelList(list)) =
+                    self.slots.get(source.index()).and_then(Option::as_ref)
+                else {
                     return Err(internal_error("missing model list iterable", iterable.span));
                 };
-                let item = list.items().get(position)
+                let item = list
+                    .items()
+                    .get(position)
                     .ok_or_else(|| internal_error("invalid model list position", iterable.span))?;
-                if iterable.ty != Type::ModelList(list.schema()) || item.ty() != Type::Model(list.schema()) {
+                if iterable.ty != Type::ModelList(list.schema())
+                    || item.ty() != Type::Model(list.schema())
+                {
                     return Err(internal_error("invalid model list item", iterable.span));
                 }
                 Self::copy_value(
-                    item, self.limits, &mut self.budget, &mut self.tables,
-                    &mut self.control, iterable.span,
+                    item,
+                    self.limits,
+                    &mut self.budget,
+                    &mut self.tables,
+                    &mut self.control,
+                    iterable.span,
                 )?
             };
-            let current = self.slots.get_mut(slot.index())
+            let current = self
+                .slots
+                .get_mut(slot.index())
                 .ok_or_else(|| internal_error("invalid iteration slot", name_span))?;
             if current.is_some() {
-                return Err(internal_error("iteration slot already initialized", name_span));
+                return Err(internal_error(
+                    "iteration slot already initialized",
+                    name_span,
+                ));
             }
             *current = Some(item);
             let flow = self.block(body, depth)?;
-            let current = self.slots.get_mut(slot.index())
+            let current = self
+                .slots
+                .get_mut(slot.index())
                 .ok_or_else(|| internal_error("invalid iteration slot", name_span))?;
             let Some(Value::Model(model)) = current.take() else {
                 return Err(internal_error("missing model iteration item", name_span));
@@ -767,7 +794,10 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         span: Span,
         depth: usize,
     ) -> Result<(), Diagnostic> {
-        if !self.slots.get(binding.slot.index()).is_some_and(Option::is_none)
+        if !self
+            .slots
+            .get(binding.slot.index())
+            .is_some_and(Option::is_none)
             || self.program.models().get(binding.model).is_none()
         {
             return Err(internal_error("invalid model list slot or schema", span));
@@ -782,7 +812,10 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             self.control.checkpoint(expression.span)?;
             let value = self.expression(expression, depth)?;
             if value.ty() != Type::Model(binding.model) {
-                return Err(internal_error("invalid runtime model list element", expression.span));
+                return Err(internal_error(
+                    "invalid runtime model list element",
+                    expression.span,
+                ));
             }
             items.push(value);
         }
@@ -919,10 +952,14 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 }
             }
             if let CheckedStmtKind::ModelListBinding(binding) = &statement.kind {
-                let current = self.slots.get_mut(binding.slot.index())
-                    .ok_or_else(|| internal_error("invalid model list block slot", statement.span))?;
+                let current = self.slots.get_mut(binding.slot.index()).ok_or_else(|| {
+                    internal_error("invalid model list block slot", statement.span)
+                })?;
                 let Some(Value::ModelList(list)) = current.take() else {
-                    return Err(internal_error("missing model list block value", statement.span));
+                    return Err(internal_error(
+                        "missing model list block value",
+                        statement.span,
+                    ));
                 };
                 for item in (*list).into_items() {
                     self.control.checkpoint(statement.span)?;
@@ -1721,7 +1758,9 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             };
             if let Some(Value::ModelList(list)) = value {
                 let position = list.checked_position(numeric, index.span)?;
-                let item = list.items().get(position)
+                let item = list
+                    .items()
+                    .get(position)
                     .ok_or_else(|| internal_error("invalid model list position", index.span))?;
                 if item.ty() != Type::Model(list.schema()) {
                     return Err(internal_error("invalid model list item", target.span));
@@ -1937,7 +1976,9 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                     .share_document(value)
                     .map_err(|e| table_error(e, span))?,
             )),
-            Value::ModelList(_) => Err(internal_error("whole model list copy is unsupported", span)),
+            Value::ModelList(_) => {
+                Err(internal_error("whole model list copy is unsupported", span))
+            }
             Value::Unit => Err(internal_error("invalid Unit variable", span)),
             Value::Model(model) => {
                 let model = model.copy_with(
