@@ -1,12 +1,16 @@
-//! Experimental, in-process domain contracts. No language grammar, runtime
-//! nominal types, wire format, module authority or automatic error propagation.
+//! Experimental, in-process domain contracts over owned values.
+//! No language grammar, public wire format or automatic error propagation.
 
 use std::fmt;
 
-use crate::RuntimeLimits;
-use crate::backend_compound::{DataBudget, DataError, DataKind, DataValue, checkpoint};
+use crate::{CheckedFunction, CheckedProgram, RuntimeLimits};
+use crate::backend_compound::{
+    CompoundContract, CompoundInvokeError, DataBudget, DataError, DataKind, DataReturnKind,
+    DataValue, checkpoint,
+};
 use crate::backend_control::InvocationControl;
 use crate::backend_model::ModelValue;
+use crate::backend_usage::InvocationUsage;
 use crate::model_schema::ModelSchema;
 
 /// Nominal identity is the actual checked schema, not its program-local index
@@ -192,9 +196,9 @@ pub enum DomainReturn<'a> {
     Value(DomainValue<'a>),
 }
 
-/// A trusted proposed domain signature. It does not certify a checked
-/// function or provide an evaluator/entrypoint. Both parameters and return
-/// are revalidated against a fresh aggregate logical budget.
+/// A domain signature, either proposed by the trusted host or derived from
+/// a checked function. Neither form grants entrypoint authority. Parameters
+/// and return are revalidated against a fresh aggregate logical budget.
 pub struct DomainContract<'a> {
     parameters: Vec<DomainKind<'a>>,
     result: DomainReturnKind<'a>,
@@ -203,6 +207,30 @@ pub struct DomainContract<'a> {
 impl<'a> DomainContract<'a> {
     pub fn new(parameters: Vec<DomainKind<'a>>, result: DomainReturnKind<'a>) -> Self {
         Self { parameters, result }
+    }
+
+    /// Derive the exact supported domain signature from a member of this
+    /// checked program. The current checker admits scalar and scalar-list
+    /// signatures only; future nominal types must be mapped explicitly.
+    pub fn from_checked(
+        program: &'a CheckedProgram,
+        function: &CheckedFunction,
+    ) -> Result<Self, DataError> {
+        let checked = CompoundContract::from_checked(program, function)?;
+        let mut parameters = Vec::new();
+        parameters
+            .try_reserve_exact(checked.parameters().len())
+            .map_err(|_| DataError::Allocation)?;
+        for kind in checked.parameters() {
+            parameters.push(DomainKind::Atom(AtomKind::Data(*kind)));
+        }
+        let result = match checked.return_kind() {
+            DataReturnKind::Unit => DomainReturnKind::Unit,
+            DataReturnKind::Value(kind) => {
+                DomainReturnKind::Value(DomainKind::Atom(AtomKind::Data(kind)))
+            }
+        };
+        Ok(Self { parameters, result })
     }
 
     pub fn parameters(&self) -> &[DomainKind<'a>] {
@@ -251,4 +279,15 @@ impl<'a> DomainContract<'a> {
         checkpoint(control)?;
         Ok(())
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DomainInvokeError {
+    Domain(DomainError),
+    Compound(CompoundInvokeError),
+}
+
+pub struct DomainReport<'a> {
+    pub outcome: Result<DomainReturn<'a>, DomainInvokeError>,
+    pub usage: Option<InvocationUsage>,
 }
