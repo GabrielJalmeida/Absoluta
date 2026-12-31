@@ -36,7 +36,7 @@ fn output(text: &str, limits: RuntimeLimits) -> Result<String, Diagnostic> {
 
 #[test]
 fn approved_indentation_and_read_only_fields_execute_end_to_end() {
-    let input = format!("{PRODUCT}{INSTANCE}show produto.nome\nshow produto.quantidade + produto.id\nshow produto.codigos[0]\nshow \"{{produto.nome}}: {{produto.quantidade}}\"");
+    let input = format!("{PRODUCT}{INSTANCE}show produto.nome\nshow produto.quantidade + produto.id\nshow produto.codigos[0]\nnome = produto.nome\nquantidade = produto.quantidade\nshow \"{{nome}}: {{quantidade}}\"");
     let parsed = parse_program(&source(&input)).unwrap();
     let StmtKind::ModelBinding(binding) = &parsed.statements[1].kind else { panic!("expected instance"); };
     assert_eq!(binding.model, "Produto");

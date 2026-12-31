@@ -141,6 +141,15 @@ fn origin_mut(slots: &mut [PathOrigin], slot: SlotId) -> Option<&mut PathOrigin>
 fn collect_origins(statements: &[CheckedStmt], slots: &mut [PathOrigin]) {
     for statement in statements {
         match &statement.kind {
+            // Model projections are intentionally not literal-path proofs in this
+            // checkpoint. A field read cannot broaden the existing file policy.
+            CheckedStmtKind::ModelBinding(binding) => {
+                for field in &binding.fields {
+                    if let Some(origin) = origin_mut(slots, field.slot) {
+                        *origin = PathOrigin::Dynamic;
+                    }
+                }
+            }
             CheckedStmtKind::Assignment { slot, value, .. } => {
                 if let Some(origin) = origin_mut(slots, *slot) {
                     origin.assign(value);
@@ -915,6 +924,19 @@ mod tests {
         assert!(files.journal.records().is_empty());
         assert_eq!(files.files.len(), 2);
         assert_eq!(files.read_budget.remaining_attempts(), 64);
+    }
+
+    #[test]
+    fn model_projections_do_not_grant_file_targets_and_initializers_are_preflighted() {
+        let mut files = simulation();
+        rejected_before_effects(
+            "model Entrada:\n    text caminho\nEntrada e:\n    caminho: \"entrada/a.txt\"\nshow \"before\"\nx = read e.caminho",
+            &mut files,
+        );
+        rejected_before_effects(
+            "model Entrada:\n    text conteudo\nshow \"before\"\nEntrada e:\n    conteudo: read \"outside/private.txt\"",
+            &mut files,
+        );
     }
 
     #[test]

@@ -299,7 +299,6 @@ pub fn resolve_program(program: LoweredProgram) -> Result<ResolvedProgram, Diagn
 
     for statement in program.statements {
         match statement.kind {
-            LoweredStmtKind::ModelBinding(binding) => self.resolve_model_binding(*binding)?,
             LoweredStmtKind::Model(_) => {}
             LoweredStmtKind::Function(function) => {
                 let id = names.get(&function.name).copied().ok_or_else(|| {
@@ -603,6 +602,7 @@ impl<'a> Resolver<'a> {
                     prompt,
                 }
             }
+            LoweredStmtKind::ModelBinding(binding) => self.resolve_model_binding(*binding)?,
             LoweredStmtKind::Model(_) => {
                 return Err(Diagnostic::error(
                     DiagnosticCode::UnexpectedSyntax,
