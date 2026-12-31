@@ -487,6 +487,16 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 };
                 return Ok(Flow::Return(value));
             }
+            CheckedStmtKind::WrapperBinding(binding) => {
+                let payload = binding.payload.as_ref().map(|(slot, value)| {
+                    self.expression(value, depth).map(|value| (*slot, value))
+                }).transpose()?;
+                self.control.checkpoint(statement.span)?;
+                self.store_slot(binding.flag, AssignmentKind::Create, statement.span, Value::Bool(binding.active))?;
+                if let Some((slot, value)) = payload {
+                    self.store_slot(slot, AssignmentKind::Create, statement.span, value)?;
+                }
+            }
             CheckedStmtKind::ModelBinding(binding) => {
                 self.construct_local_model(binding, statement.span, depth)?;
             }
@@ -747,6 +757,14 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         // Updates to outer slots persist; nested blocks clean their own slots.
         for statement in &statements[..executed] {
             self.control.checkpoint(statement.span)?;
+            if let CheckedStmtKind::WrapperBinding(binding) = &statement.kind {
+                for slot in std::iter::once(binding.flag).chain(binding.payload.as_ref().map(|(slot, _)| *slot)) {
+                    let current = self.slots.get_mut(slot.index()).ok_or_else(|| {
+                        internal_error("invalid wrapper block slot", statement.span)
+                    })?;
+                    *current = None;
+                }
+            }
             if let CheckedStmtKind::ModelBinding(binding) = &statement.kind {
                 for field in &binding.fields {
                     self.control.checkpoint(field.name_span)?;
@@ -841,6 +859,16 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
 
             CheckedExprKind::Index { target, index } => self.read_index(target, index, depth)?,
 
+            CheckedExprKind::GuardedSlot(guard) => {
+                let Value::Bool(active) = self.read_slot(guard.flag, span)? else {
+                    return Err(internal_error("invalid wrapper flag", span));
+                };
+                if active != guard.expected {
+                    return Err(Diagnostic::error(DiagnosticCode::InvalidInput, "optional/result payload is not available", Some(span)));
+                }
+                let slot = guard.payload.ok_or_else(|| internal_error("missing active wrapper payload", span))?;
+                self.read_slot(slot, span)?
+            }
             CheckedExprKind::Variable(slot) => self.read_slot(*slot, span)?,
 
             CheckedExprKind::Unary { op, operand } => {

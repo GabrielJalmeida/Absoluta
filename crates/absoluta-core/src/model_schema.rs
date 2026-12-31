@@ -76,7 +76,11 @@ impl ModelRegistry {
     }
 
     pub(crate) fn register(&mut self, model: &ModelDecl) -> Result<(), Diagnostic> {
-        if self.find(&model.name).is_some()
+        self.register_named(model, &model.name).map(|_| ())
+    }
+
+    pub(crate) fn register_named(&mut self, model: &ModelDecl, name: &str) -> Result<ModelId, Diagnostic> {
+        if self.find(name).is_some()
             || ScalarType::from_keyword(&model.name).is_some()
             || matches!(
                 model.name.as_str(),
@@ -121,11 +125,12 @@ impl ModelRegistry {
                 ty: Type::from_annotation(field.annotation),
             });
         }
+        let id = ModelId(self.schemas.len());
         self.schemas.push(ModelSchema {
-            id: ModelId(self.schemas.len()),
-            name: model.name.clone(),
+            id,
+            name: name.into(),
             fields,
         });
-        Ok(())
+        Ok(id)
     }
 }

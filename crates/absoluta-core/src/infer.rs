@@ -396,6 +396,15 @@ impl Graph {
             ResolvedExprKind::Text(_) => self.variable(TEXT),
             ResolvedExprKind::Bool(_) => self.variable(BOOL),
             ResolvedExprKind::Variable(slot) => frame.slot(*slot, span)?,
+            ResolvedExprKind::GuardedSlot(guard) => {
+                let flag = frame.slot(guard.flag, span)?;
+                self.require(flag, BOOL, span, "invalid wrapper flag")?;
+                if let Some(payload) = guard.payload {
+                    let payload = frame.slot(payload, span)?;
+                    self.require(payload, domain(guard.ty), span, "invalid wrapper payload")?;
+                }
+                self.variable(domain(guard.ty))
+            }
             ResolvedExprKind::Interpolated(parts) => {
                 for part in parts {
                     if let TextPart::Value(value) = part {
@@ -514,6 +523,17 @@ impl Graph {
                         *name_span,
                         "ask requires a compatible scalar variable",
                     )?;
+                    false
+                }
+                ResolvedStmtKind::WrapperBinding(binding) => {
+                    let flag = frame.slot(binding.flag, statement.span)?;
+                    self.require(flag, BOOL, statement.span, "invalid wrapper flag")?;
+                    if let Some(payload) = &binding.payload {
+                        let target = frame.slot(payload.slot, statement.span)?;
+                        let value = self.expression(&payload.value, frame, functions)?;
+                        self.require(target, domain(payload.ty), statement.span, "wrapper payload type mismatch")?;
+                        self.equal(target, value, payload.value.span, "wrapper initializer type mismatch");
+                    }
                     false
                 }
                 ResolvedStmtKind::ModelBinding(binding) => {

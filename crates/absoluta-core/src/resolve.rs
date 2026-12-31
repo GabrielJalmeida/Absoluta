@@ -9,7 +9,7 @@ use crate::lower::{
 use crate::source::Span;
 use crate::syntax::{
     BinaryOp, ColumnDecl, ModelBinding, ModelFieldAccess, NamedArgument, ScalarType, TextPart,
-    TypeAnnotation, UnaryOp,
+    TypeAnnotation, UnaryOp, WrapperBinding, WrapperType,
 };
 use crate::table::{MAX_SCHEMAS, Schema, SchemaId, Separator};
 use crate::types::Type;
@@ -107,7 +107,30 @@ pub struct ResolvedModelField {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub struct ResolvedWrapperBinding {
+    pub flag: SlotId,
+    pub active: bool,
+    pub payload: Option<ResolvedWrapperPayload>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ResolvedWrapperPayload {
+    pub slot: SlotId,
+    pub ty: Type,
+    pub value: ResolvedExpr,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct GuardedSlot {
+    pub flag: SlotId,
+    pub expected: bool,
+    pub payload: Option<SlotId>,
+    pub ty: Type,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub enum ResolvedStmtKind {
+    WrapperBinding(Box<ResolvedWrapperBinding>),
     ModelBinding(Box<ResolvedModelBinding>),
     Ask {
         annotation: Option<ScalarType>,
@@ -192,6 +215,7 @@ pub enum ResolvedExprKind {
     },
 
     Variable(SlotId),
+    GuardedSlot(Box<GuardedSlot>),
 
     Unary {
         op: UnaryOp,
@@ -243,6 +267,7 @@ pub struct ResolvedClassify {
 enum LocalBinding {
     Value(SlotId),
     Model { schema: ModelId, slots: Vec<SlotId> },
+    Wrapper { kind: WrapperType, flag: SlotId, payload: Option<SlotId>, active: bool },
 }
 
 struct Resolver<'a> {
@@ -255,6 +280,7 @@ struct Resolver<'a> {
     slot_count: usize,
     functions: &'a HashMap<String, FunctionId>,
     models: &'a ModelRegistry,
+    model_names: Option<&'a HashMap<String, ModelId>>,
     in_function: bool,
     calls: Vec<(FunctionId, Span)>,
 }
@@ -310,7 +336,7 @@ pub fn resolve_program(program: LoweredProgram) -> Result<ResolvedProgram, Diagn
                     )
                 })?;
                 let (function, calls) =
-                    resolve_function(*function, id, statement.span, &names, &models)?;
+                    resolve_function(*function, id, statement.span, &names, &models, None)?;
                 functions.push(function);
                 graph.push(calls);
             }
@@ -335,16 +361,120 @@ pub fn resolve_program(program: LoweredProgram) -> Result<ResolvedProgram, Diagn
     })
 }
 
+/// A module whose import indices have already been checked by the project loader.
+pub(crate) struct LinkModule {
+    pub(crate) name: String,
+    pub(crate) imports: Vec<usize>,
+    pub(crate) program: LoweredProgram,
+}
+
+/// Register globally unique FunctionIds and nominal ModelIds, but resolve each
+/// function using its own lexical module map and direct, public dependencies.
+/// A qualified string is never a grant or a late runtime lookup.
+pub(crate) fn resolve_linked_modules(
+    modules: Vec<LinkModule>,
+) -> Result<ResolvedProgram, Diagnostic> {
+    let mut names = vec![HashMap::new(); modules.len()];
+    let mut public = vec![HashMap::new(); modules.len()];
+    let mut model_names = vec![HashMap::new(); modules.len()];
+    let mut models = ModelRegistry::default();
+    let mut function_count = 0;
+    for (module, entry) in modules.iter().enumerate() {
+        for statement in &entry.program.statements {
+            match &statement.kind {
+                LoweredStmtKind::Function(function) | LoweredStmtKind::PublicFunction(function) => {
+                    if Builtin::lookup(&function.name).is_some()
+                        || names[module].contains_key(&function.name)
+                    {
+                        return Err(Diagnostic::error(
+                            DiagnosticCode::NameConflict,
+                            format!("function '{}' conflicts with an existing callable", function.name),
+                            Some(function.name_span),
+                        ));
+                    }
+                    let id = FunctionId(function_count);
+                    function_count += 1;
+                    names[module].insert(function.name.clone(), id);
+                    if matches!(&statement.kind, LoweredStmtKind::PublicFunction(_)) {
+                        public[module].insert(function.name.clone(), id);
+                    }
+                }
+                LoweredStmtKind::Model(_) => {}
+                _ => return Err(Diagnostic::error(
+                    DiagnosticCode::UnexpectedSyntax,
+                    "linked module may contain only declarations",
+                    Some(statement.span),
+                )),
+            }
+        }
+    }
+    for (module, entry) in modules.iter().enumerate() {
+        for statement in &entry.program.statements {
+            if let LoweredStmtKind::Model(model) = &statement.kind {
+                if Builtin::lookup(&model.name).is_some()
+                    || names[module].contains_key(&model.name)
+                    || model_names[module].contains_key(&model.name)
+                {
+                    return Err(Diagnostic::error(
+                        DiagnosticCode::NameConflict,
+                        "model conflicts with a module declaration",
+                        Some(model.name_span),
+                    ));
+                }
+                let qualified = format!("{}.{}", entry.name, model.name);
+                let id = models.register_named(model, &qualified)?;
+                model_names[module].insert(model.name.clone(), id);
+            }
+        }
+        for &dependency in &entry.imports {
+            let imported = modules.get(dependency).ok_or_else(|| {
+                Diagnostic::error(DiagnosticCode::InternalError, "invalid module dependency", None)
+            })?;
+            for (name, id) in &public[dependency] {
+                names[module].insert(format!("{}.{}", imported.name, name), *id);
+            }
+        }
+    }
+    let mut functions = Vec::with_capacity(function_count);
+    let mut graph = Vec::with_capacity(function_count);
+    for (module, entry) in modules.into_iter().enumerate() {
+        for statement in entry.program.statements {
+            if let LoweredStmtKind::Function(function) | LoweredStmtKind::PublicFunction(function) = statement.kind {
+                let id = names[module][&function.name];
+                let (mut function, calls) = resolve_function(
+                    *function, id, statement.span, &names[module], &models, Some(&model_names[module]),
+                )?;
+                function.name = format!("{}.{}", entry.name, function.name);
+                functions.push(function);
+                graph.push(calls);
+            }
+        }
+    }
+    let function_order = dependency_order(&functions, &graph)?;
+    Ok(ResolvedProgram {
+        statements: Vec::new(),
+        slot_count: 0,
+        functions,
+        function_order,
+        models,
+        table_schemas: Vec::new(),
+        first_table_span: None,
+        first_inspection_span: None,
+    })
+}
+
 fn resolve_function(
     function: LoweredFunction,
     id: FunctionId,
     span: Span,
     names: &HashMap<String, FunctionId>,
     models: &ModelRegistry,
+    model_names: Option<&HashMap<String, ModelId>>,
 ) -> Result<(ResolvedFunction, Vec<(FunctionId, Span)>), Diagnostic> {
     // A fresh resolver creates a separate slot space. No top-level
     // variables or variables from other function frames are captured.
     let mut resolver = Resolver::new(names, models, true);
+    resolver.model_names = model_names;
     let mut parameters = Vec::with_capacity(function.parameters.len());
 
     for parameter in function.parameters {
@@ -479,15 +609,23 @@ impl<'a> Resolver<'a> {
             slot_count: 0,
             functions,
             models,
+            model_names: None,
             in_function,
             calls: Vec::new(),
+        }
+    }
+
+    fn find_model(&self, name: &str) -> Option<&crate::model_schema::ModelSchema> {
+        match self.model_names {
+            Some(names) => self.models.get(*names.get(name)?),
+            None => self.models.find(name),
         }
     }
 
     fn is_callable_name(&self, name: &str) -> bool {
         Builtin::lookup(name).is_some()
             || self.functions.contains_key(name)
-            || self.models.find(name).is_some()
+            || self.find_model(name).is_some()
     }
 
     fn protect_callable_name(&self, name: &str, span: Span) -> Result<(), Diagnostic> {
@@ -495,10 +633,12 @@ impl<'a> Resolver<'a> {
             "builtin"
         } else if self.functions.contains_key(name) {
             "function"
-        } else if self.models.find(name).is_some() {
+        } else if self.find_model(name).is_some() {
             "model"
         } else if matches!(self.lookup_binding(name), Some(LocalBinding::Model { .. })) {
             "immutable model instance"
+        } else if matches!(self.lookup_binding(name), Some(LocalBinding::Wrapper { .. })) {
+            "immutable optional/result"
         } else {
             return Ok(());
         };
@@ -604,6 +744,14 @@ impl<'a> Resolver<'a> {
                     prompt,
                 }
             }
+            LoweredStmtKind::Use(_) | LoweredStmtKind::PublicFunction(_) => {
+                return Err(Diagnostic::error(
+                    DiagnosticCode::UnsupportedFeature,
+                    "use and pub fn require the explicit local project loader",
+                    Some(statement.span),
+                ));
+            }
+            LoweredStmtKind::WrapperBinding(binding) => self.resolve_wrapper_binding(*binding)?,
             LoweredStmtKind::ModelBinding(binding) => self.resolve_model_binding(*binding)?,
             LoweredStmtKind::Model(_) => {
                 return Err(Diagnostic::error(
@@ -724,6 +872,41 @@ impl<'a> Resolver<'a> {
     }
 
     #[inline(never)]
+    fn resolve_wrapper_binding(
+        &mut self,
+        binding: WrapperBinding<LoweredExpr>,
+    ) -> Result<ResolvedStmtKind, Diagnostic> {
+        self.protect_callable_name(&binding.name, binding.name_span)?;
+        if self.lookup_binding(&binding.name).is_some() {
+            return Err(Diagnostic::error(DiagnosticCode::NameConflict, "wrapper name is already bound", Some(binding.name_span)));
+        }
+        let ty = match binding.kind {
+            WrapperType::Optional(ty) if binding.active == binding.payload.is_some() => ty,
+            WrapperType::Result { success, failure } if binding.payload.is_some() => {
+                if binding.active { success } else { failure }
+            }
+            _ => return Err(Diagnostic::error(DiagnosticCode::UnexpectedSyntax, "invalid optional/result binding", Some(binding.name_span))),
+        };
+        let value = binding.payload.map(|value| self.expression(value)).transpose()?;
+        let flag = SlotId(self.slot_count);
+        self.slot_count += 1;
+        let payload = value.map(|value| {
+            let slot = SlotId(self.slot_count);
+            self.slot_count += 1;
+            ResolvedWrapperPayload { slot, ty: Type::from_scalar(ty), value }
+        });
+        let scope = self.scopes.last_mut().ok_or_else(|| {
+            Diagnostic::error(DiagnosticCode::InternalError, "missing wrapper scope", Some(binding.name_span))
+        })?;
+        scope.insert(binding.name, LocalBinding::Wrapper {
+            kind: binding.kind, flag, payload: payload.as_ref().map(|value| value.slot), active: binding.active,
+        });
+        Ok(ResolvedStmtKind::WrapperBinding(Box::new(ResolvedWrapperBinding {
+            flag, active: binding.active, payload,
+        })))
+    }
+
+    #[inline(never)]
     fn resolve_model_binding(
         &mut self,
         binding: ModelBinding<LoweredExpr>,
@@ -744,7 +927,7 @@ impl<'a> Resolver<'a> {
                 Some(binding.name_span),
             ));
         }
-        let schema = self.models.find(&binding.model).ok_or_else(|| {
+        let schema = self.find_model(&binding.model).ok_or_else(|| {
             Diagnostic::error(
                 DiagnosticCode::UndefinedName,
                 format!("undefined model '{}'", binding.model),
@@ -1093,11 +1276,32 @@ impl<'a> Resolver<'a> {
         args: Vec<LoweredExpr>,
         span: Span,
     ) -> Result<ResolvedExprKind, Diagnostic> {
+        // Inspection names are contextual, not global reserved builtins.
+        if matches!(callee.as_str(), "has" | "is_ok" | "value" | "error")
+            && let [argument] = args.as_slice()
+            && let LoweredExprKind::Name(name) = &argument.kind
+            && let Some(LocalBinding::Wrapper { kind, flag, payload, active }) = self.lookup_binding(name)
+        {
+            let ty = match (callee.as_str(), kind) {
+                ("has", WrapperType::Optional(_)) | ("is_ok", WrapperType::Result { .. }) => {
+                    return Ok(ResolvedExprKind::Variable(*flag));
+                }
+                ("value", WrapperType::Optional(ty)) => *ty,
+                ("value", WrapperType::Result { success, .. }) => *success,
+                ("error", WrapperType::Result { failure, .. }) => *failure,
+                _ => return Err(Diagnostic::error(DiagnosticCode::TypeMismatch, "inspection does not match optional/result kind", Some(span))),
+            };
+            let expected = callee != "error";
+            return Ok(ResolvedExprKind::GuardedSlot(Box::new(GuardedSlot {
+                flag: *flag, expected, payload: if expected == *active { *payload } else { None },
+                ty: Type::from_scalar(ty),
+            })));
+        }
         let builtin = Builtin::lookup(&callee);
         let function = self.functions.get(&callee).copied();
         if builtin.is_none() && function.is_none() {
             let diagnostic =
-                if self.lookup_binding(&callee).is_some() || self.models.find(&callee).is_some() {
+                if self.lookup_binding(&callee).is_some() || self.find_model(&callee).is_some() {
                     Diagnostic::error(
                         DiagnosticCode::InvalidSignature,
                         format!("'{callee}' is not callable"),
@@ -1232,6 +1436,9 @@ impl<'a> Resolver<'a> {
 
                 LoweredExprKind::ModelField(access) => self.resolve_model_field(&access)?,
                 LoweredExprKind::Name(name) => {
+                    if matches!(self.lookup_binding(&name), Some(LocalBinding::Wrapper { .. })) {
+                        return Err(Diagnostic::error(DiagnosticCode::UnsupportedFeature, "use an optional/result inspection; whole wrapper values are not yet supported", Some(span)));
+                    }
                     if matches!(self.lookup_binding(&name), Some(LocalBinding::Model { .. })) {
                         return Err(Diagnostic::error(
                             DiagnosticCode::UnsupportedFeature,
