@@ -124,6 +124,10 @@ impl RuntimeModel {
         })
     }
 
+    pub(crate) fn into_fields(self) -> Vec<Value> {
+        self.fields
+    }
+
     pub(crate) fn field(&self, schema: ModelId, position: usize) -> Option<&Value> {
         if self.schema != schema {
             return None;

@@ -18,7 +18,8 @@ após CI 52894092532 (15/15), E3 52894092588 (2/2) e distribuição
 - Um slot substitui os slots especializados de campos. Mantém a
   contabilidade lógica anterior de frames (um custo por campo), o
   ledger compartilhado, a cópia de listas e texto, a leitura direta
-  por índice sem materializar uma lista inteira e a limpeza de escopo.
+  por índice sem materializar uma lista inteira e a limpeza de escopo
+  com checkpoints por campo.
 - Análise de efeitos continua visitando os inicializadores; uma
   projeção não prova caminho literal para efeitos de arquivo.
   Contratos escalares e lista já existentes rejeitam valores nominais.

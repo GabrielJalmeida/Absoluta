@@ -803,7 +803,15 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                     .slots
                     .get_mut(binding.slot.index())
                     .ok_or_else(|| internal_error("invalid model block slot", statement.span))?;
-                *current = None;
+                let Some(Value::Model(model)) = current.take() else {
+                    return Err(internal_error("missing model block value", statement.span));
+                };
+                // Keep the previous field-by-field cancellation checkpoints
+                // while releasing the single owned nominal value.
+                for field in (*model).into_fields() {
+                    self.control.checkpoint(statement.span)?;
+                    drop(field);
+                }
             }
             if let CheckedStmtKind::Assignment {
                 slot,
