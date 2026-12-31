@@ -5,7 +5,7 @@ use crate::source::Span;
 use crate::syntax::{BinaryOp, ScalarType, UnaryOp};
 use crate::table::SchemaId;
 use crate::table_runtime::{DocumentValue, TableValue};
-use crate::types::Type;
+use crate::types::{Type, NominalWrapper};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct ListValue {
@@ -218,6 +218,35 @@ impl RuntimeModelList {
     }
 }
 
+/// An immutable wrapper of a checked, nonrecursive nominal payload.
+#[derive(PartialEq, Eq)]
+pub struct RuntimeWrapper {
+    kind: NominalWrapper,
+    active: bool,
+    payload: Option<Value>,
+}
+
+impl std::fmt::Debug for RuntimeWrapper {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("RuntimeWrapper").field("kind", &self.kind)
+            .field("active", &self.active).finish_non_exhaustive()
+    }
+}
+
+impl RuntimeWrapper {
+    pub(crate) fn new(kind: NominalWrapper, active: bool, payload: Option<Value>, span: Span) -> Result<Self, Diagnostic> {
+        let expected = if active { Some(kind.success().ty()) } else if matches!(kind, NominalWrapper::Result(_)) { Some(Type::Text) } else { None };
+        if payload.as_ref().map(Value::ty) != expected {
+            return Err(invalid_operation(span));
+        }
+        Ok(Self { kind, active, payload })
+    }
+    pub(crate) fn kind(&self) -> NominalWrapper { self.kind }
+    pub(crate) fn active(&self) -> bool { self.active }
+    pub(crate) fn payload(&self) -> Option<&Value> { self.payload.as_ref() }
+    pub(crate) fn into_payload(self) -> Option<Value> { self.payload }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Value {
     Int(i64),
@@ -229,6 +258,7 @@ pub enum Value {
     Document(DocumentValue),
     Model(Box<RuntimeModel>),
     ModelList(Box<RuntimeModelList>),
+    Wrapper(Box<RuntimeWrapper>),
     Unit,
 }
 
@@ -245,6 +275,7 @@ impl Value {
             Self::Document(_) => Type::Document,
             Self::Model(model) => Type::Model(model.schema),
             Self::ModelList(list) => Type::ModelList(list.schema),
+            Self::Wrapper(wrapper) => Type::Wrapper(wrapper.kind()),
         }
     }
 

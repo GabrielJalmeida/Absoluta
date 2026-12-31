@@ -10,10 +10,10 @@ use crate::source::Span;
 use crate::syntax::{
     BinaryOp, ColumnDecl, ModelBinding, ModelFieldAccess, ModelListBinding, ModelValueBinding,
     NamedArgument, ScalarType, SignatureAnnotation, TextPart, TypeAnnotation, UnaryOp,
-    WrapperBinding, WrapperType,
+    WrapperBinding, WrapperType, NominalWrapperAnnotation, NominalWrapperBinding, NominalWrapperInit,
 };
 use crate::table::{MAX_SCHEMAS, Schema, SchemaId, Separator};
-use crate::types::Type;
+use crate::types::{Type, NominalPayload, NominalWrapper};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlotId(usize);
@@ -123,6 +123,28 @@ pub struct ResolvedModelField {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub struct ResolvedNominalWrapperBinding {
+    pub kind: NominalWrapper,
+    pub slot: SlotId,
+    pub init: NominalWrapperInit<ResolvedExpr>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WrapperInspection {
+    Active,
+    Success,
+    Failure,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct WrapperAccess {
+    pub slot: SlotId,
+    pub kind: NominalWrapper,
+    pub inspection: WrapperInspection,
+    pub ty: Type,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub struct ResolvedWrapperBinding {
     pub flag: SlotId,
     pub active: bool,
@@ -155,6 +177,7 @@ pub struct GuardedSlot {
 #[derive(Debug, PartialEq, Eq)]
 pub enum ResolvedStmtKind {
     WrapperBinding(Box<ResolvedWrapperBinding>),
+    NominalWrapperBinding(Box<ResolvedNominalWrapperBinding>),
     ModelBinding(Box<ResolvedModelBinding>),
     ModelValueBinding(Box<ResolvedModelValueBinding>),
     ModelListBinding(Box<ResolvedModelListBinding>),
@@ -242,6 +265,7 @@ pub enum ResolvedExprKind {
 
     Variable(SlotId),
     GuardedSlot(Box<GuardedSlot>),
+    WrapperAccess(Box<WrapperAccess>),
     ModelField(Box<ModelProjection>),
 
     Unary {
@@ -301,6 +325,7 @@ enum LocalBinding {
         schema: ModelId,
         slot: SlotId,
     },
+    NominalWrapper { kind: NominalWrapper, slot: SlotId },
     Wrapper {
         kind: WrapperType,
         flag: SlotId,
@@ -576,6 +601,7 @@ fn resolve_function(
                 }
                 LocalBinding::ModelList { schema, slot }
             }
+            Some(Type::Wrapper(kind)) => LocalBinding::NominalWrapper { kind, slot },
             _ => LocalBinding::Value(slot),
         };
         resolver.scopes[0].insert(parameter.name.clone(), binding);
@@ -712,6 +738,7 @@ impl<'a> Resolver<'a> {
     fn signature_type(&self, annotation: SignatureAnnotation) -> Result<Type, Diagnostic> {
         match annotation {
             SignatureAnnotation::Data(annotation) => Ok(Type::from_annotation(annotation)),
+            SignatureAnnotation::Wrapper(annotation) => self.wrapper_kind(annotation).map(Type::Wrapper),
             SignatureAnnotation::ModelList { name, span } => self
                 .find_model(&name)
                 .map(|schema| Type::ModelList(schema.id()))
@@ -733,6 +760,14 @@ impl<'a> Resolver<'a> {
                     )
                 }),
         }
+    }
+
+    fn wrapper_kind(&self, annotation: NominalWrapperAnnotation) -> Result<NominalWrapper, Diagnostic> {
+        let schema = self.find_model(&annotation.model).ok_or_else(|| Diagnostic::error(
+            DiagnosticCode::UndefinedName, "unknown model in wrapper", Some(annotation.span),
+        ))?;
+        let payload = if annotation.list { NominalPayload::List(schema.id()) } else { NominalPayload::Model(schema.id()) };
+        Ok(if annotation.optional { NominalWrapper::Optional(payload) } else { NominalWrapper::Result(payload) })
     }
 
     fn is_callable_name(&self, name: &str) -> bool {
@@ -757,7 +792,7 @@ impl<'a> Resolver<'a> {
             "immutable model list"
         } else if matches!(
             self.lookup_binding(name),
-            Some(LocalBinding::Wrapper { .. })
+            Some(LocalBinding::Wrapper { .. } | LocalBinding::NominalWrapper { .. })
         ) {
             "immutable optional/result"
         } else {
@@ -880,6 +915,7 @@ impl<'a> Resolver<'a> {
                 ));
             }
             LoweredStmtKind::WrapperBinding(binding) => self.resolve_wrapper_binding(*binding)?,
+            LoweredStmtKind::NominalWrapperBinding(binding) => self.resolve_nominal_wrapper(*binding)?,
             LoweredStmtKind::ModelBinding(binding) => self.resolve_model_binding(*binding)?,
             LoweredStmtKind::ModelValueBinding(binding) => {
                 self.resolve_model_value_binding(*binding)?
@@ -1010,6 +1046,27 @@ impl<'a> Resolver<'a> {
             kind,
             span: statement.span,
         })
+    }
+
+    #[inline(never)]
+    fn resolve_nominal_wrapper(&mut self, binding: NominalWrapperBinding<LoweredExpr>) -> Result<ResolvedStmtKind, Diagnostic> {
+        self.protect_callable_name(&binding.name, binding.name_span)?;
+        if binding.name == "ai" || self.lookup_binding(&binding.name).is_some() {
+            return Err(Diagnostic::error(DiagnosticCode::NameConflict, "wrapper name already bound or reserved", Some(binding.name_span)));
+        }
+        let kind = self.wrapper_kind(binding.kind)?;
+        let init = match binding.init {
+            NominalWrapperInit::None => NominalWrapperInit::None,
+            NominalWrapperInit::PresentOrReturned(value) => NominalWrapperInit::PresentOrReturned(self.expression(value)?),
+            NominalWrapperInit::Success(value) => NominalWrapperInit::Success(self.expression(value)?),
+            NominalWrapperInit::Failure(value) => NominalWrapperInit::Failure(self.expression(value)?),
+            NominalWrapperInit::Returned(value) => NominalWrapperInit::Returned(self.expression(value)?),
+        };
+        let slot = SlotId(self.slot_count);
+        self.slot_count += 1;
+        self.scopes.last_mut().ok_or_else(|| Diagnostic::error(DiagnosticCode::InternalError, "missing wrapper scope", Some(binding.name_span)))?
+            .insert(binding.name, LocalBinding::NominalWrapper { kind, slot });
+        Ok(ResolvedStmtKind::NominalWrapperBinding(Box::new(ResolvedNominalWrapperBinding { kind, slot, init })))
     }
 
     #[inline(never)]
@@ -1200,7 +1257,7 @@ impl<'a> Resolver<'a> {
             })?
             .id();
         let value = self.expression(binding.value)?;
-        if !matches!(&value.kind, ResolvedExprKind::FunctionCall { .. }) {
+        if !matches!(&value.kind, ResolvedExprKind::FunctionCall { .. } | ResolvedExprKind::WrapperAccess(_)) {
             return Err(Diagnostic::error(
                 DiagnosticCode::UnsupportedFeature,
                 "model binding with '=' requires a function returning an existing model",
@@ -1552,6 +1609,19 @@ impl<'a> Resolver<'a> {
         if matches!(callee.as_str(), "has" | "is_ok" | "value" | "error")
             && let [argument] = args.as_slice()
             && let LoweredExprKind::Name(name) = &argument.kind
+            && let Some(LocalBinding::NominalWrapper { kind, slot }) = self.lookup_binding(name)
+        {
+            let (inspection, ty) = match (callee.as_str(), kind) {
+                ("has", NominalWrapper::Optional(_)) | ("is_ok", NominalWrapper::Result(_)) => (WrapperInspection::Active, Type::Bool),
+                ("value", _) => (WrapperInspection::Success, kind.success().ty()),
+                ("error", NominalWrapper::Result(_)) => (WrapperInspection::Failure, Type::Text),
+                _ => return Err(Diagnostic::error(DiagnosticCode::TypeMismatch, "inspection does not match optional/result kind", Some(span))),
+            };
+            return Ok(ResolvedExprKind::WrapperAccess(Box::new(WrapperAccess { slot: *slot, kind: *kind, inspection, ty })));
+        }
+        if matches!(callee.as_str(), "has" | "is_ok" | "value" | "error")
+            && let [argument] = args.as_slice()
+            && let LoweredExprKind::Name(name) = &argument.kind
             && let Some(LocalBinding::Wrapper {
                 kind,
                 flag,
@@ -1744,7 +1814,8 @@ impl<'a> Resolver<'a> {
                         Some(
                             LocalBinding::Value(slot)
                             | LocalBinding::Model { slot, .. }
-                            | LocalBinding::ModelList { slot, .. },
+                            | LocalBinding::ModelList { slot, .. }
+                            | LocalBinding::NominalWrapper { slot, .. },
                         ) => *slot,
                         _ => {
                             return Err(Diagnostic::error(

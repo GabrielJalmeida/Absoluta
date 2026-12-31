@@ -2,7 +2,7 @@ use crate::source::Span;
 use crate::syntax::{
     BinaryOp, ColumnDecl, Expr, ExprKind, ModelBinding, ModelDecl, ModelFieldAccess,
     ModelListBinding, ModelValueBinding, NamedArgument, Parameter, Program, ScalarType,
-    SignatureAnnotation, Stmt, StmtKind, TextPart, TypeAnnotation, UnaryOp, WrapperBinding,
+    SignatureAnnotation, Stmt, StmtKind, TextPart, TypeAnnotation, UnaryOp, WrapperBinding, NominalWrapperBinding,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -34,6 +34,7 @@ pub enum LoweredStmtKind {
         prompt: Option<Box<LoweredExpr>>,
     },
     WrapperBinding(Box<WrapperBinding<LoweredExpr>>),
+    NominalWrapperBinding(Box<NominalWrapperBinding<LoweredExpr>>),
     Use(String),
     Model(Box<ModelDecl>),
     ModelBinding(Box<ModelBinding<LoweredExpr>>),
@@ -258,6 +259,12 @@ fn lower_statement(statement: Stmt) -> LoweredStmt {
             name_span,
             prompt: prompt.map(|value| Box::new(lower_expression(*value))),
         },
+        StmtKind::NominalWrapperBinding(binding) => {
+            LoweredStmtKind::NominalWrapperBinding(Box::new(NominalWrapperBinding {
+                kind: binding.kind, name: binding.name, name_span: binding.name_span,
+                init: binding.init.map(lower_expression),
+            }))
+        }
         StmtKind::WrapperBinding(binding) => {
             LoweredStmtKind::WrapperBinding(Box::new(WrapperBinding {
                 kind: binding.kind,

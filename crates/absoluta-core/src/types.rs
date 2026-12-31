@@ -3,6 +3,34 @@ use crate::syntax::{BinaryOp, ScalarType, TypeAnnotation, UnaryOp};
 use crate::table::SchemaId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NominalPayload {
+    Model(ModelId),
+    List(ModelId),
+}
+impl NominalPayload {
+    pub fn ty(self) -> Type {
+        match self {
+            Self::Model(id) => Type::Model(id),
+            Self::List(id) => Type::ModelList(id),
+        }
+    }
+}
+
+/// Only the approved non-recursive compound wrappers; failure is text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NominalWrapper {
+    Optional(NominalPayload),
+    Result(NominalPayload),
+}
+impl NominalWrapper {
+    pub fn success(self) -> NominalPayload {
+        match self {
+            Self::Optional(payload) | Self::Result(payload) => payload,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Type {
     Int,
     Float,
@@ -14,6 +42,7 @@ pub enum Type {
     Document,
     Model(ModelId),
     ModelList(ModelId),
+    Wrapper(NominalWrapper),
 }
 
 impl Type {
@@ -46,6 +75,8 @@ impl Type {
             Self::Document => "Document",
             Self::Model(_) => "Model",
             Self::ModelList(_) => "List<Model>",
+            Self::Wrapper(NominalWrapper::Optional(_)) => "Optional",
+            Self::Wrapper(NominalWrapper::Result(_)) => "Result",
         }
     }
 
@@ -152,6 +183,7 @@ impl Type {
                             | Self::Document
                             | Self::Model(_)
                             | Self::ModelList(_)
+                            | Self::Wrapper(_)
                     ) =>
             {
                 Some(Self::Bool)

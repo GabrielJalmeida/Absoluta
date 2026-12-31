@@ -277,6 +277,13 @@ where
                 }
                 return Ok(true);
             }
+            CheckedStmtKind::NominalWrapperBinding(binding) => {
+                use crate::syntax::NominalWrapperInit;
+                match &binding.init {
+                    NominalWrapperInit::None => {}
+                    NominalWrapperInit::PresentOrReturned(value) | NominalWrapperInit::Success(value) | NominalWrapperInit::Failure(value) | NominalWrapperInit::Returned(value) => self.expression(value, condition)?,
+                }
+            }
             CheckedStmtKind::WrapperBinding(binding) => {
                 if let Some((_, value)) = &binding.payload {
                     self.expression(value, condition)?;
@@ -434,6 +441,7 @@ where
             | CheckedExprKind::Bool(_)
             | CheckedExprKind::Variable(_)
             | CheckedExprKind::GuardedSlot(_)
+            | CheckedExprKind::WrapperAccess(_)
             | CheckedExprKind::ModelField(_) => {}
             CheckedExprKind::Interpolated(parts) => {
                 for part in parts {

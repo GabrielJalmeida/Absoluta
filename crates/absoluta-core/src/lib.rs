@@ -82,7 +82,7 @@ pub use syntax::{
     BinaryOp, CallStyle, ColumnDecl, DocumentView, Expr, ExprKind, FunctionDecl, ModelBinding,
     ModelDecl, ModelFieldAccess, ModelFieldDecl, ModelListBinding, ModelValueBinding,
     NamedArgument, Parameter, Program, ScalarType, SignatureAnnotation, Stmt, StmtKind, TextPart,
-    TypeAnnotation, UnaryOp, WrapperBinding, WrapperType,
+    TypeAnnotation, UnaryOp, WrapperBinding, WrapperType, NominalWrapperAnnotation, NominalWrapperBinding, NominalWrapperInit,
 };
 pub use table::SchemaId;
 pub use token::{Token, TokenKind};

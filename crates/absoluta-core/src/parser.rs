@@ -6,7 +6,7 @@ use crate::syntax::{
     BinaryOp, CallStyle, ColumnDecl, Expr, ExprKind, FunctionDecl, ModelBinding, ModelDecl,
     ModelFieldAccess, ModelFieldDecl, ModelListBinding, ModelValueBinding, NamedArgument,
     Parameter, Program, ScalarType, SignatureAnnotation, Stmt, StmtKind, TextPart, TypeAnnotation,
-    UnaryOp, WrapperBinding, WrapperType,
+    UnaryOp, WrapperBinding, WrapperType, NominalWrapperAnnotation, NominalWrapperBinding, NominalWrapperInit,
 };
 use crate::token::{Token, TokenKind};
 
@@ -234,6 +234,9 @@ impl Parser<'_> {
         first: Token,
     ) -> Result<SignatureAnnotation, Diagnostic> {
         let name = self.token_text(first)?;
+        if matches!(name.as_str(), "optional" | "result") {
+            return self.nominal_wrapper_annotation(name == "optional").map(SignatureAnnotation::Wrapper);
+        }
         if name == "list" {
             let element = self.peek()?;
             if element.kind == TokenKind::Identifier {
@@ -259,6 +262,25 @@ impl Parser<'_> {
                 span: first.span,
             })
         }
+    }
+
+    fn nominal_wrapper_annotation(&mut self, optional: bool) -> Result<NominalWrapperAnnotation, Diagnostic> {
+        let mut token = self.expect_token(TokenKind::Identifier, "expected nominal payload type")?;
+        let list = self.token_text(token)? == "list";
+        if list {
+            token = self.expect_token(TokenKind::Identifier, "expected model list element")?;
+        }
+        let model = self.token_text(token)?;
+        if ScalarType::from_keyword(&model).is_some() || matches!(model.as_str(), "optional" | "result" | "list") {
+            return Err(syntax_error("expected a non-nested nominal model type", token.span));
+        }
+        if !optional {
+            let failure = self.expect_token(TokenKind::Identifier, "expected result error type")?;
+            if self.token_text(failure)? != "text" {
+                return Err(syntax_error("nominal result error type must be text", failure.span));
+            }
+        }
+        Ok(NominalWrapperAnnotation { optional, list, model, span: token.span })
     }
 
     fn model_declaration(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
@@ -455,7 +477,7 @@ impl Parser<'_> {
         // Explicit return is approved for nominal results only. Keep the
         // existing scalar/list advanced-function grammar unchanged.
         let mode = match &return_type {
-            Some(SignatureAnnotation::Model { .. } | SignatureAnnotation::ModelList { .. }) => {
+            Some(SignatureAnnotation::Model { .. } | SignatureAnnotation::ModelList { .. } | SignatureAnnotation::Wrapper(_)) => {
                 FunctionMode::NominalReturn
             }
             Some(SignatureAnnotation::Data(_)) => FunctionMode::Advanced,
@@ -1302,6 +1324,37 @@ impl Parser<'_> {
         })
     }
 
+    fn nominal_wrapper_binding(&mut self, depth: usize, optional: bool) -> Result<Stmt, Diagnostic> {
+        let first = self.advance()?;
+        let kind = self.nominal_wrapper_annotation(optional)?;
+        let name = self.expect_token(TokenKind::Identifier, "expected binding name")?;
+        self.expect_token(TokenKind::Assign, "expected '='")?;
+        let value = self.rhs(false, depth)?.expr;
+        let span = self.join_spans(first.span, value.span)?;
+        let init = if optional {
+            if matches!(&value.kind, ExprKind::Name(name) if name == "none") {
+                NominalWrapperInit::None
+            } else {
+                NominalWrapperInit::PresentOrReturned(value)
+            }
+        } else if let ExprKind::Call { callee, mut args, style: CallStyle::Regular } = value.kind {
+            if matches!(callee.as_str(), "ok" | "fail") {
+                if args.len() != 1 {
+                    return Err(syntax_error("result requires exactly one payload", value.span));
+                }
+                let payload = args.pop().ok_or_else(|| syntax_error("missing result payload", value.span))?;
+                if callee == "ok" { NominalWrapperInit::Success(payload) } else { NominalWrapperInit::Failure(payload) }
+            } else {
+                NominalWrapperInit::Returned(Expr { kind: ExprKind::Call { callee, args, style: CallStyle::Regular }, span: value.span })
+            }
+        } else {
+            return Err(syntax_error("result requires ok(value), fail(value) or a regular function call", value.span));
+        };
+        Ok(Stmt { kind: StmtKind::NominalWrapperBinding(Box::new(NominalWrapperBinding {
+            kind, name: self.token_text(name)?, name_span: name.span, init,
+        })), span })
+    }
+
     fn statement(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
         let first = self.peek()?;
 
@@ -1350,6 +1403,20 @@ impl Parser<'_> {
             return Err(syntax_error("expected statement", first.span));
         }
 
+        let optional = self.contextual_at(0, "optional");
+        let result = self.contextual_at(0, "result");
+        if (optional || result)
+            && self.tokens.get(self.cursor + 1).is_some_and(|token| token.kind == TokenKind::Identifier)
+        {
+            let payload_token = self.tokens[self.cursor + 1];
+            let nominal = ScalarType::from_keyword(&self.token_text(payload_token)?).is_none();
+            let binding_count = (if optional { 2 } else { 3 }) + usize::from(self.contextual_at(1, "list"));
+            if nominal && (1..=binding_count).all(|offset| self.tokens.get(self.cursor + offset).is_some_and(|token| token.kind == TokenKind::Identifier))
+                && self.tokens.get(self.cursor + binding_count + 1).is_some_and(|token| token.kind == TokenKind::Assign)
+            {
+                return self.nominal_wrapper_binding(depth, optional);
+            }
+        }
         let wrapper_count = if self.contextual_at(0, "optional") {
             2
         } else if self.contextual_at(0, "result") {

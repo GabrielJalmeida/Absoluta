@@ -264,6 +264,13 @@ pub struct CheckedModelField {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub struct CheckedNominalWrapperBinding {
+    pub kind: crate::types::NominalWrapper,
+    pub slot: SlotId,
+    pub init: crate::syntax::NominalWrapperInit<CheckedExpr>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub struct CheckedWrapperBinding {
     pub flag: SlotId,
     pub active: bool,
@@ -273,6 +280,7 @@ pub struct CheckedWrapperBinding {
 #[derive(Debug, PartialEq, Eq)]
 pub enum CheckedStmtKind {
     WrapperBinding(Box<CheckedWrapperBinding>),
+    NominalWrapperBinding(Box<CheckedNominalWrapperBinding>),
     ModelBinding(Box<CheckedModelBinding>),
     ModelValueBinding(Box<CheckedModelValueBinding>),
     ModelListBinding(Box<CheckedModelListBinding>),
@@ -358,6 +366,7 @@ pub enum CheckedExprKind {
     },
     Variable(SlotId),
     GuardedSlot(Box<crate::resolve::GuardedSlot>),
+    WrapperAccess(Box<crate::resolve::WrapperAccess>),
     ModelField(Box<crate::resolve::ModelProjection>),
 
     Unary {
@@ -623,6 +632,7 @@ impl TypeChecker<'_> {
                 }
                 CheckedStmtKind::Return(value)
             }
+            ResolvedStmtKind::NominalWrapperBinding(binding) => self.check_nominal_wrapper(*binding)?,
             ResolvedStmtKind::WrapperBinding(binding) => {
                 let payload = binding
                     .payload
@@ -698,7 +708,7 @@ impl TypeChecker<'_> {
                 if value.ty == Type::Unit {
                     return Err(type_error("cannot assign a Unit value", value.span));
                 }
-                if matches!(value.ty, Type::Model(_) | Type::ModelList(_)) {
+                if matches!(value.ty, Type::Model(_) | Type::ModelList(_) | Type::Wrapper(_)) {
                     return Err(Diagnostic::error(
                         DiagnosticCode::UnsupportedFeature,
                         "whole model or model-list assignment is not supported",
@@ -868,6 +878,48 @@ impl TypeChecker<'_> {
     }
 
     #[inline(never)]
+    fn check_nominal_wrapper(&mut self, binding: crate::resolve::ResolvedNominalWrapperBinding) -> Result<CheckedStmtKind, Diagnostic> {
+        use crate::syntax::NominalWrapperInit;
+        use crate::types::NominalWrapper;
+        let ty = Type::Wrapper(binding.kind);
+        let success = binding.kind.success().ty();
+        let optional = matches!(binding.kind, NominalWrapper::Optional(_));
+        let mismatch = |span| type_error("nominal wrapper initializer has incompatible type", span);
+        let init = match binding.init {
+            NominalWrapperInit::None if optional => NominalWrapperInit::None,
+            NominalWrapperInit::PresentOrReturned(value) if optional => {
+                let value = self.expression(value)?;
+                if value.ty == success {
+                    NominalWrapperInit::PresentOrReturned(value)
+                } else if value.ty == ty && matches!(&value.kind, CheckedExprKind::FunctionCall { .. }) {
+                    NominalWrapperInit::Returned(value)
+                } else { return Err(mismatch(value.span)); }
+            }
+            NominalWrapperInit::Success(value) if !optional => {
+                let value = self.expression(value)?;
+                if value.ty != success { return Err(mismatch(value.span)); }
+                NominalWrapperInit::Success(value)
+            }
+            NominalWrapperInit::Failure(value) if !optional => {
+                let value = self.expression(value)?;
+                if value.ty != Type::Text { return Err(mismatch(value.span)); }
+                NominalWrapperInit::Failure(value)
+            }
+            NominalWrapperInit::Returned(value) => {
+                let value = self.expression(value)?;
+                if value.ty != ty || !matches!(&value.kind, CheckedExprKind::FunctionCall { .. }) { return Err(mismatch(value.span)); }
+                NominalWrapperInit::Returned(value)
+            }
+            _ => return Err(internal_error("invalid nominal wrapper initializer", None)),
+        };
+        if binding.slot.index() != self.slot_types.len() {
+            return Err(internal_error("invalid nominal wrapper slot", None));
+        }
+        self.slot_types.push(ty);
+        Ok(CheckedStmtKind::NominalWrapperBinding(Box::new(CheckedNominalWrapperBinding { kind: binding.kind, slot: binding.slot, init })))
+    }
+
+    #[inline(never)]
     fn check_model_value_binding(
         &mut self,
         binding: crate::resolve::ResolvedModelValueBinding,
@@ -882,7 +934,7 @@ impl TypeChecker<'_> {
         } else {
             Type::Model(binding.model)
         };
-        if !matches!(&value.kind, CheckedExprKind::FunctionCall { .. }) || value.ty != ty {
+        if !matches!(&value.kind, CheckedExprKind::FunctionCall { .. } | CheckedExprKind::WrapperAccess(_)) || value.ty != ty {
             return Err(type_error(
                 "model binding requires a function returning the exact model type",
                 value.span,
@@ -1484,6 +1536,19 @@ impl TypeChecker<'_> {
                 }
                 let ty = projection.ty;
                 (CheckedExprKind::ModelField(projection), ty)
+            }
+            ResolvedExprKind::WrapperAccess(access) => {
+                if self.slot_type(access.slot, span)? != Type::Wrapper(access.kind) {
+                    return Err(internal_error("invalid nominal wrapper access", Some(span)));
+                }
+                let expected = match access.inspection {
+                    crate::resolve::WrapperInspection::Active => Type::Bool,
+                    crate::resolve::WrapperInspection::Success => access.kind.success().ty(),
+                    crate::resolve::WrapperInspection::Failure if matches!(access.kind, crate::types::NominalWrapper::Result(_)) => Type::Text,
+                    _ => return Err(internal_error("invalid nominal wrapper branch", Some(span))),
+                };
+                if access.ty != expected { return Err(internal_error("invalid nominal wrapper payload type", Some(span))); }
+                (CheckedExprKind::WrapperAccess(access), expected)
             }
             ResolvedExprKind::GuardedSlot(guard) => {
                 if guard.ty.as_scalar().is_none() || self.slot_type(guard.flag, span)? != Type::Bool
