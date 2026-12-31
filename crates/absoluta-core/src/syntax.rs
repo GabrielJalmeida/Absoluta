@@ -80,11 +80,21 @@ pub struct NamedArgument<T> {
     pub value: T,
 }
 
+/// A local model field read. The target and field are named, not arbitrary expressions.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ModelFieldAccess {
+    pub target: String,
+    pub target_span: Span,
+    pub field: String,
+    pub field_span: Span,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum ExprKind {
     Integer(String),
     Float(String),
     Name(String),
+    ModelField(Box<ModelFieldAccess>),
     Text(String),
     Interpolated(Vec<TextPart<Expr>>),
     Bool(bool),
@@ -157,6 +167,16 @@ pub struct ModelDecl {
     pub name: String,
     pub name_span: Span,
     pub fields: Vec<ModelFieldDecl>,
+}
+
+/// Construction of a named local model using an indented set of initializers.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ModelBinding<T> {
+    pub model: String,
+    pub model_span: Span,
+    pub name: String,
+    pub name_span: Span,
+    pub fields: Vec<NamedArgument<T>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -237,6 +257,7 @@ pub enum StmtKind {
         prompt: Option<Box<Expr>>,
     },
     Model(Box<ModelDecl>),
+    ModelBinding(Box<ModelBinding<Expr>>),
     Function(Box<FunctionDecl>),
     Return(Option<Box<Expr>>),
     ImplicitReturn(Box<Expr>),

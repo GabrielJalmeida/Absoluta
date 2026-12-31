@@ -10,7 +10,7 @@
 | Compatibilidade | Preservar `int numeros = []` e lista inferida `numeros = [1, 2]`. Novo prefixo `list int` também nas assinaturas. |
 | Ausência | Palavra-chave `optional`, não option. Representa valor que pode estar ausente, não operação de busca. |
 | Sucesso/falha | Palavra-chave `result`, não outcome, output ou reslt (grafia confirmada pelo autor). |
-| Construção de model | Campos nomeados, sem parênteses. Acesso por ponto e campos inicialmente imutáveis constituíram a proposta da pergunta aceita com essa alteração. Forma exata da construção requer especificação/testes próprios. |
+| Construção de model | Opção C aprovada: `Produto produto:` seguido de campos nomeados indentados, um por linha (`id: 1`, `nome: "Notebook"`), sem igual, parênteses, chaves ou vírgulas delimitadoras do bloco. Acesso por ponto; campos inicialmente imutáveis. |
 
 Os conceitos discutidos são distintos: um model define o formato de um
 valor; uma fn executa comportamento; optional descreve ausência
@@ -51,9 +51,10 @@ A fronteira HTTP permanece escalar e não recebe nova autoridade.
 
 ## Decisões pendentes
 
-- Gramática completa de construção e acesso de model, identidade nominal,
-  resolução de campos, rejeição de duplicados/ausentes/extras, tipos de
-  campos e layout/cópia de valores.
+- Valores nominais de primeira classe, assinaturas, listas de models,
+  construção em posição de expressão, cópia e eventual reatribuição.
+  [Construção local por indentação](F6D_1_MODEL_INSTANCES.md) tem recorte
+  próprio; nenhuma forma alternativa de construção foi aprovada.
 - Forma de construção e inspeção de optional/result (valor ausente,
   sucesso, erro, análise exaustiva), sua composição com listas/models,
   anotações de result com dois tipos, sem tratamento implícito de falhas.

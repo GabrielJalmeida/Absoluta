@@ -3,9 +3,9 @@ use crate::lexer::lex;
 use crate::model_schema::MAX_MODEL_FIELDS;
 use crate::source::{SourceFile, Span};
 use crate::syntax::{
-    BinaryOp, CallStyle, ColumnDecl, Expr, ExprKind, FunctionDecl, ModelDecl, ModelFieldDecl,
-    NamedArgument, Parameter, Program, ScalarType, Stmt, StmtKind, TextPart, TypeAnnotation,
-    UnaryOp,
+    BinaryOp, CallStyle, ColumnDecl, Expr, ExprKind, FunctionDecl, ModelBinding, ModelDecl,
+    ModelFieldAccess, ModelFieldDecl, NamedArgument, Parameter, Program, ScalarType, Stmt,
+    StmtKind, TextPart, TypeAnnotation, UnaryOp,
 };
 use crate::token::{Token, TokenKind};
 
@@ -278,6 +278,59 @@ impl Parser<'_> {
         })
     }
 
+    #[inline(never)]
+    fn model_binding(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
+        let model = self.advance()?;
+        if depth >= MAX_PARSE_NESTING - 1 {
+            return Err(syntax_error(
+                "model construction nesting limit exceeded",
+                model.span,
+            ));
+        }
+        let name = self.expect_token(TokenKind::Identifier, "expected model instance name")?;
+        self.expect_token(TokenKind::Colon, "expected ':' after model instance name")?;
+        self.expect_token(TokenKind::Newline, "expected newline after ':'")?;
+        self.skip_newlines()?;
+        self.expect_token(TokenKind::Indent, "expected indented model initializers")?;
+        self.skip_newlines()?;
+        let mut fields = Vec::new();
+        while self.peek()?.kind != TokenKind::Dedent {
+            let field = self.expect_token(TokenKind::Identifier, "expected model field name")?;
+            if fields.len() >= MAX_MODEL_FIELDS {
+                return Err(syntax_error("model initializer limit exceeded", field.span));
+            }
+            self.expect_token(TokenKind::Colon, "expected ':' after field name")?;
+            let value = self.rhs(false, depth + 1)?.expr;
+            fields.push(NamedArgument {
+                name: self.token_text(field)?,
+                name_span: field.span,
+                value,
+            });
+            if self.peek()?.kind != TokenKind::Dedent {
+                self.expect_token(
+                    TokenKind::Newline,
+                    "expected newline after model initializer",
+                )?;
+                self.skip_newlines()?;
+            }
+        }
+        self.advance()?;
+        let last = fields
+            .last()
+            .ok_or_else(|| syntax_error("model instance requires fields", name.span))?;
+        let span = self.join_spans(model.span, last.value.span)?;
+        Ok(Stmt {
+            kind: StmtKind::ModelBinding(Box::new(ModelBinding {
+                model: self.token_text(model)?,
+                model_span: model.span,
+                name: self.token_text(name)?,
+                name_span: name.span,
+                fields,
+            })),
+            span,
+        })
+    }
+
     fn function_declaration(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
         let first = self.expect_token(TokenKind::Fn, "expected 'fn'")?;
         if depth != 0 || self.function_mode.is_some() {
@@ -511,6 +564,7 @@ impl Parser<'_> {
                 | StmtKind::For { .. }
                 | StmtKind::Function(_)
                 | StmtKind::Model(_)
+                | StmtKind::ModelBinding(_)
                 | StmtKind::ReadTable { .. }
                 | StmtKind::ReadTableXlsx { .. }
         ) {
@@ -728,6 +782,8 @@ impl Parser<'_> {
 
                 if self.peek()?.kind == TokenKind::LeftParen {
                     self.regular_call(token, nesting)?
+                } else if self.peek()?.kind == TokenKind::Dot {
+                    self.model_field(token)?
                 } else {
                     self.atom(token)?
                 }
@@ -875,6 +931,31 @@ impl Parser<'_> {
         }
 
         Ok(left)
+    }
+
+    #[inline(never)]
+    fn model_field(&mut self, target: Token) -> Result<ParsedExpr, Diagnostic> {
+        let dot = self.expect_token(TokenKind::Dot, "expected '.'")?;
+        let field = self.expect_token(TokenKind::Identifier, "expected model field name")?;
+        if target.span.end_byte() != dot.span.start_byte()
+            || dot.span.end_byte() != field.span.start_byte()
+        {
+            return Err(syntax_error(
+                "model field access requires contiguous names",
+                dot.span,
+            ));
+        }
+        let span = self.join_spans(target.span, field.span)?;
+        make_expr(
+            ExprKind::ModelField(Box::new(ModelFieldAccess {
+                target: self.token_text(target)?,
+                target_span: target.span,
+                field: self.token_text(field)?,
+                field_span: field.span,
+            })),
+            span,
+            1,
+        )
     }
 
     fn join_spans(&self, first: Span, last: Span) -> Result<Span, Diagnostic> {
@@ -1153,6 +1234,22 @@ impl Parser<'_> {
             return self.model_declaration(depth);
         }
 
+        // The block header, unlike a named command, ends immediately in a newline.
+        if self
+            .peek_next()
+            .is_some_and(|token| token.kind == TokenKind::Identifier)
+            && self
+                .tokens
+                .get(self.cursor + 2)
+                .is_some_and(|token| token.kind == TokenKind::Colon)
+            && self
+                .tokens
+                .get(self.cursor + 3)
+                .is_some_and(|token| token.kind == TokenKind::Newline)
+        {
+            return self.model_binding(depth);
+        }
+
         if self.file_binding_start("read") {
             return self.read_binding(depth, false);
         }
@@ -1378,12 +1475,28 @@ impl Parser<'_> {
             );
         }
 
-        // Qualified AI commands are parsed only in command/RHS position,
-        // not as member access, arbitrary qualified functions or modules.
+        // Preserve the qualified AI command when a separated argument follows.
+        // A bare ai.field is now a model field read, resolved like any other.
         let qualified_ai = self.contextual_at(0, "ai")
             && self
                 .peek_next()
-                .is_some_and(|token| token.kind == TokenKind::Dot);
+                .is_some_and(|token| token.kind == TokenKind::Dot)
+            && self
+                .tokens
+                .get(self.cursor + 2)
+                .zip(self.tokens.get(self.cursor + 3))
+                .is_some_and(|(name, argument)| {
+                    name.kind == TokenKind::Identifier
+                        && name.span.end_byte() < argument.span.start_byte()
+                        && (is_atom(argument.kind)
+                            || matches!(
+                                argument.kind,
+                                TokenKind::LeftParen
+                                    | TokenKind::LeftBracket
+                                    | TokenKind::Not
+                                    | TokenKind::Minus
+                            ))
+                });
         let starts_command_argument = self.peek_next().is_some_and(|token| {
             let separated = first.span.end_byte() < token.span.start_byte();
 
