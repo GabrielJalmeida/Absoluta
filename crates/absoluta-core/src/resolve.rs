@@ -604,7 +604,12 @@ fn resolve_function(
                 }
                 LocalBinding::ModelList { schema, slot }
             }
-            Some(Type::Wrapper(kind)) => LocalBinding::NominalWrapper { kind, slot },
+            Some(ty) if ty.nominal_wrapper().is_some() => {
+                let kind = ty.nominal_wrapper().ok_or_else(|| Diagnostic::error(
+                    DiagnosticCode::InternalError, "invalid nominal wrapper parameter", Some(parameter.name_span),
+                ))?;
+                LocalBinding::NominalWrapper { kind, slot }
+            }
             _ => LocalBinding::Value(slot),
         };
         resolver.scopes[0].insert(parameter.name.clone(), binding);
@@ -742,7 +747,7 @@ impl<'a> Resolver<'a> {
         match annotation {
             SignatureAnnotation::Data(annotation) => Ok(Type::from_annotation(annotation)),
             SignatureAnnotation::Wrapper(annotation) => {
-                self.wrapper_kind(annotation).map(Type::Wrapper)
+                self.wrapper_kind(annotation).map(NominalWrapper::ty)
             }
             SignatureAnnotation::ModelList { name, span } => self
                 .find_model(&name)

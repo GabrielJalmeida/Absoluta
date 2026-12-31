@@ -712,7 +712,7 @@ impl TypeChecker<'_> {
                 }
                 if matches!(
                     value.ty,
-                    Type::Model(_) | Type::ModelList(_) | Type::Wrapper(_)
+                    Type::Model(_) | Type::ModelList(_) | Type::OptionalModel(_) | Type::OptionalModelList(_) | Type::ResultModel(_) | Type::ResultModelList(_)
                 ) {
                     return Err(Diagnostic::error(
                         DiagnosticCode::UnsupportedFeature,
@@ -889,7 +889,7 @@ impl TypeChecker<'_> {
     ) -> Result<CheckedStmtKind, Diagnostic> {
         use crate::syntax::NominalWrapperInit;
         use crate::types::NominalWrapper;
-        let ty = Type::Wrapper(binding.kind);
+        let ty = binding.kind.ty();
         let success = binding.kind.success().ty();
         let optional = matches!(binding.kind, NominalWrapper::Optional(_));
         let mismatch = |span| type_error("nominal wrapper initializer has incompatible type", span);
@@ -1566,7 +1566,7 @@ impl TypeChecker<'_> {
                 (CheckedExprKind::ModelField(projection), ty)
             }
             ResolvedExprKind::WrapperAccess(access) => {
-                if self.slot_type(access.slot, span)? != Type::Wrapper(access.kind) {
+                if self.slot_type(access.slot, span)? != access.kind.ty() {
                     return Err(internal_error("invalid nominal wrapper access", Some(span)));
                 }
                 let expected = match access.inspection {

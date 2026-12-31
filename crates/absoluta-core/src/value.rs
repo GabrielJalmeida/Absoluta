@@ -301,7 +301,7 @@ impl Value {
             Self::Document(_) => Type::Document,
             Self::Model(model) => Type::Model(model.schema),
             Self::ModelList(list) => Type::ModelList(list.schema),
-            Self::Wrapper(wrapper) => Type::Wrapper(wrapper.kind()),
+            Self::Wrapper(wrapper) => wrapper.kind().ty(),
         }
     }
 

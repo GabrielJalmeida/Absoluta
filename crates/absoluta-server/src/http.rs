@@ -15,9 +15,9 @@ use std::time::{Duration, Instant};
 
 use absoluta_core::backend_codec::CodecLimits;
 use absoluta_core::backend_compound::DataKind;
-use absoluta_core::backend_project::ModuleProject;
 use absoluta_core::backend_contract::{ReturnKind, ScalarKind};
 use absoluta_core::backend_control::{CancellationToken, ControlExit};
+use absoluta_core::backend_project::ModuleProject;
 use absoluta_core::{
     CheckedProgram, FileId, SourceFile, check_program, lower_program, parse_program,
     resolve_program,
@@ -37,8 +37,10 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio::time::{Sleep, sleep, timeout_at};
 use tower::ServiceBuilder;
 
+use crate::domain::{
+    AtomSpec, DomainGateway, DomainManifestRoute, KindSpec, ModelSpec, ReturnSpec,
+};
 use crate::{DispatchError, Gateway, HEALTH_PATH, ManifestRoute, Method, Reply, Request};
-use crate::domain::{AtomSpec, DomainGateway, DomainManifestRoute, KindSpec, ModelSpec, ReturnSpec};
 
 const FIXTURE: &str = include_str!("../fixtures/local_http.abs");
 // A single checked operator contract serves both routing and worker boot.
@@ -83,11 +85,46 @@ const RESULT_PRODUCT: KindSpec<'static> = KindSpec::Result {
     failure: AtomSpec::Data(DataKind::Scalar(ScalarKind::Text)),
 };
 const DOMAIN_ROUTES: [DomainManifestRoute<'static>; 5] = [
-    DomainManifestRoute { path: "/produto", caller: "estoque", target: "estoque", root: "produto", parameters: &[PRODUCT_VALUE], result: ReturnSpec::Value(PRODUCT_VALUE) },
-    DomainManifestRoute { path: "/catalogo", caller: "estoque", target: "estoque", root: "catalogo", parameters: &[CATALOG], result: ReturnSpec::Value(CATALOG) },
-    DomainManifestRoute { path: "/consulta", caller: "estoque", target: "estoque", root: "consulta", parameters: &[OPTIONAL], result: ReturnSpec::Value(OPTIONAL) },
-    DomainManifestRoute { path: "/resultado", caller: "estoque", target: "estoque", root: "resultado", parameters: &[RESULT_LIST], result: ReturnSpec::Value(RESULT_LIST) },
-    DomainManifestRoute { path: "/estoque", caller: "estoque", target: "estoque", root: "verificar", parameters: &[PRODUCT_VALUE], result: ReturnSpec::Value(RESULT_PRODUCT) },
+    DomainManifestRoute {
+        path: "/produto",
+        caller: "estoque",
+        target: "estoque",
+        root: "produto",
+        parameters: &[PRODUCT_VALUE],
+        result: ReturnSpec::Value(PRODUCT_VALUE),
+    },
+    DomainManifestRoute {
+        path: "/catalogo",
+        caller: "estoque",
+        target: "estoque",
+        root: "catalogo",
+        parameters: &[CATALOG],
+        result: ReturnSpec::Value(CATALOG),
+    },
+    DomainManifestRoute {
+        path: "/consulta",
+        caller: "estoque",
+        target: "estoque",
+        root: "consulta",
+        parameters: &[OPTIONAL],
+        result: ReturnSpec::Value(OPTIONAL),
+    },
+    DomainManifestRoute {
+        path: "/resultado",
+        caller: "estoque",
+        target: "estoque",
+        root: "resultado",
+        parameters: &[RESULT_LIST],
+        result: ReturnSpec::Value(RESULT_LIST),
+    },
+    DomainManifestRoute {
+        path: "/estoque",
+        caller: "estoque",
+        target: "estoque",
+        root: "verificar",
+        parameters: &[PRODUCT_VALUE],
+        result: ReturnSpec::Value(RESULT_PRODUCT),
+    },
 ];
 
 #[derive(Clone, Copy)]
@@ -106,8 +143,14 @@ impl Fixture {
 
     fn find_path(self, path: Option<&str>) -> Option<&'static str> {
         match self {
-            Self::Scalar => ROUTES.iter().map(|route| route.path).find(|&name| Some(name) == path),
-            Self::Domain => DOMAIN_ROUTES.iter().map(|route| route.path).find(|&name| Some(name) == path),
+            Self::Scalar => ROUTES
+                .iter()
+                .map(|route| route.path)
+                .find(|&name| Some(name) == path),
+            Self::Domain => DOMAIN_ROUTES
+                .iter()
+                .map(|route| route.path)
+                .find(|&name| Some(name) == path),
         }
     }
 }
@@ -280,12 +323,28 @@ fn serve_jobs(
     boot: oneshot::Sender<bool>,
     mut dispatch: impl FnMut(Request<'_>, &CancellationToken, Instant) -> Result<Reply, DispatchError>,
 ) {
-    if boot.send(true).is_err() { return; }
+    if boot.send(true).is_err() {
+        return;
+    }
     while let Some(job) = jobs.blocking_recv() {
-        let Job { path, body, token, deadline, reply, permit } = job;
-        let outcome = dispatch(Request {
-            method: Method::Post, path, content_type: Some("application/json"), body: &body,
-        }, &token, deadline);
+        let Job {
+            path,
+            body,
+            token,
+            deadline,
+            reply,
+            permit,
+        } = job;
+        let outcome = dispatch(
+            Request {
+                method: Method::Post,
+                path,
+                content_type: Some("application/json"),
+                body: &body,
+            },
+            &token,
+            deadline,
+        );
         // Retain the original permit until execution and the request body end.
         drop(body);
         drop(permit);
@@ -302,7 +361,9 @@ fn worker(jobs: mpsc::Receiver<Job>, boot: oneshot::Sender<bool>) {
         let _ = boot.send(false);
         return;
     };
-    serve_jobs(jobs, boot, |request, token, deadline| gateway.dispatch(request, token, deadline));
+    serve_jobs(jobs, boot, |request, token, deadline| {
+        gateway.dispatch(request, token, deadline)
+    });
     gateway.begin_drain();
     gateway.stop();
 }
@@ -310,16 +371,21 @@ fn worker(jobs: mpsc::Receiver<Job>, boot: oneshot::Sender<bool>) {
 fn domain_worker(jobs: mpsc::Receiver<Job>, boot: oneshot::Sender<bool>) {
     let exports: Vec<_> = DOMAIN_ROUTES.iter().map(|route| route.root).collect();
     let Ok(project) = ModuleProject::load_with("estoque", &exports, |name, limit| {
-        (name == "estoque.abs" && DOMAIN_FIXTURE.len() <= limit).then(|| DOMAIN_FIXTURE.as_bytes().to_vec())
+        (name == "estoque.abs" && DOMAIN_FIXTURE.len() <= limit)
+            .then(|| DOMAIN_FIXTURE.as_bytes().to_vec())
     }) else {
         let _ = boot.send(false);
         return;
     };
-    let Ok(mut gateway) = DomainGateway::boot_manifest(&project, &DOMAIN_ROUTES, CodecLimits::default()) else {
+    let Ok(mut gateway) =
+        DomainGateway::boot_manifest(&project, &DOMAIN_ROUTES, CodecLimits::default())
+    else {
         let _ = boot.send(false);
         return;
     };
-    serve_jobs(jobs, boot, |request, token, deadline| gateway.dispatch(request, token, deadline));
+    serve_jobs(jobs, boot, |request, token, deadline| {
+        gateway.dispatch(request, token, deadline)
+    });
     gateway.begin_drain();
     gateway.stop();
 }

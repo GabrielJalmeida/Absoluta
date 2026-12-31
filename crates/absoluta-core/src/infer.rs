@@ -52,7 +52,7 @@ fn domain(ty: Type) -> Domain {
         Type::Document => DOCUMENT,
         Type::Model(_) => MODEL,
         Type::ModelList(_) => MODEL_LIST,
-        Type::Wrapper(_) => WRAPPER,
+        Type::OptionalModel(_) | Type::OptionalModelList(_) | Type::ResultModel(_) | Type::ResultModelList(_) => WRAPPER,
     }
 }
 
@@ -90,7 +90,7 @@ fn signature_type(annotation: Option<Type>, mask: Domain) -> Option<Type> {
     match annotation {
         Some(ty @ Type::Model(_)) if mask == MODEL => Some(ty),
         Some(ty @ Type::ModelList(_)) if mask == MODEL_LIST => Some(ty),
-        Some(ty @ Type::Wrapper(_)) if mask == WRAPPER => Some(ty),
+        Some(ty) if ty.nominal_wrapper().is_some() && mask == WRAPPER => Some(ty),
         _ => unique_type(mask),
     }
 }
