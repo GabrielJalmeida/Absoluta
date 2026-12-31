@@ -2,7 +2,8 @@
 //! No filesystem discovery, network access, implicit execution, or stable ABI.
 
 use crate::backend_compound::{
-    CompoundBundle, CompoundInvokeError, CompoundReport, DataError, DataReturn, DataValue, checkpoint,
+    CompoundBundle, CompoundInvokeError, CompoundReport, DataError, DataReturn, DataValue,
+    checkpoint,
 };
 use crate::backend_control::InvocationControl;
 use crate::backend_domain::{
@@ -11,8 +12,8 @@ use crate::backend_domain::{
 };
 use crate::resolve::{LinkModule, resolve_linked_modules};
 use crate::{
-    CheckedFunction, CheckedProgram, Diagnostic, FileId, MAX_SOURCE_BYTES, RuntimeLimits, SourceFile,
-    StmtKind, check_program, lower_program, parse_program,
+    CheckedFunction, CheckedProgram, Diagnostic, FileId, MAX_SOURCE_BYTES, RuntimeLimits,
+    SourceFile, StmtKind, check_program, lower_program, parse_program,
 };
 
 pub const MAX_MODULES: usize = 64;
