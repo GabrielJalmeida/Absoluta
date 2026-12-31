@@ -206,6 +206,16 @@ pub struct ModelBinding<T> {
     pub fields: Vec<NamedArgument<T>>,
 }
 
+/// Explicit immutable homogeneous list of nominal model values.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ModelListBinding<T> {
+    pub model: String,
+    pub model_span: Span,
+    pub name: String,
+    pub name_span: Span,
+    pub items: Vec<T>,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct ModelFieldDecl {
     pub name: String,
@@ -287,6 +297,7 @@ pub enum StmtKind {
     Use(String),
     Model(Box<ModelDecl>),
     ModelBinding(Box<ModelBinding<Expr>>),
+    ModelListBinding(Box<ModelListBinding<Expr>>),
     Function(Box<FunctionDecl>),
     PublicFunction(Box<FunctionDecl>),
     Return(Option<Box<Expr>>),

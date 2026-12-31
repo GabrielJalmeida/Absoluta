@@ -4,7 +4,7 @@ use crate::model_schema::MAX_MODEL_FIELDS;
 use crate::source::{SourceFile, Span};
 use crate::syntax::{
     BinaryOp, CallStyle, ColumnDecl, Expr, ExprKind, FunctionDecl, ModelBinding, ModelDecl,
-    ModelFieldAccess, ModelFieldDecl, NamedArgument, Parameter, Program, ScalarType,
+    ModelFieldAccess, ModelFieldDecl, ModelListBinding, NamedArgument, Parameter, Program, ScalarType,
     SignatureAnnotation, Stmt, StmtKind, TextPart, TypeAnnotation, UnaryOp, WrapperBinding,
     WrapperType,
 };
@@ -1450,6 +1450,27 @@ impl Parser<'_> {
                 .is_some_and(|token| token.kind == TokenKind::Assign);
         let annotation = if explicit_list {
             self.advance()?;
+            let element = self.peek()?;
+            if ScalarType::from_keyword(&self.token_text(element)?).is_none() {
+                self.advance()?;
+                let name = self.expect_token(TokenKind::Identifier, "expected model list name")?;
+                self.expect_token(TokenKind::Assign, "expected '=' after model list name")?;
+                let value = self.rhs(false, depth)?.expr;
+                let span = self.join_spans(first.span, value.span)?;
+                let ExprKind::List(items) = value.kind else {
+                    return Err(syntax_error("model list requires a list literal", value.span));
+                };
+                return Ok(Stmt {
+                    kind: StmtKind::ModelListBinding(Box::new(ModelListBinding {
+                        model: self.token_text(element)?,
+                        model_span: element.span,
+                        name: self.token_text(name)?,
+                        name_span: name.span,
+                        items,
+                    })),
+                    span,
+                });
+            }
             Some(self.signature_annotation(first)?)
         } else if self
             .peek_next()

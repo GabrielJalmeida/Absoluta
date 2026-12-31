@@ -50,8 +50,7 @@ para assinaturas sem anotação. Model continua fora de Type::ALL.
 Oito testes de integração dirigidos: sintaxe e tipo checked; passagem de
 model e retorno; criação em frames repetidos; identidade nominal; casos
 negativos; limites de cópia; metadados e rejeição do host escalar; chamadas
-entre módulos com entrada escalar autorizada. CI Windows/Linux, E3 e
-distribuição pendentes.
+entre módulos com entrada escalar autorizada. CI Windows/Linux 52913710494 (15/15), E3 52913710426 (2/2) e distribuição 52913710400 (3/3) verdes; PR #58 integrado em `5ae370b`. Pós-merge CI 52946941444 em execução e distribuição 52946941399 verde.
 
 ## Fora do escopo
 

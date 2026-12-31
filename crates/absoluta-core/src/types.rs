@@ -13,6 +13,7 @@ pub enum Type {
     Table(SchemaId),
     Document,
     Model(ModelId),
+    ModelList(ModelId),
 }
 
 impl Type {
@@ -44,6 +45,7 @@ impl Type {
             Self::Table(_) => "Table",
             Self::Document => "Document",
             Self::Model(_) => "Model",
+            Self::ModelList(_) => "List<Model>",
         }
     }
 
@@ -145,7 +147,7 @@ impl Type {
                 if left == right
                     && !matches!(
                         left,
-                        Self::Unit | Self::Table(_) | Self::Document | Self::Model(_)
+                        Self::Unit | Self::Table(_) | Self::Document | Self::Model(_) | Self::ModelList(_)
                     ) =>
             {
                 Some(Self::Bool)

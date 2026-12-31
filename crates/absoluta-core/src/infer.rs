@@ -37,6 +37,7 @@ const DOCUMENT: Domain = 1 << 10;
 // Local and explicitly declared nominal signatures. Exact ModelId is
 // checked sequentially, and the bit is never a candidate for inference.
 const MODEL: Domain = 1 << 11;
+const MODEL_LIST: Domain = 1 << 12;
 
 fn domain(ty: Type) -> Domain {
     match ty {
@@ -49,6 +50,7 @@ fn domain(ty: Type) -> Domain {
         Type::Table(_) => TABLE,
         Type::Document => DOCUMENT,
         Type::Model(_) => MODEL,
+        Type::ModelList(_) => MODEL_LIST,
     }
 }
 
@@ -121,7 +123,7 @@ struct FunctionVars {
 #[derive(Clone, Copy)]
 enum Relation {
     Equal,
-    // left is the list, right is its scalar element.
+    // left is the list, right is its scalar or nominal element.
     Element,
 }
 
@@ -163,9 +165,9 @@ impl Graph {
 
     fn frame(&mut self, slot_count: usize, result: Option<Var>) -> Frame {
         let mask = if result.is_none() {
-            VALUE | TABLE | DOCUMENT | MODEL
+            VALUE | TABLE | DOCUMENT | MODEL | MODEL_LIST
         } else {
-            VALUE | MODEL
+            VALUE | MODEL | MODEL_LIST
         };
         Frame {
             slots: (0..slot_count).map(|_| self.variable(mask)).collect(),
@@ -248,7 +250,10 @@ impl Graph {
             let right = self.domains[edge.right];
             let (allowed_left, allowed_right) = match edge.relation {
                 Relation::Equal => (right, left),
-                Relation::Element => ((right & SCALAR) << LIST_SHIFT, (left & LIST) >> LIST_SHIFT),
+                Relation::Element => (
+                    ((right & SCALAR) << LIST_SHIFT) | if right & MODEL != 0 { MODEL_LIST } else { 0 },
+                    ((left & LIST) >> LIST_SHIFT) | if left & MODEL_LIST != 0 { MODEL } else { 0 },
+                ),
             };
             for (var, allowed) in [(edge.left, allowed_left), (edge.right, allowed_right)] {
                 if self.narrow(var, allowed, edge.span, edge.message)? {
@@ -350,7 +355,7 @@ impl Graph {
                 Pending::Index { index, span } => {
                     let subscript = self.expression(index, frame, functions)?;
                     self.require(subscript, INT, index.span, "list index must be Int")?;
-                    let result = self.variable(SCALAR);
+                    let result = self.variable(SCALAR | MODEL);
                     self.element(value, result, span);
                     result
                 }
@@ -576,6 +581,15 @@ impl Graph {
                             field.value.span,
                             "model initializer type mismatch",
                         )?;
+                    }
+                    false
+                }
+                ResolvedStmtKind::ModelListBinding(binding) => {
+                    let target = frame.slot(binding.slot, stmt.span)?;
+                    self.require(target, MODEL_LIST, stmt.span, "invalid model list slot")?;
+                    for item in &binding.items {
+                        let value = self.expression(item, frame, functions)?;
+                        self.require(value, MODEL, item.span, "model list requires model elements")?;
                     }
                     false
                 }

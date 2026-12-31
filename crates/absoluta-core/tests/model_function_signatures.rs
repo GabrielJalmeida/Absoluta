@@ -125,6 +125,10 @@ fn unresolved_nominal_names_and_unapproved_model_operations_fail_closed() {
         "fn f(Produto p) -> Produto:\n    if false:\n        return p",
         "fn f() -> list Produto:\n    []",
         "fn f(Produto p) -> Produto:\n    p",
+        "fn f(Produto p) -> Produto:\n    return p + 1",
+        "fn f(Produto p) -> Produto:\n    return -p",
+        "fn f(Produto p) -> Produto:\n    return p[0]",
+        "fn f(Produto p) -> Produto:\n    return p + indefinido",
         "fn f(Produto p) -> int:\n    return p.id",
     ] {
         assert!(checked(&format!("{PRODUCT}{tail}")).is_err(), "{tail}");
