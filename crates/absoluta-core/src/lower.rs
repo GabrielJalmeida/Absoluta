@@ -2,6 +2,7 @@ use crate::source::Span;
 use crate::syntax::{
     BinaryOp, ColumnDecl, Expr, ExprKind, ModelBinding, ModelDecl, ModelFieldAccess, NamedArgument,
     Parameter, Program, ScalarType, Stmt, StmtKind, TextPart, TypeAnnotation, UnaryOp,
+    WrapperBinding,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -32,9 +33,12 @@ pub enum LoweredStmtKind {
         name_span: Span,
         prompt: Option<Box<LoweredExpr>>,
     },
+    WrapperBinding(Box<WrapperBinding<LoweredExpr>>),
+    Use(String),
     Model(Box<ModelDecl>),
     ModelBinding(Box<ModelBinding<LoweredExpr>>),
     Function(Box<LoweredFunction>),
+    PublicFunction(Box<LoweredFunction>),
     Return(Option<Box<LoweredExpr>>),
 
     Binding {
@@ -252,6 +256,16 @@ fn lower_statement(statement: Stmt) -> LoweredStmt {
             name_span,
             prompt: prompt.map(|value| Box::new(lower_expression(*value))),
         },
+        StmtKind::WrapperBinding(binding) => {
+            LoweredStmtKind::WrapperBinding(Box::new(WrapperBinding {
+                kind: binding.kind,
+                name: binding.name,
+                name_span: binding.name_span,
+                active: binding.active,
+                payload: binding.payload.map(lower_expression),
+            }))
+        }
+        StmtKind::Use(name) => LoweredStmtKind::Use(name),
         StmtKind::Model(model) => LoweredStmtKind::Model(model),
         StmtKind::ModelBinding(binding) => LoweredStmtKind::ModelBinding(Box::new(ModelBinding {
             model: binding.model,
@@ -268,6 +282,15 @@ fn lower_statement(statement: Stmt) -> LoweredStmt {
                 })
                 .collect(),
         })),
+        StmtKind::PublicFunction(function) => {
+            LoweredStmtKind::PublicFunction(Box::new(LoweredFunction {
+                name: function.name,
+                name_span: function.name_span,
+                parameters: function.parameters,
+                return_type: function.return_type,
+                body: function.body.into_iter().map(lower_statement).collect(),
+            }))
+        }
         StmtKind::Function(function) => LoweredStmtKind::Function(Box::new(LoweredFunction {
             name: function.name,
             name_span: function.name_span,
