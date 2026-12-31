@@ -230,7 +230,22 @@ pub struct CheckedStmt {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub struct CheckedModelBinding {
+    pub model: crate::model_schema::ModelId,
+    pub fields: Vec<CheckedModelField>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct CheckedModelField {
+    pub position: usize,
+    pub slot: SlotId,
+    pub name_span: Span,
+    pub value: CheckedExpr,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub enum CheckedStmtKind {
+    ModelBinding(Box<CheckedModelBinding>),
     Ask {
         slot: SlotId,
         action: AssignmentKind,
@@ -335,6 +350,7 @@ pub enum CheckedExprKind {
 }
 
 struct TypeChecker<'a> {
+    models: &'a crate::model_schema::ModelRegistry,
     table_schemas: &'a mut Vec<Schema>,
     first_ai_span: Option<Span>,
     slot_types: Vec<Type>,
@@ -428,6 +444,7 @@ pub fn analyze_program(program: ResolvedProgram) -> Result<CheckedAnalysis, Diag
         })?;
         let mut schemas = Vec::new();
         let mut checker = TypeChecker {
+            models: &program.models,
             table_schemas: &mut schemas,
             first_ai_span: None,
             slot_types: signature.parameters.clone(),
@@ -454,6 +471,7 @@ pub fn analyze_program(program: ResolvedProgram) -> Result<CheckedAnalysis, Diag
 
     let mut schemas = program.table_schemas;
     let mut checker = TypeChecker {
+        models: &program.models,
         table_schemas: &mut schemas,
         first_ai_span: None,
         slot_types: Vec::new(),
@@ -558,6 +576,7 @@ impl TypeChecker<'_> {
                 }
                 CheckedStmtKind::Return(value)
             }
+            ResolvedStmtKind::ModelBinding(binding) => self.check_model_binding(*binding)?,
             ResolvedStmtKind::Assignment {
                 annotation,
                 slot,
@@ -740,6 +759,65 @@ impl TypeChecker<'_> {
             kind,
             span: statement.span,
         })
+    }
+
+    #[inline(never)]
+    fn check_model_binding(
+        &mut self,
+        binding: crate::resolve::ResolvedModelBinding,
+    ) -> Result<CheckedStmtKind, Diagnostic> {
+        let schema = self
+            .models
+            .get(binding.model)
+            .ok_or_else(|| internal_error("invalid model schema", None))?;
+        if binding.fields.len() != schema.fields().len() {
+            return Err(internal_error("incomplete model construction", None));
+        }
+        let mut seen = vec![false; schema.fields().len()];
+        let mut fields = Vec::with_capacity(binding.fields.len());
+        for field in binding.fields {
+            let declared = schema
+                .fields()
+                .get(field.position)
+                .ok_or_else(|| internal_error("invalid model field", Some(field.name_span)))?;
+            if seen[field.position] || declared.ty() != field.ty {
+                return Err(internal_error(
+                    "invalid model field layout",
+                    Some(field.name_span),
+                ));
+            }
+            seen[field.position] = true;
+            let value = self.expression_with_list_context(field.value, field.ty.list_element())?;
+            if value.ty != field.ty {
+                return Err(type_error(
+                    format!(
+                        "model field requires {}, got {}",
+                        field.ty.as_str(),
+                        value.ty.as_str()
+                    ),
+                    value.span,
+                ));
+            }
+            if field.slot.index() != self.slot_types.len() {
+                return Err(internal_error(
+                    "invalid model field slot",
+                    Some(field.name_span),
+                ));
+            }
+            self.slot_types.push(field.ty);
+            fields.push(CheckedModelField {
+                position: field.position,
+                slot: field.slot,
+                name_span: field.name_span,
+                value,
+            });
+        }
+        Ok(CheckedStmtKind::ModelBinding(Box::new(
+            CheckedModelBinding {
+                model: binding.model,
+                fields,
+            },
+        )))
     }
 
     fn block(&mut self, statements: Vec<ResolvedStmt>) -> Result<Vec<CheckedStmt>, Diagnostic> {
@@ -1368,7 +1446,9 @@ pub fn check_table_equality(
 ) -> Result<CheckedTableEquality, Diagnostic> {
     let predicate = resolve_table_equality(predicate)?;
     let mut schemas = Vec::new();
+    let models = crate::model_schema::ModelRegistry::default();
     let checker = TypeChecker {
+        models: &models,
         table_schemas: &mut schemas,
         first_ai_span: None,
         slot_types: Vec::new(),

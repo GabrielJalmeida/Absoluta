@@ -14,8 +14,7 @@ integrada no PR #51, main `5bbc8ba`, sem ampliar HTTP.
 [Decisões do autor](backend/F6D_1_SURFACE_DECISIONS.md): model, use, list,
 optional, result; [anotações explícitas de listas](backend/F6D_1_EXPLICIT_LISTS.md)
 integradas no PR #52 (main `8ef811d`). [Declaração de models e preview owned](backend/F6D_1_MODEL_SCHEMA.md)
-em validação; construção e acesso a modelos no código `.abs`, optional, result,
-módulos, CRUD e contratos de domínio ainda não estão implementados. F6d.1 permanece aberta.
+integrado no PR #53 (main `47e0903`). [Instâncias locais por indentação e leitura de campos](backend/F6D_1_MODEL_INSTANCES.md) em validação. Valores nominais de primeira classe, listas de models, optional, result, módulos, CRUD e contratos de domínio ainda não estão implementados. F6d.1 permanece aberta.
 Contratos definitivos, tecnologias de produção, escopo de versões e
 métricas dependem de evidência, ADR e aprovação. Não há banco integrado,
 backend de produção homologado ou autorização de tráfego externo.
