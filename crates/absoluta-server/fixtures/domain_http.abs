@@ -1,0 +1,24 @@
+model Produto:
+    int id
+    text nome
+    int quantidade
+
+pub fn produto(Produto item) -> Produto:
+    return item
+
+pub fn catalogo(list Produto itens) -> list Produto:
+    return itens
+
+pub fn consulta(optional Produto item) -> optional Produto:
+    return item
+
+pub fn resultado(result list Produto text resposta) -> result list Produto text:
+    return resposta
+
+pub fn verificar(Produto item) -> result Produto text:
+    if item.quantidade > 0:
+        result Produto text resposta = ok(item)
+        return resposta
+    else:
+        result Produto text resposta = fail("Sem estoque")
+        return resposta

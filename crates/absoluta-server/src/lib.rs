@@ -4,6 +4,8 @@
 //! exclusive borrow. No host grants, authentication or public protocol.
 //! The opt-in HTTP fixture lives in a separate module and bounds incoming bodies.
 
+pub mod domain;
+
 #[cfg(feature = "local-http")]
 pub mod http;
 
