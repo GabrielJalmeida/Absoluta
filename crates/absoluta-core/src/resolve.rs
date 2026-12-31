@@ -101,6 +101,7 @@ pub struct ResolvedModelBinding {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct ResolvedModelValueBinding {
+    pub list: bool,
     pub model: ModelId,
     pub slot: SlotId,
     pub value: ResolvedExpr,
@@ -1215,15 +1216,25 @@ impl<'a> Resolver<'a> {
                 Some(binding.name_span),
             )
         })?;
-        scope.insert(
-            binding.name,
+        let local = if binding.list {
+            LocalBinding::ModelList {
+                schema: model,
+                slot,
+            }
+        } else {
             LocalBinding::Model {
                 schema: model,
                 slot,
-            },
-        );
+            }
+        };
+        scope.insert(binding.name, local);
         Ok(ResolvedStmtKind::ModelValueBinding(Box::new(
-            ResolvedModelValueBinding { model, slot, value },
+            ResolvedModelValueBinding {
+                list: binding.list,
+                model,
+                slot,
+                value,
+            },
         )))
     }
 

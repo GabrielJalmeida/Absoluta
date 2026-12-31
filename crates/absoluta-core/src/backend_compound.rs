@@ -313,7 +313,7 @@ fn return_kind(ty: Type) -> Option<DataReturnKind> {
     }
 }
 
-fn runtime_argument(
+pub(crate) fn runtime_argument(
     value: DataValue,
     span: Span,
     control: &InvocationControl,
@@ -336,7 +336,7 @@ fn runtime_argument(
     }
 }
 
-fn owned_return(
+pub(crate) fn owned_return(
     value: Value,
     expected: DataReturnKind,
     limits: RuntimeLimits,

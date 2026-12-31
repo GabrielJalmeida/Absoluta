@@ -589,12 +589,13 @@ impl Graph {
                 ResolvedStmtKind::ModelValueBinding(binding) => {
                     let target = frame.slot(binding.slot, stmt.span)?;
                     let value = self.expression(&binding.value, frame, functions)?;
-                    self.require(target, MODEL, stmt.span, "invalid model value slot")?;
+                    let allowed = if binding.list { MODEL_LIST } else { MODEL };
+                    self.require(target, allowed, stmt.span, "invalid nominal value slot")?;
                     self.require(
                         value,
-                        MODEL,
+                        allowed,
                         binding.value.span,
-                        "model binding requires a model return",
+                        "model binding requires a matching nominal return",
                     )?;
                     false
                 }
