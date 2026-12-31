@@ -1,8 +1,8 @@
 use crate::source::Span;
 use crate::syntax::{
-    BinaryOp, ColumnDecl, Expr, ExprKind, ModelBinding, ModelDecl, ModelFieldAccess, NamedArgument,
-    Parameter, Program, ScalarType, SignatureAnnotation, Stmt, StmtKind, TextPart, TypeAnnotation,
-    UnaryOp, WrapperBinding,
+    BinaryOp, ColumnDecl, Expr, ExprKind, ModelBinding, ModelDecl, ModelFieldAccess,
+    ModelListBinding, NamedArgument, Parameter, Program, ScalarType, SignatureAnnotation, Stmt,
+    StmtKind, TextPart, TypeAnnotation, UnaryOp, WrapperBinding,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -37,6 +37,7 @@ pub enum LoweredStmtKind {
     Use(String),
     Model(Box<ModelDecl>),
     ModelBinding(Box<ModelBinding<LoweredExpr>>),
+    ModelListBinding(Box<ModelListBinding<LoweredExpr>>),
     Function(Box<LoweredFunction>),
     PublicFunction(Box<LoweredFunction>),
     Return(Option<Box<LoweredExpr>>),
@@ -282,6 +283,15 @@ fn lower_statement(statement: Stmt) -> LoweredStmt {
                 })
                 .collect(),
         })),
+        StmtKind::ModelListBinding(binding) => {
+            LoweredStmtKind::ModelListBinding(Box::new(ModelListBinding {
+                model: binding.model,
+                model_span: binding.model_span,
+                name: binding.name,
+                name_span: binding.name_span,
+                items: binding.items.into_iter().map(lower_expression).collect(),
+            }))
+        }
         StmtKind::PublicFunction(function) => {
             LoweredStmtKind::PublicFunction(Box::new(LoweredFunction {
                 name: function.name,

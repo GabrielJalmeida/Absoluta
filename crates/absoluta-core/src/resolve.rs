@@ -8,8 +8,9 @@ use crate::lower::{
 };
 use crate::source::Span;
 use crate::syntax::{
-    BinaryOp, ColumnDecl, ModelBinding, ModelFieldAccess, NamedArgument, ScalarType,
-    SignatureAnnotation, TextPart, TypeAnnotation, UnaryOp, WrapperBinding, WrapperType,
+    BinaryOp, ColumnDecl, ModelBinding, ModelFieldAccess, ModelListBinding, NamedArgument,
+    ScalarType, SignatureAnnotation, TextPart, TypeAnnotation, UnaryOp, WrapperBinding,
+    WrapperType,
 };
 use crate::table::{MAX_SCHEMAS, Schema, SchemaId, Separator};
 use crate::types::Type;
@@ -99,6 +100,13 @@ pub struct ResolvedModelBinding {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub struct ResolvedModelListBinding {
+    pub model: ModelId,
+    pub slot: SlotId,
+    pub items: Vec<ResolvedExpr>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub struct ResolvedModelField {
     pub position: usize,
     pub name_span: Span,
@@ -140,6 +148,7 @@ pub struct GuardedSlot {
 pub enum ResolvedStmtKind {
     WrapperBinding(Box<ResolvedWrapperBinding>),
     ModelBinding(Box<ResolvedModelBinding>),
+    ModelListBinding(Box<ResolvedModelListBinding>),
     Ask {
         annotation: Option<ScalarType>,
         slot: SlotId,
@@ -276,6 +285,10 @@ pub struct ResolvedClassify {
 enum LocalBinding {
     Value(SlotId),
     Model {
+        schema: ModelId,
+        slot: SlotId,
+    },
+    ModelList {
         schema: ModelId,
         slot: SlotId,
     },
@@ -710,6 +723,11 @@ impl<'a> Resolver<'a> {
             "immutable model instance"
         } else if matches!(
             self.lookup_binding(name),
+            Some(LocalBinding::ModelList { .. })
+        ) {
+            "immutable model list"
+        } else if matches!(
+            self.lookup_binding(name),
             Some(LocalBinding::Wrapper { .. })
         ) {
             "immutable optional/result"
@@ -753,9 +771,13 @@ impl<'a> Resolver<'a> {
         name: String,
         name_span: Span,
         statements: Vec<LoweredStmt>,
+        model: Option<ModelId>,
     ) -> Result<(SlotId, Vec<ResolvedStmt>), Diagnostic> {
         // Iteration introduces a new local, without implicit shadowing.
-        if self.is_callable_name(&name) || self.lookup_binding(&name).is_some() {
+        if self.is_callable_name(&name)
+            || self.lookup_binding(&name).is_some()
+            || (model.is_some() && name == "ai")
+        {
             return Err(Diagnostic::error(
                 DiagnosticCode::NameConflict,
                 format!("iteration variable '{name}' conflicts with an existing name"),
@@ -765,8 +787,11 @@ impl<'a> Resolver<'a> {
 
         let slot = SlotId(self.slot_count);
         self.slot_count += 1;
-        self.scopes
-            .push(HashMap::from([(name, LocalBinding::Value(slot))]));
+        let binding = model.map_or(LocalBinding::Value(slot), |schema| LocalBinding::Model {
+            schema,
+            slot,
+        });
+        self.scopes.push(HashMap::from([(name, binding)]));
         let result = statements
             .into_iter()
             .map(|statement| self.statement(statement))
@@ -827,6 +852,9 @@ impl<'a> Resolver<'a> {
             }
             LoweredStmtKind::WrapperBinding(binding) => self.resolve_wrapper_binding(*binding)?,
             LoweredStmtKind::ModelBinding(binding) => self.resolve_model_binding(*binding)?,
+            LoweredStmtKind::ModelListBinding(binding) => {
+                self.resolve_model_list_binding(*binding)?
+            }
             LoweredStmtKind::Model(_) => {
                 return Err(Diagnostic::error(
                     DiagnosticCode::UnexpectedSyntax,
@@ -909,8 +937,15 @@ impl<'a> Resolver<'a> {
                 iterable,
                 body,
             } => {
+                let model = match &iterable.kind {
+                    LoweredExprKind::Name(name) => match self.lookup_binding(name) {
+                        Some(LocalBinding::ModelList { schema, .. }) => Some(*schema),
+                        _ => None,
+                    },
+                    _ => None,
+                };
                 let iterable = self.expression(iterable)?;
-                let (slot, body) = self.iteration_block(name, name_span, body)?;
+                let (slot, body) = self.iteration_block(name, name_span, body, model)?;
                 ResolvedStmtKind::For {
                     slot,
                     name_span,
@@ -1106,6 +1141,56 @@ impl<'a> Resolver<'a> {
                 slot,
                 fields,
             },
+        )))
+    }
+
+    #[inline(never)]
+    fn resolve_model_list_binding(
+        &mut self,
+        binding: ModelListBinding<LoweredExpr>,
+    ) -> Result<ResolvedStmtKind, Diagnostic> {
+        self.protect_callable_name(&binding.name, binding.name_span)?;
+        if binding.name == "ai" || self.lookup_binding(&binding.name).is_some() {
+            return Err(Diagnostic::error(
+                DiagnosticCode::NameConflict,
+                "model list name is already bound or reserved",
+                Some(binding.name_span),
+            ));
+        }
+        let model = self
+            .find_model(&binding.model)
+            .ok_or_else(|| {
+                Diagnostic::error(
+                    DiagnosticCode::UndefinedName,
+                    format!("undefined model '{}'", binding.model),
+                    Some(binding.model_span),
+                )
+            })?
+            .id();
+        // Resolve all elements before introducing the new binding.
+        let items = binding
+            .items
+            .into_iter()
+            .map(|item| self.expression(item))
+            .collect::<Result<Vec<_>, _>>()?;
+        let slot = SlotId(self.slot_count);
+        self.slot_count += 1;
+        let scope = self.scopes.last_mut().ok_or_else(|| {
+            Diagnostic::error(
+                DiagnosticCode::InternalError,
+                "missing model list scope",
+                Some(binding.name_span),
+            )
+        })?;
+        scope.insert(
+            binding.name,
+            LocalBinding::ModelList {
+                schema: model,
+                slot,
+            },
+        );
+        Ok(ResolvedStmtKind::ModelListBinding(Box::new(
+            ResolvedModelListBinding { model, slot, items },
         )))
     }
 
@@ -1552,12 +1637,8 @@ impl<'a> Resolver<'a> {
                             Some(span),
                         ));
                     }
-                    if let Some(LocalBinding::Model { slot, .. }) = self.lookup_binding(&name) {
-                        return Ok(ResolvedExpr {
-                            kind: ResolvedExprKind::Variable(*slot),
-                            span,
-                        });
-                    }
+                    // Do not return early: the pending operator spine must still
+                    // be built for model values and model lists.
                     if self.functions.contains_key(&name) {
                         return Err(Diagnostic::error(
                             DiagnosticCode::InvalidSignature,
@@ -1565,13 +1646,20 @@ impl<'a> Resolver<'a> {
                             Some(span),
                         ));
                     }
-                    let slot = self.lookup(&name).ok_or_else(|| {
-                        Diagnostic::error(
-                            DiagnosticCode::UndefinedName,
-                            format!("undefined variable '{name}'"),
-                            Some(span),
-                        )
-                    })?;
+                    let slot = match self.lookup_binding(&name) {
+                        Some(
+                            LocalBinding::Value(slot)
+                            | LocalBinding::Model { slot, .. }
+                            | LocalBinding::ModelList { slot, .. },
+                        ) => *slot,
+                        _ => {
+                            return Err(Diagnostic::error(
+                                DiagnosticCode::UndefinedName,
+                                format!("undefined variable '{name}'"),
+                                Some(span),
+                            ));
+                        }
+                    };
 
                     ResolvedExprKind::Variable(slot)
                 }

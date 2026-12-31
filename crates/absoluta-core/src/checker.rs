@@ -243,6 +243,13 @@ pub struct CheckedModelBinding {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub struct CheckedModelListBinding {
+    pub model: crate::model_schema::ModelId,
+    pub slot: SlotId,
+    pub items: Vec<CheckedExpr>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub struct CheckedModelField {
     pub position: usize,
     pub name_span: Span,
@@ -260,6 +267,7 @@ pub struct CheckedWrapperBinding {
 pub enum CheckedStmtKind {
     WrapperBinding(Box<CheckedWrapperBinding>),
     ModelBinding(Box<CheckedModelBinding>),
+    ModelListBinding(Box<CheckedModelListBinding>),
     Ask {
         slot: SlotId,
         action: AssignmentKind,
@@ -644,6 +652,9 @@ impl TypeChecker<'_> {
                 }))
             }
             ResolvedStmtKind::ModelBinding(binding) => self.check_model_binding(*binding)?,
+            ResolvedStmtKind::ModelListBinding(binding) => {
+                self.check_model_list_binding(*binding)?
+            }
             ResolvedStmtKind::Assignment {
                 annotation,
                 slot,
@@ -676,10 +687,10 @@ impl TypeChecker<'_> {
                 if value.ty == Type::Unit {
                     return Err(type_error("cannot assign a Unit value", value.span));
                 }
-                if matches!(value.ty, Type::Model(_)) {
+                if matches!(value.ty, Type::Model(_) | Type::ModelList(_)) {
                     return Err(Diagnostic::error(
                         DiagnosticCode::UnsupportedFeature,
-                        "whole-model assignment is not supported; use an explicit model function signature",
+                        "whole model or model-list assignment is not supported",
                         Some(value.span),
                     ));
                 }
@@ -732,6 +743,9 @@ impl TypeChecker<'_> {
                 value,
             } => {
                 let target_type = self.slot_type(slot, name_span)?;
+                if matches!(target_type, Type::ModelList(_)) {
+                    return Err(type_error("model list elements are immutable", name_span));
+                }
                 let element = indexed_element_type(target_type, name_span)?;
                 let index = self.check_index(*index)?;
                 let value = self.expression(value)?;
@@ -780,19 +794,26 @@ impl TypeChecker<'_> {
                 body,
             } => {
                 let iterable = self.expression(iterable)?;
-                let element_type = iterable.ty.list_element().ok_or_else(|| {
-                    type_error(
-                        format!("for expects a list, got {}", iterable.ty.as_str()),
-                        iterable.span,
-                    )
-                })?;
+                let element_type = match iterable.ty {
+                    Type::ModelList(model)
+                        if matches!(&iterable.kind, CheckedExprKind::Variable(_)) =>
+                    {
+                        Type::Model(model)
+                    }
+                    ty => ty.list_element().map(Type::from_scalar).ok_or_else(|| {
+                        type_error(
+                            format!("for expects a list, got {}", iterable.ty.as_str()),
+                            iterable.span,
+                        )
+                    })?,
+                };
                 if slot.index() != self.slot_types.len() {
                     return Err(internal_error(
                         "invalid iteration slot creation",
                         Some(name_span),
                     ));
                 }
-                self.slot_types.push(Type::from_scalar(element_type));
+                self.slot_types.push(element_type);
                 let body = self.block(body)?;
                 CheckedStmtKind::For {
                     slot,
@@ -833,6 +854,36 @@ impl TypeChecker<'_> {
             kind,
             span: statement.span,
         })
+    }
+
+    #[inline(never)]
+    fn check_model_list_binding(
+        &mut self,
+        binding: crate::resolve::ResolvedModelListBinding,
+    ) -> Result<CheckedStmtKind, Diagnostic> {
+        if self.models.get(binding.model).is_none() || binding.slot.index() != self.slot_types.len()
+        {
+            return Err(internal_error("invalid model list schema or slot", None));
+        }
+        let mut items = Vec::with_capacity(binding.items.len());
+        for item in binding.items {
+            let item = self.expression(item)?;
+            if item.ty != Type::Model(binding.model) {
+                return Err(type_error(
+                    "model list element has a different nominal type",
+                    item.span,
+                ));
+            }
+            items.push(item);
+        }
+        self.slot_types.push(Type::ModelList(binding.model));
+        Ok(CheckedStmtKind::ModelListBinding(Box::new(
+            CheckedModelListBinding {
+                model: binding.model,
+                slot: binding.slot,
+                items,
+            },
+        )))
     }
 
     #[inline(never)]
@@ -1645,6 +1696,9 @@ fn resolve_table_literal(literal: LoweredExpr) -> Result<ResolvedExpr, Diagnosti
 }
 
 fn indexed_element_type(ty: Type, span: Span) -> Result<Type, Diagnostic> {
+    if let Type::ModelList(model) = ty {
+        return Ok(Type::Model(model));
+    }
     ty.list_element().map(Type::from_scalar).ok_or_else(|| {
         type_error(
             format!("indexing requires a list, got {}", ty.as_str()),

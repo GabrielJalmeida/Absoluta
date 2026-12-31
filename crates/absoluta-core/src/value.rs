@@ -164,6 +164,60 @@ impl RuntimeModel {
     }
 }
 
+/// An immutable, homogeneous list tied to one program-local model schema.
+#[derive(PartialEq, Eq)]
+pub struct RuntimeModelList {
+    schema: ModelId,
+    items: Vec<Value>,
+}
+
+impl std::fmt::Debug for RuntimeModelList {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RuntimeModelList")
+            .field("schema", &self.schema)
+            .field("item_count", &self.items.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl RuntimeModelList {
+    pub(crate) fn new(schema: ModelId, items: Vec<Value>, span: Span) -> Result<Self, Diagnostic> {
+        if items.iter().any(|item| item.ty() != Type::Model(schema)) {
+            return Err(invalid_operation(span));
+        }
+        Ok(Self { schema, items })
+    }
+
+    pub(crate) fn schema(&self) -> ModelId {
+        self.schema
+    }
+
+    pub(crate) fn items(&self) -> &[Value] {
+        &self.items
+    }
+
+    pub(crate) fn into_items(self) -> Vec<Value> {
+        self.items
+    }
+
+    pub(crate) fn checked_position(&self, index: i64, span: Span) -> Result<usize, Diagnostic> {
+        usize::try_from(index)
+            .ok()
+            .filter(|position| *position < self.items.len())
+            .ok_or_else(|| {
+                Diagnostic::error(
+                    DiagnosticCode::IndexOutOfBounds,
+                    format!(
+                        "list index {index} out of bounds for length {}",
+                        self.items.len()
+                    ),
+                    Some(span),
+                )
+            })
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Value {
     Int(i64),
@@ -174,6 +228,7 @@ pub enum Value {
     Table(Box<RuntimeTable>),
     Document(DocumentValue),
     Model(Box<RuntimeModel>),
+    ModelList(Box<RuntimeModelList>),
     Unit,
 }
 
@@ -189,6 +244,7 @@ impl Value {
             Self::Table(table) => Type::Table(table.schema),
             Self::Document(_) => Type::Document,
             Self::Model(model) => Type::Model(model.schema),
+            Self::ModelList(list) => Type::ModelList(list.schema),
         }
     }
 

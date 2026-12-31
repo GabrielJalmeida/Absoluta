@@ -145,7 +145,6 @@ fn immutable_fields_and_not_yet_implemented_whole_model_forms_are_rejected() {
         "ask produto",
         "show produto",
         "p = produto",
-        "list Produto produtos = []",
         "show produto.nome.outro",
     ] {
         assert!(

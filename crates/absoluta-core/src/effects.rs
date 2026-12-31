@@ -287,6 +287,11 @@ where
                     self.expression(&field.value, condition)?;
                 }
             }
+            CheckedStmtKind::ModelListBinding(binding) => {
+                for item in &binding.items {
+                    self.expression(item, condition)?;
+                }
+            }
             CheckedStmtKind::Assignment { value, .. } | CheckedStmtKind::Call(value) => {
                 self.expression(value, condition)?;
             }
