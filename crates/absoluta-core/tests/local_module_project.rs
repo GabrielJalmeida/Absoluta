@@ -159,3 +159,29 @@ fn transitive_effects_are_denied_across_qualified_calls() {
         Err(ProjectError::InvalidExport { .. })
     ));
 }
+
+#[test]
+fn source_provider_loads_only_reachable_named_abs_files() {
+    let mut requested = Vec::new();
+    let project = ModuleProject::load_with("app", &["f"], |name, limit| {
+        requested.push(name.to_owned());
+        let text = match name {
+            "app.abs" => "use estoque\npub fn f() -> int:\n    estoque.total()",
+            "estoque.abs" => "pub fn total() -> int:\n    42",
+            _ => return None,
+        };
+        (text.len() <= limit).then(|| text.as_bytes().to_vec())
+    }).unwrap();
+    assert_eq!(requested, ["app.abs", "estoque.abs"]);
+    let report = project.invoke_export("app", "app", "f", vec![], RuntimeLimits::default(), &control()).unwrap();
+    assert_eq!(report.outcome.unwrap(), DataReturn::Value(DataValue::Scalar(ScalarValue::Int(42))));
+}
+
+#[test]
+fn source_provider_rejects_invalid_names_missing_files_and_oversized_responses() {
+    let mut reads = 0;
+    assert!(matches!(ModuleProject::load_with("../app", &[], |_, _| { reads += 1; None }), Err(ProjectError::InvalidName { .. })));
+    assert_eq!(reads, 0);
+    assert!(matches!(ModuleProject::load_with("app", &[], |_, _| None), Err(ProjectError::SourceUnavailable { .. })));
+    assert!(matches!(ModuleProject::load_with("app", &[], |_, limit| Some(vec![b' '; limit + 1])), Err(ProjectError::SourceBudget)));
+}

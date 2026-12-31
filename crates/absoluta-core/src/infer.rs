@@ -526,12 +526,12 @@ impl Graph {
                     false
                 }
                 ResolvedStmtKind::WrapperBinding(binding) => {
-                    let flag = frame.slot(binding.flag, statement.span)?;
-                    self.require(flag, BOOL, statement.span, "invalid wrapper flag")?;
+                    let flag = frame.slot(binding.flag, stmt.span)?;
+                    self.require(flag, BOOL, stmt.span, "invalid wrapper flag")?;
                     if let Some(payload) = &binding.payload {
-                        let target = frame.slot(payload.slot, statement.span)?;
+                        let target = frame.slot(payload.slot, stmt.span)?;
                         let value = self.expression(&payload.value, frame, functions)?;
-                        self.require(target, domain(payload.ty), statement.span, "wrapper payload type mismatch")?;
+                        self.require(target, domain(payload.ty), stmt.span, "wrapper payload type mismatch")?;
                         self.equal(target, value, payload.value.span, "wrapper initializer type mismatch");
                     }
                     false

@@ -5,7 +5,7 @@ use crate::backend_compound::{CompoundBundle, CompoundInvokeError, CompoundRepor
 use crate::backend_control::InvocationControl;
 use crate::resolve::{LinkModule, resolve_linked_modules};
 use crate::{
-    CheckedProgram, Diagnostic, MAX_SOURCE_BYTES, RuntimeLimits, SourceFile, StmtKind, check_program,
+    CheckedProgram, Diagnostic, FileId, MAX_SOURCE_BYTES, RuntimeLimits, SourceFile, StmtKind, check_program,
     lower_program, parse_program,
 };
 
@@ -28,6 +28,7 @@ pub struct ModuleSource<'a> {
 pub enum ProjectError {
     ModuleCount,
     SourceBudget,
+    SourceUnavailable { module: usize },
     InvalidName { module: usize },
     DuplicateName { module: usize },
     DuplicateSource { module: usize },
@@ -70,6 +71,71 @@ fn valid_name(name: &str) -> bool {
 }
 
 impl ModuleProject {
+    /// Discover the reachable local project through a trusted, bounded source
+    /// provider. Each request is a single validated identifier plus ".abs".
+    /// The provider must enforce its own directory containment and read at
+    /// most the supplied number of bytes (or fail). No script receives the
+    /// provider or file authority. Only the root host allowlist is granted.
+    pub fn load_with(
+        root: &str,
+        exports: &[&str],
+        mut read: impl FnMut(&str, usize) -> Option<Vec<u8>>,
+    ) -> Result<Self, ProjectError> {
+        if !valid_name(root) {
+            return Err(ProjectError::InvalidName { module: 0 });
+        }
+        if exports.len() > MAX_EXPORTS {
+            return Err(ProjectError::ExportCount { module: 0 });
+        }
+        let mut names = vec![root.to_owned()];
+        let mut files = Vec::new();
+        let mut remaining = MAX_PROJECT_SOURCE_BYTES;
+        while files.len() < names.len() {
+            let module = files.len();
+            let file_name = format!("{}.abs", names[module]);
+            let limit = remaining.min(MAX_SOURCE_BYTES);
+            let bytes = read(&file_name, limit).ok_or(ProjectError::SourceUnavailable { module })?;
+            if bytes.len() > limit {
+                return Err(ProjectError::SourceBudget);
+            }
+            remaining -= bytes.len();
+            let source = SourceFile::from_bytes(FileId::new(module as u32 + 1), file_name, bytes)
+                .map_err(|_| ProjectError::SourceUnavailable { module })?;
+            let ast = parse_program(&source)
+                .map_err(|diagnostic| ProjectError::Compile { module, diagnostic })?;
+            let mut seen = Vec::new();
+            for statement in ast.statements {
+                if let StmtKind::Use(name) = statement.kind {
+                    if seen.len() >= MAX_IMPORTS {
+                        return Err(ProjectError::ImportCount { module });
+                    }
+                    if !valid_name(&name) {
+                        return Err(ProjectError::InvalidName { module });
+                    }
+                    if seen.contains(&name) {
+                        return Err(ProjectError::DuplicateImport { module });
+                    }
+                    seen.push(name.clone());
+                    if names.contains(&name) {
+                        continue;
+                    }
+                    if names.iter().any(|existing| existing.eq_ignore_ascii_case(&name)) {
+                        return Err(ProjectError::DuplicateName { module });
+                    }
+                    if names.len() >= MAX_MODULES {
+                        return Err(ProjectError::ModuleCount);
+                    }
+                    names.push(name);
+                }
+            }
+            files.push(source);
+        }
+        let sources: Vec<_> = names.iter().zip(&files).enumerate().map(|(index, (name, source))| ModuleSource {
+            name, source, exports: if index == 0 { exports } else { &[] },
+        }).collect();
+        Self::load(&sources)
+    }
+
     pub fn load(sources: &[ModuleSource<'_>]) -> Result<Self, ProjectError> {
         if sources.is_empty() || sources.len() > MAX_MODULES {
             return Err(ProjectError::ModuleCount);
