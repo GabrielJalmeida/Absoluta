@@ -299,6 +299,12 @@ pub enum DocumentView {
     Sheets,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListActionKind {
+    Add,
+    Remove,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum StmtKind {
     Inspect {
@@ -368,6 +374,14 @@ pub enum StmtKind {
         name_span: Span,
         index: Box<Expr>,
         value: Expr,
+    },
+
+    ListAction {
+        name: String,
+        name_span: Span,
+        action: ListActionKind,
+        action_span: Span,
+        argument: Expr,
     },
 
     Call(Expr),

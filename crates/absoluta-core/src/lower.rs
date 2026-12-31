@@ -1,9 +1,9 @@
 use crate::source::Span;
 use crate::syntax::{
-    BinaryOp, ColumnDecl, Expr, ExprKind, ModelBinding, ModelDecl, ModelFieldAccess,
-    ModelListBinding, ModelValueBinding, NamedArgument, NominalWrapperBinding, Parameter, Program,
-    ScalarType, SignatureAnnotation, Stmt, StmtKind, TextPart, TypeAnnotation, UnaryOp,
-    WrapperBinding,
+    BinaryOp, ColumnDecl, Expr, ExprKind, ListActionKind, ModelBinding, ModelDecl,
+    ModelFieldAccess, ModelListBinding, ModelValueBinding, NamedArgument, NominalWrapperBinding,
+    Parameter, Program, ScalarType, SignatureAnnotation, Stmt, StmtKind, TextPart, TypeAnnotation,
+    UnaryOp, WrapperBinding,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -57,6 +57,14 @@ pub enum LoweredStmtKind {
         name_span: Span,
         index: Box<LoweredExpr>,
         value: LoweredExpr,
+    },
+
+    ListAction {
+        name: String,
+        name_span: Span,
+        action: ListActionKind,
+        action_span: Span,
+        argument: LoweredExpr,
     },
 
     Call(LoweredExpr),
@@ -387,6 +395,20 @@ fn lower_statement(statement: Stmt) -> LoweredStmt {
             name_span,
             index: Box::new(lower_expression(*index)),
             value: lower_expression(value),
+        },
+
+        StmtKind::ListAction {
+            name,
+            name_span,
+            action,
+            action_span,
+            argument,
+        } => LoweredStmtKind::ListAction {
+            name,
+            name_span,
+            action,
+            action_span,
+            argument: lower_expression(argument),
         },
 
         StmtKind::Call(expression) => LoweredStmtKind::Call(lower_expression(expression)),

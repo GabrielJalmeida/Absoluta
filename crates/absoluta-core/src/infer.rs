@@ -62,6 +62,11 @@ fn domain(ty: Type) -> Domain {
 fn argument_domain(types: ArgumentTypes) -> Domain {
     Type::ALL.into_iter().filter(|ty| types.accepts(*ty)).fold(
         (if types.accepts_table() { TABLE } else { 0 })
+            | (if types.accepts_model_list() {
+                MODEL_LIST
+            } else {
+                0
+            })
             | (if types.accepts(Type::Document) {
                 DOCUMENT
             } else {
@@ -687,6 +692,36 @@ impl Graph {
                     self.require(subscript, INT, index.span, "list index must be Int")?;
                     let item = self.expression(value, frame, functions)?;
                     self.element(target, item, value.span);
+                    false
+                }
+                ResolvedStmtKind::ListAction {
+                    slot,
+                    name_span,
+                    action,
+                    argument,
+                    ..
+                } => {
+                    let target = frame.slot(*slot, *name_span)?;
+                    self.require(
+                        target,
+                        LIST | MODEL_LIST,
+                        *name_span,
+                        "list action requires a list variable",
+                    )?;
+                    let argument_id = self.expression(argument, frame, functions)?;
+                    match action {
+                        crate::syntax::ListActionKind::Add => {
+                            self.element(target, argument_id, argument.span);
+                        }
+                        crate::syntax::ListActionKind::Remove => {
+                            self.require(
+                                argument_id,
+                                INT,
+                                argument.span,
+                                "list remove expects an Int index",
+                            )?;
+                        }
+                    }
                     false
                 }
                 ResolvedStmtKind::Call(expr) => {

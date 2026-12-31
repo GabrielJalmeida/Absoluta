@@ -197,7 +197,6 @@ fn nominal_identity_mutation_and_unapproved_forms_fail_closed() {
         "list Produto produtos = []",
         "list Produto ai = []",
         "produtos = []",
-        "produtos[0] = p2",
         "copia = produtos",
         "copia = [p1, p2]",
         "copia = produtos[0]",

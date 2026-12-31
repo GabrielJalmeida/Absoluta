@@ -10,7 +10,7 @@ use crate::input::parse_input;
 use crate::intent::Builtin;
 use crate::resolve::{AssignmentKind, FunctionId, ModelProjection, SlotId};
 use crate::source::Span;
-use crate::syntax::{BinaryOp, DocumentView, ScalarType, TextPart};
+use crate::syntax::{BinaryOp, DocumentView, ListActionKind, ScalarType, TextPart};
 use crate::table::{
     Cell, ErrorKind, InspectionSpec, SchemaId, Separator, TableFormat, TableTarget,
 };
@@ -676,7 +676,6 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 value,
             } => {
                 let value = self.expression(value, depth)?;
-
                 self.store_slot(*slot, *action, *name_span, value)?;
             }
 
@@ -689,31 +688,42 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 self.step(*name_span)?;
                 let index_value = self.index_value(index, depth)?;
 
-                // Check the index before evaluating the replacement. No
+                // Check the index before evaluating the new item. No
                 // mutation occurs until both index and value are valid.
-                let position = {
-                    let Some(Value::List(list)) =
-                        self.slots.get(slot.index()).and_then(Option::as_ref)
-                    else {
+                let position = match self.slots.get(slot.index()).and_then(Option::as_ref) {
+                    Some(Value::List(list)) => list.checked_position(index_value, index.span)?,
+                    Some(Value::ModelList(list)) => {
+                        list.checked_position(index_value, index.span)?
+                    }
+                    _ => {
                         return Err(internal_error(
                             "invalid indexed assignment target",
                             *name_span,
                         ));
-                    };
-                    list.checked_position(index_value, index.span)?
+                    }
                 };
 
                 let value_span = value.span;
                 let value = self.expression(value, depth)?;
-                let Some(Value::List(list)) =
-                    self.slots.get_mut(slot.index()).and_then(Option::as_mut)
-                else {
-                    return Err(internal_error(
-                        "invalid indexed assignment target",
-                        *name_span,
-                    ));
-                };
-                list.replace(position, value, value_span)?;
+                match self.slots.get_mut(slot.index()).and_then(Option::as_mut) {
+                    Some(Value::List(list)) => {
+                        list.replace(position, value, value_span)?;
+                    }
+                    Some(Value::ModelList(list)) => {
+                        let old = list.set_item(position, value, value_span)?;
+                        self.release_nominal(old, *name_span)?;
+                    }
+                    _ => {
+                        return Err(internal_error(
+                            "invalid indexed assignment target",
+                            *name_span,
+                        ));
+                    }
+                }
+            }
+
+            CheckedStmtKind::ListAction { .. } => {
+                self.list_action(&statement.kind, statement.span, depth)?;
             }
 
             CheckedStmtKind::Call(expression) => {
@@ -1380,23 +1390,44 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 let [argument] = args else {
                     return Err(internal_error("invalid checked len signature", span));
                 };
-                match self.expression(argument, depth)? {
-                    Value::List(list) => {
-                        let length = i64::try_from(list.items().len()).map_err(|_| {
-                            Diagnostic::error(
-                                DiagnosticCode::ArithmeticOverflow,
-                                "list length exceeds Int range",
-                                Some(span),
-                            )
-                        })?;
-                        Value::Int(length)
+                if let Some(length) = self.direct_list_length(argument)? {
+                    let length = i64::try_from(length).map_err(|_| {
+                        Diagnostic::error(
+                            DiagnosticCode::ArithmeticOverflow,
+                            "list length exceeds Int range",
+                            Some(span),
+                        )
+                    })?;
+                    Value::Int(length)
+                } else {
+                    match self.expression(argument, depth)? {
+                        Value::List(list) => {
+                            let length = i64::try_from(list.items().len()).map_err(|_| {
+                                Diagnostic::error(
+                                    DiagnosticCode::ArithmeticOverflow,
+                                    "list length exceeds Int range",
+                                    Some(span),
+                                )
+                            })?;
+                            Value::Int(length)
+                        }
+                        Value::ModelList(list) => {
+                            let length = i64::try_from(list.items().len()).map_err(|_| {
+                                Diagnostic::error(
+                                    DiagnosticCode::ArithmeticOverflow,
+                                    "list length exceeds Int range",
+                                    Some(span),
+                                )
+                            })?;
+                            Value::Int(length)
+                        }
+                        Value::Table(table) => Value::Int(
+                            self.tables
+                                .len(&table.value)
+                                .map_err(|e| table_error(e, span))?,
+                        ),
+                        _ => return Err(internal_error("invalid checked len argument", span)),
                     }
-                    Value::Table(table) => Value::Int(
-                        self.tables
-                            .len(&table.value)
-                            .map_err(|e| table_error(e, span))?,
-                    ),
-                    _ => return Err(internal_error("invalid checked len argument", span)),
                 }
             }
             #[cfg(test)]
@@ -1412,6 +1443,120 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 Value::Int(if enabled { number } else { 0 })
             }
         })
+    }
+
+    fn direct_list_length(&mut self, argument: &CheckedExpr) -> Result<Option<usize>, Diagnostic> {
+        let value = match &argument.kind {
+            CheckedExprKind::Variable(slot) => self
+                .slots
+                .get(slot.index())
+                .and_then(Option::as_ref)
+                .ok_or_else(|| {
+                    internal_error("uninitialized or invalid runtime slot", argument.span)
+                })?,
+            CheckedExprKind::ModelField(projection) => {
+                Self::model_field_ref(&self.slots, projection, argument.span)?
+            }
+            _ => return Ok(None),
+        };
+        let length = match value {
+            Value::List(list) => list.items().len(),
+            Value::ModelList(list) => list.items().len(),
+            _ => return Ok(None),
+        };
+        if value.ty() != argument.ty {
+            return Err(internal_error(
+                "invalid checked len argument type",
+                argument.span,
+            ));
+        }
+        // Preserve the argument node's step without copying the whole list
+        // merely to count it. This is essential for nominal snapshots.
+        self.step(argument.span)?;
+        Ok(Some(length))
+    }
+
+    #[inline(never)]
+    fn list_action(
+        &mut self,
+        kind: &CheckedStmtKind,
+        span: Span,
+        depth: usize,
+    ) -> Result<(), Diagnostic> {
+        let CheckedStmtKind::ListAction {
+            slot,
+            name_span,
+            action,
+            action_span,
+            argument,
+        } = kind
+        else {
+            return Err(internal_error("invalid list action statement", span));
+        };
+        let (slot, name_span, action, action_span) = (*slot, *name_span, *action, *action_span);
+        self.step(name_span)?;
+        let (length, element_type) = match self.slots.get(slot.index()).and_then(Option::as_ref) {
+            Some(Value::List(list)) => (list.items().len(), Type::from_scalar(list.element_type())),
+            Some(Value::ModelList(list)) => (list.items().len(), Type::Model(list.schema())),
+            _ => return Err(internal_error("invalid list action target", name_span)),
+        };
+
+        match action {
+            ListActionKind::Add => {
+                if length >= self.limits.max_list_items {
+                    return Err(limit_error("runtime list size limit exceeded", Some(span)));
+                }
+                let item = self.expression(argument, depth)?;
+                if item.ty() != element_type {
+                    return Err(internal_error("invalid checked list add item", action_span));
+                }
+                charge(
+                    &mut self.budget.list_items,
+                    1,
+                    "runtime cumulative list budget exceeded",
+                    span,
+                )?;
+                self.step(action_span)?;
+                self.control.checkpoint(span)?;
+                match self.slots.get_mut(slot.index()).and_then(Option::as_mut) {
+                    Some(Value::List(list)) => list.push(item, span),
+                    Some(Value::ModelList(list)) => list.push(item, span),
+                    _ => Err(internal_error("invalid list action target", name_span)),
+                }
+            }
+            ListActionKind::Remove => {
+                let index = self.index_value(argument, depth)?;
+                let position = match self.slots.get(slot.index()).and_then(Option::as_ref) {
+                    Some(Value::List(list)) => list.checked_position(index, argument.span)?,
+                    Some(Value::ModelList(list)) => list.checked_position(index, argument.span)?,
+                    _ => return Err(internal_error("invalid list action target", name_span)),
+                };
+                let shifted = length - position - 1;
+                charge(
+                    &mut self.budget.steps,
+                    shifted,
+                    "runtime execution step limit exceeded",
+                    span,
+                )?;
+                self.step(action_span)?;
+                self.control.checkpoint(span)?;
+                let old = match self.slots.get_mut(slot.index()).and_then(Option::as_mut) {
+                    Some(Value::List(list)) => list.remove(position, span)?,
+                    Some(Value::ModelList(list)) => list.remove(position, span)?,
+                    _ => return Err(internal_error("invalid list action target", name_span)),
+                };
+                self.release_transition_item(old, span)
+            }
+        }
+    }
+
+    fn release_transition_item(&mut self, value: Value, span: Span) -> Result<(), Diagnostic> {
+        match value {
+            Value::Model(_) | Value::ModelList(_) | Value::Wrapper(_) => {
+                self.release_nominal(value, span)
+            }
+            _ => Ok(()),
+        }
     }
 
     fn file_call(

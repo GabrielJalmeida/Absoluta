@@ -73,6 +73,24 @@ impl ListValue {
         Ok(())
     }
 
+    pub(crate) fn push(&mut self, value: Value, span: Span) -> Result<(), Diagnostic> {
+        if value.ty() != Type::from_scalar(self.element_type) {
+            return Err(invalid_operation(span));
+        }
+        self.items
+            .try_reserve_exact(1)
+            .map_err(|_| invalid_operation(span))?;
+        self.items.push(value);
+        Ok(())
+    }
+
+    pub(crate) fn remove(&mut self, position: usize, span: Span) -> Result<Value, Diagnostic> {
+        if position >= self.items.len() {
+            return Err(invalid_operation(span));
+        }
+        Ok(self.items.remove(position))
+    }
+
     pub(crate) fn into_items(self) -> Vec<Value> {
         self.items
     }
@@ -215,6 +233,40 @@ impl RuntimeModelList {
                     Some(span),
                 )
             })
+    }
+
+    pub(crate) fn set_item(
+        &mut self,
+        position: usize,
+        value: Value,
+        span: Span,
+    ) -> Result<Value, Diagnostic> {
+        if value.ty() != Type::Model(self.schema) {
+            return Err(invalid_operation(span));
+        }
+        let item = self
+            .items
+            .get_mut(position)
+            .ok_or_else(|| invalid_operation(span))?;
+        Ok(std::mem::replace(item, value))
+    }
+
+    pub(crate) fn push(&mut self, value: Value, span: Span) -> Result<(), Diagnostic> {
+        if value.ty() != Type::Model(self.schema) {
+            return Err(invalid_operation(span));
+        }
+        self.items
+            .try_reserve_exact(1)
+            .map_err(|_| invalid_operation(span))?;
+        self.items.push(value);
+        Ok(())
+    }
+
+    pub(crate) fn remove(&mut self, position: usize, span: Span) -> Result<Value, Diagnostic> {
+        if position >= self.items.len() {
+            return Err(invalid_operation(span));
+        }
+        Ok(self.items.remove(position))
     }
 }
 

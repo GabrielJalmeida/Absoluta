@@ -8,9 +8,10 @@ use crate::lower::{
 };
 use crate::source::Span;
 use crate::syntax::{
-    BinaryOp, ColumnDecl, ModelBinding, ModelFieldAccess, ModelListBinding, ModelValueBinding,
-    NamedArgument, NominalWrapperAnnotation, NominalWrapperBinding, NominalWrapperInit, ScalarType,
-    SignatureAnnotation, TextPart, TypeAnnotation, UnaryOp, WrapperBinding, WrapperType,
+    BinaryOp, ColumnDecl, ListActionKind, ModelBinding, ModelFieldAccess, ModelListBinding,
+    ModelValueBinding, NamedArgument, NominalWrapperAnnotation, NominalWrapperBinding,
+    NominalWrapperInit, ScalarType, SignatureAnnotation, TextPart, TypeAnnotation, UnaryOp,
+    WrapperBinding, WrapperType,
 };
 use crate::table::{MAX_SCHEMAS, Schema, SchemaId, Separator};
 use crate::types::{NominalPayload, NominalWrapper, Type};
@@ -203,6 +204,14 @@ pub enum ResolvedStmtKind {
         name_span: Span,
         index: Box<ResolvedExpr>,
         value: ResolvedExpr,
+    },
+
+    ListAction {
+        slot: SlotId,
+        name_span: Span,
+        action: ListActionKind,
+        action_span: Span,
+        argument: ResolvedExpr,
     },
 
     Call(ResolvedExpr),
@@ -806,6 +815,15 @@ impl<'a> Resolver<'a> {
     }
 
     fn protect_callable_name(&self, name: &str, span: Span) -> Result<(), Diagnostic> {
+        self.protect_assignment_name(name, span, false)
+    }
+
+    fn protect_assignment_name(
+        &self,
+        name: &str,
+        span: Span,
+        allow_model_list: bool,
+    ) -> Result<(), Diagnostic> {
         let kind = if Builtin::lookup(name).is_some() {
             "builtin"
         } else if self.functions.contains_key(name) {
@@ -814,10 +832,12 @@ impl<'a> Resolver<'a> {
             "model"
         } else if matches!(self.lookup_binding(name), Some(LocalBinding::Model { .. })) {
             "immutable model instance"
-        } else if matches!(
-            self.lookup_binding(name),
-            Some(LocalBinding::ModelList { .. })
-        ) {
+        } else if !allow_model_list
+            && matches!(
+                self.lookup_binding(name),
+                Some(LocalBinding::ModelList { .. })
+            )
+        {
             "immutable model list"
         } else if matches!(
             self.lookup_binding(name),
@@ -841,7 +861,7 @@ impl<'a> Resolver<'a> {
 
     fn lookup(&self, name: &str) -> Option<SlotId> {
         match self.lookup_binding(name) {
-            Some(LocalBinding::Value(slot)) => Some(*slot),
+            Some(LocalBinding::Value(slot) | LocalBinding::ModelList { slot, .. }) => Some(*slot),
             _ => None,
         }
     }
@@ -988,7 +1008,7 @@ impl<'a> Resolver<'a> {
                 name_span,
                 value,
             } => {
-                self.protect_callable_name(&name, name_span)?;
+                self.protect_assignment_name(&name, name_span, false)?;
 
                 let value = self.expression(value)?;
 
@@ -1009,7 +1029,7 @@ impl<'a> Resolver<'a> {
                 index,
                 value,
             } => {
-                self.protect_callable_name(&name, name_span)?;
+                self.protect_assignment_name(&name, name_span, true)?;
                 let slot = self.lookup(&name).ok_or_else(|| {
                     Diagnostic::error(
                         DiagnosticCode::UndefinedName,
@@ -1023,6 +1043,30 @@ impl<'a> Resolver<'a> {
                     name_span,
                     index: Box::new(self.expression(*index)?),
                     value: self.expression(value)?,
+                }
+            }
+
+            LoweredStmtKind::ListAction {
+                name,
+                name_span,
+                action,
+                action_span,
+                argument,
+            } => {
+                self.protect_assignment_name(&name, name_span, true)?;
+                let slot = self.lookup(&name).ok_or_else(|| {
+                    Diagnostic::error(
+                        DiagnosticCode::UndefinedName,
+                        format!("undefined variable '{name}'"),
+                        Some(name_span),
+                    )
+                })?;
+                ResolvedStmtKind::ListAction {
+                    slot,
+                    name_span,
+                    action,
+                    action_span,
+                    argument: self.expression(argument)?,
                 }
             }
 
@@ -1313,10 +1357,11 @@ impl<'a> Resolver<'a> {
             })?
             .id();
         let value = self.expression(binding.value)?;
-        if !matches!(
+        let supported = matches!(
             &value.kind,
             ResolvedExprKind::FunctionCall { .. } | ResolvedExprKind::WrapperAccess(_)
-        ) {
+        );
+        if !supported {
             return Err(Diagnostic::error(
                 DiagnosticCode::UnsupportedFeature,
                 "model binding with '=' requires a function returning an existing model",
@@ -1723,6 +1768,15 @@ impl<'a> Resolver<'a> {
                 payload: if expected == *active { *payload } else { None },
                 ty: Type::from_scalar(ty),
             })));
+        }
+        if let Some((_, action)) = callee.rsplit_once('.')
+            && matches!(action, "add" | "remove")
+        {
+            return Err(Diagnostic::error(
+                DiagnosticCode::UnsupportedFeature,
+                format!("list action '{action}' is only allowed as a complete statement"),
+                Some(span),
+            ));
         }
         let builtin = Builtin::lookup(&callee);
         let function = self.functions.get(&callee).copied();

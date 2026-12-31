@@ -3,10 +3,10 @@ use crate::lexer::lex;
 use crate::model_schema::MAX_MODEL_FIELDS;
 use crate::source::{SourceFile, Span};
 use crate::syntax::{
-    BinaryOp, CallStyle, ColumnDecl, Expr, ExprKind, FunctionDecl, ModelBinding, ModelDecl,
-    ModelFieldAccess, ModelFieldDecl, ModelListBinding, ModelValueBinding, NamedArgument,
-    NominalWrapperAnnotation, NominalWrapperBinding, NominalWrapperInit, Parameter, Program,
-    ScalarType, SignatureAnnotation, Stmt, StmtKind, TextPart, TypeAnnotation, UnaryOp,
+    BinaryOp, CallStyle, ColumnDecl, Expr, ExprKind, FunctionDecl, ListActionKind, ModelBinding,
+    ModelDecl, ModelFieldAccess, ModelFieldDecl, ModelListBinding, ModelValueBinding,
+    NamedArgument, NominalWrapperAnnotation, NominalWrapperBinding, NominalWrapperInit, Parameter,
+    Program, ScalarType, SignatureAnnotation, Stmt, StmtKind, TextPart, TypeAnnotation, UnaryOp,
     WrapperBinding, WrapperType,
 };
 use crate::token::{Token, TokenKind};
@@ -1411,6 +1411,73 @@ impl Parser<'_> {
         })
     }
 
+    fn list_action_start(&self) -> bool {
+        let Some(receiver) = self.tokens.get(self.cursor) else {
+            return false;
+        };
+        let Some(dot) = self.tokens.get(self.cursor + 1) else {
+            return false;
+        };
+        let Some(action) = self.tokens.get(self.cursor + 2) else {
+            return false;
+        };
+        let Some(open) = self.tokens.get(self.cursor + 3) else {
+            return false;
+        };
+        receiver.kind == TokenKind::Identifier
+            && dot.kind == TokenKind::Dot
+            && action.kind == TokenKind::Identifier
+            && matches!(self.source.slice(action.span), Some("add" | "remove"))
+            && open.kind == TokenKind::LeftParen
+            && receiver.span.end_byte() == dot.span.start_byte()
+            && dot.span.end_byte() == action.span.start_byte()
+            && action.span.end_byte() == open.span.start_byte()
+    }
+
+    fn list_action_statement(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
+        let receiver = self.advance()?;
+        self.advance()?; // dot
+        let action_token = self.advance()?;
+        let action_name = self.token_text(action_token)?;
+        let action = match action_name.as_str() {
+            "add" => ListActionKind::Add,
+            "remove" => ListActionKind::Remove,
+            _ => {
+                return Err(syntax_error(
+                    "expected list action 'add' or 'remove'",
+                    action_token.span,
+                ));
+            }
+        };
+        self.advance()?; // left parenthesis
+        self.skip_newlines()?;
+        if self.peek()?.kind == TokenKind::RightParen {
+            return Err(syntax_error(
+                "list action expects exactly one argument",
+                self.peek()?.span,
+            ));
+        }
+        let argument = self.expression(0, depth + 1, true)?.expr;
+        self.skip_newlines()?;
+        if self.peek()?.kind == TokenKind::Comma {
+            return Err(syntax_error(
+                "list action expects exactly one argument",
+                self.peek()?.span,
+            ));
+        }
+        let closing = self.expect_token(TokenKind::RightParen, "expected ')'")?;
+        Ok(Stmt {
+            kind: StmtKind::ListAction {
+                name: self.token_text(receiver)?,
+                name_span: receiver.span,
+                action,
+                action_span: action_token.span,
+                argument,
+            },
+            span: self.join_spans(receiver.span, closing.span)?,
+        })
+    }
+
     fn statement(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
         let first = self.peek()?;
 
@@ -1457,6 +1524,10 @@ impl Parser<'_> {
                 });
             }
             return Err(syntax_error("expected statement", first.span));
+        }
+
+        if self.list_action_start() {
+            return self.list_action_statement(depth);
         }
 
         let optional = self.contextual_at(0, "optional");

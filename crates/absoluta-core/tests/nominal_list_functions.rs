@@ -159,7 +159,6 @@ fn immutable_bindings_and_unapproved_forms_remain_rejected() {
         "Produto p1 = consultar(p2)",
         "Produto outro = consultar(p1)\noutro.id = 2",
         "Produto outro = consultar(p1)\noutro = p2",
-        "fn f(list Produto p) -> list Produto:\n    p[0] = p[1]\n    return p",
         "fn f(p):\n    return p\nf(produtos)",
         "fn f(list Produto p) -> list Produto:\n    p",
         "fn f(list Produto p) -> list Produto:\n    return p[0]",
@@ -191,7 +190,6 @@ fn list_return_binding_requires_exact_nominal_type_and_a_call() {
     for tail in [
         "list Pedido catalogo = listar(produtos)",
         "list Produto catalogo = produtos",
-        "list Produto catalogo = listar(produtos)\ncatalogo[0] = p2",
         "list Produto catalogo = listar(produtos)\ncatalogo = produtos",
         "Produto catalogo = listar(produtos)",
     ] {

@@ -307,6 +307,14 @@ pub enum CheckedStmtKind {
         value: CheckedExpr,
     },
 
+    ListAction {
+        slot: SlotId,
+        name_span: Span,
+        action: crate::syntax::ListActionKind,
+        action_span: Span,
+        argument: CheckedExpr,
+    },
+
     Call(CheckedExpr),
 
     For {
@@ -774,9 +782,6 @@ impl TypeChecker<'_> {
                 value,
             } => {
                 let target_type = self.slot_type(slot, name_span)?;
-                if matches!(target_type, Type::ModelList(_)) {
-                    return Err(type_error("model list elements are immutable", name_span));
-                }
                 let element = indexed_element_type(target_type, name_span)?;
                 let index = self.check_index(*index)?;
                 let value = self.expression(value)?;
@@ -797,6 +802,46 @@ impl TypeChecker<'_> {
                     name_span,
                     index: Box::new(index),
                     value,
+                }
+            }
+
+            ResolvedStmtKind::ListAction {
+                slot,
+                name_span,
+                action,
+                action_span,
+                argument,
+            } => {
+                let target_type = self.slot_type(slot, name_span)?;
+                let element = target_type
+                    .element_type()
+                    .ok_or_else(|| type_error("list action requires a list variable", name_span))?;
+                let argument = self.expression(argument)?;
+                match action {
+                    crate::syntax::ListActionKind::Add if argument.ty != element => {
+                        return Err(type_error(
+                            format!(
+                                "cannot add {} to list of {}",
+                                argument.ty.as_str(),
+                                element.as_str()
+                            ),
+                            argument.span,
+                        ));
+                    }
+                    crate::syntax::ListActionKind::Remove if argument.ty != Type::Int => {
+                        return Err(type_error(
+                            "list remove expects an Int index",
+                            argument.span,
+                        ));
+                    }
+                    _ => {}
+                }
+                CheckedStmtKind::ListAction {
+                    slot,
+                    name_span,
+                    action,
+                    action_span,
+                    argument,
                 }
             }
 
@@ -963,11 +1008,11 @@ impl TypeChecker<'_> {
         } else {
             Type::Model(binding.model)
         };
-        if !matches!(
+        let supported = matches!(
             &value.kind,
             CheckedExprKind::FunctionCall { .. } | CheckedExprKind::WrapperAccess(_)
-        ) || value.ty != ty
-        {
+        );
+        if !supported || value.ty != ty {
             return Err(type_error(
                 "model binding requires a function returning the exact model type",
                 value.span,

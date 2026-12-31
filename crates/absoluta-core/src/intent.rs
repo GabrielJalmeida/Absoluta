@@ -29,6 +29,8 @@ pub enum ArgumentTypes {
     Printable,
     List,
     ListOrTable,
+    /// Scalar or nominal list, or a table.
+    AnyListOrTable,
     TextOrTable,
     Exact(Type),
 }
@@ -39,6 +41,7 @@ impl ArgumentTypes {
             Self::Printable => ty.is_printable(),
             Self::List => ty.list_element().is_some(),
             Self::ListOrTable => ty.list_element().is_some() || ty.table_schema().is_some(),
+            Self::AnyListOrTable => ty.element_type().is_some() || ty.table_schema().is_some(),
             Self::TextOrTable => ty == Type::Text || ty.table_schema().is_some(),
             Self::Exact(expected) => ty == expected,
         }
@@ -47,8 +50,16 @@ impl ArgumentTypes {
     pub(crate) fn accepts_table(self) -> bool {
         matches!(
             self,
-            Self::Printable | Self::ListOrTable | Self::TextOrTable | Self::Exact(Type::Table(_))
+            Self::Printable
+                | Self::ListOrTable
+                | Self::AnyListOrTable
+                | Self::TextOrTable
+                | Self::Exact(Type::Table(_))
         )
+    }
+
+    pub(crate) fn accepts_model_list(self) -> bool {
+        matches!(self, Self::AnyListOrTable)
     }
 
     /// Only a concrete expected list type can determine the element
@@ -124,7 +135,7 @@ static SHOW: BuiltinSpec = BuiltinSpec {
 static LEN: BuiltinSpec = BuiltinSpec {
     name: "len",
     parameters: &[ParameterSpec {
-        types: ArgumentTypes::ListOrTable,
+        types: ArgumentTypes::AnyListOrTable,
         diagnostic: "len expects a list or a table",
     }],
     result: Type::Int,

@@ -145,6 +145,15 @@ impl Type {
         }
     }
 
+    /// Exact element type for scalar and nominal lists.
+    pub fn element_type(self) -> Option<Self> {
+        match self {
+            Self::List(element) => Some(Self::from_scalar(element)),
+            Self::ModelList(model) => Some(Self::Model(model)),
+            _ => None,
+        }
+    }
+
     pub fn is_printable(self) -> bool {
         matches!(
             self,

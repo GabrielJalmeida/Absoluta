@@ -1,0 +1,96 @@
+# F6d.3a: transições puras de Produto, sem estado ou HTTP.
+# Cada função recebe um snapshot e devolve um novo snapshot ou um erro.
+
+model Produto:
+    int id
+    text nome
+    int quantidade
+
+fn validar(Produto produto) -> result Produto text:
+    if produto.id <= 0:
+        result Produto text resposta = fail("id deve ser positivo")
+        return resposta
+    if produto.nome == "":
+        result Produto text resposta = fail("nome nao pode ser vazio")
+        return resposta
+    if produto.quantidade < 0:
+        result Produto text resposta = fail("quantidade nao pode ser negativa")
+        return resposta
+    result Produto text resposta = ok(produto)
+    return resposta
+
+fn criar(list Produto produtos, Produto novo) -> result list Produto text:
+    result Produto text validacao = validar(novo)
+    if not is_ok(validacao):
+        result list Produto text resposta = fail(error(validacao))
+        return resposta
+    if len(produtos) >= 1000:
+        result list Produto text resposta = fail("capacidade maxima atingida")
+        return resposta
+    for produto in produtos:
+        if produto.id == novo.id:
+            result list Produto text resposta = fail("produto duplicado")
+            return resposta
+    produtos.add(novo)
+    result list Produto text resposta = ok(produtos)
+    return resposta
+
+fn atualizar(list Produto produtos, Produto atualizado) -> result list Produto text:
+    result Produto text validacao = validar(atualizado)
+    if not is_ok(validacao):
+        result list Produto text resposta = fail(error(validacao))
+        return resposta
+    indice = 0
+    for produto in produtos:
+        if produto.id == atualizado.id:
+            produtos[indice] = atualizado
+            result list Produto text resposta = ok(produtos)
+            return resposta
+        indice = indice + 1
+    result list Produto text resposta = fail("produto nao encontrado")
+    return resposta
+
+fn excluir(list Produto produtos, int id) -> result list Produto text:
+    if id <= 0:
+        result list Produto text resposta = fail("id deve ser positivo")
+        return resposta
+    indice = 0
+    for produto in produtos:
+        if produto.id == id:
+            produtos.remove(indice)
+            result list Produto text resposta = ok(produtos)
+            return resposta
+        indice = indice + 1
+    result list Produto text resposta = fail("produto nao encontrado")
+    return resposta
+
+fn consultar(list Produto produtos, int id) -> optional Produto:
+    for produto in produtos:
+        if produto.id == id:
+            optional Produto resposta = produto
+            return resposta
+    optional Produto resposta = none
+    return resposta
+
+fn listar(list Produto produtos) -> list Produto:
+    return produtos
+
+Produto caderno:
+    id: 1
+    nome: "Caderno"
+    quantidade: 4
+
+Produto caneta:
+    id: 2
+    nome: "Caneta"
+    quantidade: 10
+
+list Produto produtos = [caderno]
+result list Produto text criacao = criar(produtos, caneta)
+show is_ok(criacao)
+list Produto criados = value(criacao)
+show len(criados)
+show len(produtos)
+list Produto catalogo = listar(criados)
+for produto in catalogo:
+    show produto.nome
