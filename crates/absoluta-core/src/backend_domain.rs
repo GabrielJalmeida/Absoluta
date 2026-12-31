@@ -3,7 +3,6 @@
 
 use std::fmt;
 
-use crate::{CheckedFunction, CheckedProgram, RuntimeLimits};
 use crate::backend_compound::{
     CompoundContract, CompoundInvokeError, DataBudget, DataError, DataKind, DataReturnKind,
     DataValue, checkpoint,
@@ -12,6 +11,7 @@ use crate::backend_control::InvocationControl;
 use crate::backend_model::ModelValue;
 use crate::backend_usage::InvocationUsage;
 use crate::model_schema::ModelSchema;
+use crate::{CheckedFunction, CheckedProgram, RuntimeLimits};
 
 /// Nominal identity is the actual checked schema, not its program-local index
 /// or a structurally equal field list.
