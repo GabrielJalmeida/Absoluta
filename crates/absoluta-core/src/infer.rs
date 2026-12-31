@@ -4,7 +4,7 @@
 use std::collections::VecDeque;
 
 use crate::diag::{Diagnostic, DiagnosticCode};
-use crate::intent::{ArgumentTypes, Builtin, BuiltinResult};
+use crate::intent::ArgumentTypes;
 use crate::resolve::{
     AssignmentKind, ResolvedExpr, ResolvedExprKind, ResolvedProgram, ResolvedStmt,
     ResolvedStmtKind, SlotId,
@@ -487,53 +487,16 @@ impl Graph {
                 if args.len() != spec.parameters.len() {
                     return Err(signature_error(spec.arity_error(), span));
                 }
-                if callee.is_list_transition() {
-                    let list = self.expression(&args[0], frame, functions)?;
+                for (argument, parameter) in args.iter().zip(spec.parameters) {
+                    let arg = self.expression(argument, frame, functions)?;
                     self.require(
-                        list,
-                        LIST | MODEL_LIST,
-                        args[0].span,
-                        spec.parameters[0].diagnostic,
+                        arg,
+                        argument_domain(parameter.types),
+                        argument.span,
+                        parameter.diagnostic,
                     )?;
-                    match callee {
-                        Builtin::Append => {
-                            let item = self.expression(&args[1], frame, functions)?;
-                            self.element(list, item, args[1].span);
-                        }
-                        Builtin::Replace => {
-                            let index = self.expression(&args[1], frame, functions)?;
-                            self.require(index, INT, args[1].span, spec.parameters[1].diagnostic)?;
-                            let item = self.expression(&args[2], frame, functions)?;
-                            self.element(list, item, args[2].span);
-                        }
-                        Builtin::Remove => {
-                            let index = self.expression(&args[1], frame, functions)?;
-                            self.require(index, INT, args[1].span, spec.parameters[1].diagnostic)?;
-                        }
-                        _ => unreachable!(),
-                    }
-                    list
-                } else {
-                    for (argument, parameter) in args.iter().zip(spec.parameters) {
-                        let arg = self.expression(argument, frame, functions)?;
-                        self.require(
-                            arg,
-                            argument_domain(parameter.types),
-                            argument.span,
-                            parameter.diagnostic,
-                        )?;
-                    }
-                    match spec.result {
-                        BuiltinResult::Exact(result) => self.variable(domain(result)),
-                        BuiltinResult::FirstArgument => {
-                            return Err(Diagnostic::error(
-                                DiagnosticCode::InternalError,
-                                "invalid polymorphic builtin inference",
-                                Some(span),
-                            ));
-                        }
-                    }
                 }
+                self.variable(domain(spec.result))
             }
             ResolvedExprKind::FunctionCall { callee, args } => {
                 let function = functions.get(callee.index()).ok_or_else(|| {
@@ -729,6 +692,36 @@ impl Graph {
                     self.require(subscript, INT, index.span, "list index must be Int")?;
                     let item = self.expression(value, frame, functions)?;
                     self.element(target, item, value.span);
+                    false
+                }
+                ResolvedStmtKind::ListAction {
+                    slot,
+                    name_span,
+                    action,
+                    argument,
+                    ..
+                } => {
+                    let target = frame.slot(*slot, *name_span)?;
+                    self.require(
+                        target,
+                        LIST | MODEL_LIST,
+                        *name_span,
+                        "list action requires a list variable",
+                    )?;
+                    let argument_id = self.expression(argument, frame, functions)?;
+                    match action {
+                        crate::syntax::ListActionKind::Add => {
+                            self.element(target, argument_id, argument.span);
+                        }
+                        crate::syntax::ListActionKind::Remove => {
+                            self.require(
+                                argument_id,
+                                INT,
+                                argument.span,
+                                "list remove expects an Int index",
+                            )?;
+                        }
+                    }
                     false
                 }
                 ResolvedStmtKind::Call(expr) => {

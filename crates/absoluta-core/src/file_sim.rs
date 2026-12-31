@@ -178,7 +178,9 @@ fn collect_origins(statements: &[CheckedStmt], slots: &mut [PathOrigin]) {
                     origin.assign(value);
                 }
             }
-            CheckedStmtKind::Ask { slot, .. } | CheckedStmtKind::IndexAssignment { slot, .. } => {
+            CheckedStmtKind::Ask { slot, .. }
+            | CheckedStmtKind::IndexAssignment { slot, .. }
+            | CheckedStmtKind::ListAction { slot, .. } => {
                 if let Some(origin) = origin_mut(slots, *slot) {
                     *origin = PathOrigin::Dynamic;
                 }

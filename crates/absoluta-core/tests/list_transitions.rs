@@ -66,24 +66,20 @@ fn output_with_limits(text: &str, limits: RuntimeLimits) -> Result<String, Diagn
 #[test]
 fn scalar_transitions_are_immutable_and_len_preserves_existing_lists() {
     let source = "numeros = [10, 20]\n\
-        adicionados = append(numeros, 30)\n\
-        substituidos = replace(adicionados, 1, 99)\n\
-        removidos = remove(substituidos, 0)\n\
+        copia = numeros\n\
+        numeros.add(30)\n\
+        numeros[1] = 99\n\
+        numeros.remove(0)\n\
         show numeros\n\
-        show adicionados\n\
-        show substituidos\n\
-        show removidos\n\
+        show copia\n\
         show len(numeros)\n\
-        show len(removidos)";
-    assert_eq!(
-        output(source).unwrap(),
-        "[10, 20]\n[10, 20, 30]\n[10, 99, 30]\n[99, 30]\n2\n2\n"
-    );
+        show len(copia)";
+    assert_eq!(output(source).unwrap(), "[99, 30]\n[10, 20]\n2\n2\n");
 }
 
 #[test]
 fn inferred_scalar_function_preserves_list_type_through_transitions() {
-    let source = "fn transformar(valores):\n    return remove(replace(append(valores, 30), 0, 99), 1)\n\
+    let source = "fn transformar(valores):\n    valores.add(30)\n    valores[0] = 99\n    valores.remove(1)\n    return valores\n\
         resultado = transformar([10, 20])\n\
         show resultado\n\
         show len(resultado)";
@@ -91,33 +87,78 @@ fn inferred_scalar_function_preserves_list_type_through_transitions() {
 }
 
 #[test]
-fn nominal_transitions_return_new_exact_lists_without_mutating_original() {
+fn nominal_actions_keep_exact_identity_and_previous_copy() {
     let source = format!(
         "{PREFIX}\
-        list Produto adicionados = append(produtos, p2)\n\
+        fn copiar(list Produto valores) -> list Produto:\n    return valores\n\
+        list Produto copia = copiar(produtos)\n\
+        produtos.add(p2)\n\
         Produto substituto:\n    id: 9\n    nome: \"Z\"\n    quantidade: 8\n\
-        list Produto substituidos = replace(adicionados, 0, substituto)\n\
-        list Produto removidos = remove(substituidos, 1)\n\
+        produtos[0] = substituto\n\
+        produtos.remove(1)\n\
+        show len(copia)\n\
         show len(produtos)\n\
-        show len(adicionados)\n\
-        show len(removidos)\n\
-        for produto in produtos:\n    show produto.id\n\
-        for produto in substituidos:\n    show produto.id\n\
-        for produto in removidos:\n    show produto.nome"
+        for produto in copia:\n    show produto.id\n\
+        for produto in produtos:\n    show produto.nome"
     );
-    assert_eq!(output(&source).unwrap(), "1\n2\n1\n1\n9\n2\nZ\n");
+    assert_eq!(output(&source).unwrap(), "1\n1\n1\nZ\n");
 }
 
 #[test]
-fn transition_names_are_pure_builtins_and_reserved() {
-    for name in ["append", "replace", "remove"] {
-        let builtin = Builtin::lookup(name).unwrap();
-        assert!(builtin.is_list_transition());
-        assert!(builtin.spec().effects.is_empty());
-        assert!(checked(&format!("fn {name}(int n) -> int:\n    n")).is_err());
+fn homologated_actions_work_for_parameter_and_local() {
+    let source = format!(
+        "{PREFIX}\
+        fn transformar(list Produto produtos, Produto novo) -> list Produto:\n    produtos.add(novo)\n    produtos[0] = novo\n    produtos.remove(1)\n    return produtos\n\
+        list Produto resultado = transformar(produtos, p2)\n\
+        show len(produtos)\n\
+        for produto in produtos:\n    show produto.id\n\
+        show len(resultado)\n\
+        for produto in resultado:\n    show produto.nome\n\
+        produtos.add(p2)\n\
+        produtos[0] = p2\n\
+        produtos.remove(0)\n\
+        show len(produtos)\n\
+        for produto in produtos:\n    show produto.id"
+    );
+    assert_eq!(output(&source).unwrap(), "1\n1\n1\nB\n1\n2\n");
+}
+
+#[test]
+fn list_actions_are_statement_only_and_old_forms_are_rejected() {
+    for name in ["add", "remove", "append", "replace"] {
+        assert!(
+            Builtin::lookup(name).is_none(),
+            "{name} must not be a builtin"
+        );
+    }
+    for tail in [
+        "append(produtos, p2)",
+        "add(produtos, p2)",
+        "remove(produtos, 0)",
+        "produtos = add(produtos, p2)",
+        "produtos = remove(produtos, 0)",
+        "list Produto x = add(produtos, p2)",
+        "produtos.append(p2)",
+        "produtos.replace(p1, p2)",
+        "produtos.replace(0, p2)",
+        "x = produtos.add(p2)",
+        "show produtos.add(p2)",
+        "produtos.add(p2).add(p1)",
+        "produtos.add(p2) = p1",
+        "produtos.add()",
+        "produtos.add(p2, p1)",
+        "produtos.remove()",
+        "produtos.remove(0, p2)",
+        "fn f(list Produto valores) -> list Produto:\n    return valores.add(p2)",
+        "fn listar(list Produto valores) -> list Produto:\n    return valores\nlistar(produtos).add(p2)",
+    ] {
+        assert!(
+            checked(&format!("{PREFIX}{tail}")).is_err(),
+            "accepted {tail}"
+        );
     }
     let program = checked(&format!(
-        "{PREFIX}list Produto adicionados = append(produtos, p2)\nshow len(adicionados)"
+        "{PREFIX}produtos.add(p2)\nprodutos.remove(0)\nshow len(produtos)"
     ))
     .unwrap();
     let requirements = analyze_effects(&program).unwrap();
@@ -129,20 +170,38 @@ fn transition_names_are_pure_builtins_and_reserved() {
 }
 
 #[test]
+fn model_fields_named_add_and_remove_do_not_collide() {
+    let source = "model Registro:\n    int add\n    int remove\n    list int codigos\n\
+        Registro registro:\n    add: 7\n    remove: 8\n    codigos: [1, 2]\n\
+        show registro.add\nshow registro.remove\nshow len(registro.codigos)";
+    assert_eq!(output(source).unwrap(), "7\n8\n2\n");
+    for tail in [
+        "registro.add(1)",
+        "registro.remove(0)",
+        "registro.codigos.add(3)",
+    ] {
+        assert!(
+            checked(&format!("{source}\n{tail}")).is_err(),
+            "accepted {tail}"
+        );
+    }
+}
+
+#[test]
 fn exact_item_and_index_types_fail_closed() {
     for tail in [
-        "list Produto x = append(produtos, pedido)",
-        "list Produto x = append(produtos, 1)",
-        "list Produto x = replace(produtos, true, p2)",
-        "list Produto x = replace(produtos, 0, pedido)",
-        "list Produto x = remove(produtos, \"0\")",
-        "numeros = [1]\nx = append(numeros, \"2\")",
-        "numeros = [1]\nx = replace(numeros, 0.0, 2)",
-        "x = append(1, 2)",
+        "produtos.add(pedido)",
+        "produtos.add(1)",
+        "produtos[true] = p2",
+        "produtos[0] = pedido",
+        "produtos.remove(\"0\")",
+        "numeros = [1]\nnumeros.add(\"2\")",
+        "numeros = [1]\nnumeros[0.0] = 2",
+        "numero = 1\nnumero.add(2)",
+        "numero = 1\nnumero.remove(0)",
         "x = len(p1)",
-        "x = append(produtos)",
-        "x = replace(produtos, 0)",
-        "x = remove(produtos, 0, p2)",
+        "read dados from: \"dados.csv\" columns:\n    text id\ndados.add(\"x\")",
+        "read dados from: \"dados.csv\" columns:\n    text id\ndados.remove(0)",
     ] {
         assert!(
             checked(&format!("{PREFIX}{tail}")).is_err(),
@@ -154,10 +213,10 @@ fn exact_item_and_index_types_fail_closed() {
 #[test]
 fn invalid_indexes_are_controlled_and_original_remains_usable() {
     for tail in [
-        "list Produto x = replace(produtos, -1, p2)",
-        "list Produto x = replace(produtos, 1, p2)",
-        "list Produto x = remove(produtos, -1)",
-        "list Produto x = remove(produtos, 1)",
+        "produtos[-1] = p2",
+        "produtos[1] = p2",
+        "produtos.remove(-1)",
+        "produtos.remove(1)",
     ] {
         let error = output(&format!("{PREFIX}{tail}")).unwrap_err();
         assert_eq!(error.code, DiagnosticCode::IndexOutOfBounds, "{tail}");
@@ -169,8 +228,8 @@ fn invalid_indexes_are_controlled_and_original_remains_usable() {
 }
 
 #[test]
-fn append_enforces_size_and_cumulative_list_limits() {
-    let source = "numeros = [1, 2]\nshow append(numeros, 3)";
+fn add_enforces_size_and_cumulative_list_limits() {
+    let source = "numeros = [1, 2]\nnumeros.add(3)\nshow len(numeros)";
     let size = RuntimeLimits {
         max_list_items: 2,
         ..RuntimeLimits::default()
@@ -180,10 +239,10 @@ fn append_enforces_size_and_cumulative_list_limits() {
         DiagnosticCode::RuntimeLimit
     );
 
-    // The literal charges two items, evaluating the variable charges its
-    // two-item copy, and append charges the one genuinely new slot.
+    // The literal charges two items and add charges the one genuinely new
+    // slot. The statement does not copy the receiver merely to update it.
     let cumulative = RuntimeLimits {
-        max_total_list_items: 4,
+        max_total_list_items: 2,
         ..RuntimeLimits::default()
     };
     assert_eq!(
@@ -191,13 +250,10 @@ fn append_enforces_size_and_cumulative_list_limits() {
         DiagnosticCode::RuntimeLimit
     );
     let cumulative = RuntimeLimits {
-        max_total_list_items: 5,
+        max_total_list_items: 3,
         ..RuntimeLimits::default()
     };
-    assert_eq!(
-        output_with_limits(source, cumulative).unwrap(),
-        "[1, 2, 3]\n"
-    );
+    assert_eq!(output_with_limits(source, cumulative).unwrap(), "3\n");
 }
 
 #[test]

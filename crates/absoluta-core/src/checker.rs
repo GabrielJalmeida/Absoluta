@@ -1,7 +1,7 @@
 use crate::diag::{Diagnostic, DiagnosticCode};
 use crate::float::FiniteFloat;
 use crate::infer::{Signature, infer_signatures};
-use crate::intent::{ArgumentTypes, Builtin, BuiltinResult};
+use crate::intent::Builtin;
 use crate::lower::{LoweredExpr, LoweredExprKind};
 use crate::resolve::{
     AssignmentKind, FunctionId, ResolvedClassify, ResolvedExpr, ResolvedExprKind, ResolvedProgram,
@@ -305,6 +305,14 @@ pub enum CheckedStmtKind {
         name_span: Span,
         index: Box<CheckedExpr>,
         value: CheckedExpr,
+    },
+
+    ListAction {
+        slot: SlotId,
+        name_span: Span,
+        action: crate::syntax::ListActionKind,
+        action_span: Span,
+        argument: CheckedExpr,
     },
 
     Call(CheckedExpr),
@@ -774,9 +782,6 @@ impl TypeChecker<'_> {
                 value,
             } => {
                 let target_type = self.slot_type(slot, name_span)?;
-                if matches!(target_type, Type::ModelList(_)) {
-                    return Err(type_error("model list elements are immutable", name_span));
-                }
                 let element = indexed_element_type(target_type, name_span)?;
                 let index = self.check_index(*index)?;
                 let value = self.expression(value)?;
@@ -797,6 +802,46 @@ impl TypeChecker<'_> {
                     name_span,
                     index: Box::new(index),
                     value,
+                }
+            }
+
+            ResolvedStmtKind::ListAction {
+                slot,
+                name_span,
+                action,
+                action_span,
+                argument,
+            } => {
+                let target_type = self.slot_type(slot, name_span)?;
+                let element = target_type
+                    .element_type()
+                    .ok_or_else(|| type_error("list action requires a list variable", name_span))?;
+                let argument = self.expression(argument)?;
+                match action {
+                    crate::syntax::ListActionKind::Add if argument.ty != element => {
+                        return Err(type_error(
+                            format!(
+                                "cannot add {} to list of {}",
+                                argument.ty.as_str(),
+                                element.as_str()
+                            ),
+                            argument.span,
+                        ));
+                    }
+                    crate::syntax::ListActionKind::Remove if argument.ty != Type::Int => {
+                        return Err(type_error(
+                            "list remove expects an Int index",
+                            argument.span,
+                        ));
+                    }
+                    _ => {}
+                }
+                CheckedStmtKind::ListAction {
+                    slot,
+                    name_span,
+                    action,
+                    action_span,
+                    argument,
                 }
             }
 
@@ -966,11 +1011,7 @@ impl TypeChecker<'_> {
         let supported = matches!(
             &value.kind,
             CheckedExprKind::FunctionCall { .. } | CheckedExprKind::WrapperAccess(_)
-        ) || (binding.list
-            && matches!(
-                &value.kind,
-                CheckedExprKind::Call { callee, .. } if callee.is_list_transition()
-            ));
+        );
         if !supported || value.ty != ty {
             return Err(type_error(
                 "model binding requires a function returning the exact model type",
@@ -1332,40 +1373,7 @@ impl TypeChecker<'_> {
             }
         }
 
-        let result = match spec.result {
-            BuiltinResult::Exact(result) => result,
-            BuiltinResult::FirstArgument => {
-                let first = args.first().ok_or_else(|| {
-                    internal_error("missing list transition argument", Some(span))
-                })?;
-                let element = first.ty.element_type().ok_or_else(|| {
-                    Diagnostic::error(
-                        DiagnosticCode::InvalidSignature,
-                        spec.parameters[0].diagnostic,
-                        Some(first.span),
-                    )
-                })?;
-                for (argument, parameter) in args.iter().zip(spec.parameters) {
-                    if parameter.types == ArgumentTypes::ElementOfFirstList
-                        && argument.ty != element
-                    {
-                        return Err(Diagnostic::error(
-                            DiagnosticCode::InvalidSignature,
-                            format!(
-                                "{} expects item {}, got {}",
-                                spec.name,
-                                element.as_str(),
-                                argument.ty.as_str()
-                            ),
-                            Some(argument.span),
-                        ));
-                    }
-                }
-                first.ty
-            }
-        };
-
-        Ok((CheckedExprKind::Call { callee, args }, result))
+        Ok((CheckedExprKind::Call { callee, args }, spec.result))
     }
 
     // Pratt parsing can create a long left-associative spine without

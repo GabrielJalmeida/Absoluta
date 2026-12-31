@@ -312,6 +312,9 @@ where
                 self.expression(index, condition)?;
                 self.expression(value, condition)?;
             }
+            CheckedStmtKind::ListAction { argument, .. } => {
+                self.expression(argument, condition)?;
+            }
             CheckedStmtKind::For { iterable, body, .. } => {
                 self.expression(iterable, condition)?;
                 return self.block(body, Condition::May);

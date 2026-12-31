@@ -31,7 +31,8 @@ fn criar(list Produto produtos, Produto novo) -> result list Produto text:
         if produto.id == novo.id:
             result list Produto text resposta = fail("produto duplicado")
             return resposta
-    result list Produto text resposta = ok(append(produtos, novo))
+    produtos.add(novo)
+    result list Produto text resposta = ok(produtos)
     return resposta
 
 fn atualizar(list Produto produtos, Produto atualizado) -> result list Produto text:
@@ -42,7 +43,8 @@ fn atualizar(list Produto produtos, Produto atualizado) -> result list Produto t
     indice = 0
     for produto in produtos:
         if produto.id == atualizado.id:
-            result list Produto text resposta = ok(replace(produtos, indice, atualizado))
+            produtos[indice] = atualizado
+            result list Produto text resposta = ok(produtos)
             return resposta
         indice = indice + 1
     result list Produto text resposta = fail("produto nao encontrado")
@@ -55,7 +57,8 @@ fn excluir(list Produto produtos, int id) -> result list Produto text:
     indice = 0
     for produto in produtos:
         if produto.id == id:
-            result list Produto text resposta = ok(remove(produtos, indice))
+            produtos.remove(indice)
+            result list Produto text resposta = ok(produtos)
             return resposta
         indice = indice + 1
     result list Produto text resposta = fail("produto nao encontrado")
