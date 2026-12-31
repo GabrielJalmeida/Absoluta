@@ -161,6 +161,44 @@ pub enum SignatureAnnotation {
     Data(TypeAnnotation),
     Model { name: String, span: Span },
     ModelList { name: String, span: Span },
+    Wrapper(NominalWrapperAnnotation),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NominalWrapperAnnotation {
+    pub optional: bool,
+    pub list: bool,
+    pub model: String,
+    pub span: Span,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum NominalWrapperInit<T> {
+    None,
+    PresentOrReturned(T),
+    Success(T),
+    Failure(T),
+    Returned(T),
+}
+
+impl<T> NominalWrapperInit<T> {
+    pub fn map<U>(self, map: impl FnOnce(T) -> U) -> NominalWrapperInit<U> {
+        match self {
+            Self::None => NominalWrapperInit::None,
+            Self::PresentOrReturned(value) => NominalWrapperInit::PresentOrReturned(map(value)),
+            Self::Success(value) => NominalWrapperInit::Success(map(value)),
+            Self::Failure(value) => NominalWrapperInit::Failure(map(value)),
+            Self::Returned(value) => NominalWrapperInit::Returned(map(value)),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct NominalWrapperBinding<T> {
+    pub kind: NominalWrapperAnnotation,
+    pub name: String,
+    pub name_span: Span,
+    pub init: NominalWrapperInit<T>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -307,6 +345,7 @@ pub enum StmtKind {
         prompt: Option<Box<Expr>>,
     },
     WrapperBinding(Box<WrapperBinding<Expr>>),
+    NominalWrapperBinding(Box<NominalWrapperBinding<Expr>>),
     Use(String),
     Model(Box<ModelDecl>),
     ModelBinding(Box<ModelBinding<Expr>>),

@@ -16,7 +16,9 @@ use crate::table::{
 };
 use crate::table_runtime::{TableLimits, TableRuntime, TableRuntimeError};
 use crate::types::Type;
-use crate::value::{ListValue, RuntimeModel, RuntimeModelList, RuntimeTable, Value};
+use crate::value::{
+    ListValue, RuntimeModel, RuntimeModelList, RuntimeTable, RuntimeWrapper, Value,
+};
 
 // Hard ceilings protect the native evaluator stack even when the host
 // supplies unusually large limits. The descent budget is shared by
@@ -455,21 +457,10 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         for (index, argument) in arguments.into_iter().enumerate() {
             self.step(span)?;
             match &argument {
-                Value::Model(model) if input == RootInput::Domain => {
-                    let Type::Model(id) = argument.ty() else {
-                        return Err(internal_error("invalid domain model", span));
-                    };
-                    self.charge_root_model(model, id, span)?;
-                }
-                Value::ModelList(list) if input == RootInput::Domain => {
-                    self.charge_root_list(list.items().len(), span)?;
-                    for item in list.items() {
-                        self.step(span)?;
-                        let Value::Model(model) = item else {
-                            return Err(internal_error("invalid domain model list", span));
-                        };
-                        self.charge_root_model(model, list.schema(), span)?;
-                    }
+                Value::Model(_) | Value::ModelList(_) | Value::Wrapper(_)
+                    if input == RootInput::Domain =>
+                {
+                    self.charge_root_nominal(&argument, span)?;
                 }
                 _ => self.charge_root_data(&argument, input != RootInput::Scalar, span)?,
             }
@@ -515,6 +506,43 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 Ok(())
             }
             _ => Err(internal_error("unsupported invocation argument", span)),
+        }
+    }
+
+    fn charge_root_nominal(&mut self, value: &Value, span: Span) -> Result<(), Diagnostic> {
+        match value {
+            Value::Model(model) => {
+                let Type::Model(id) = value.ty() else {
+                    return Err(internal_error("invalid domain model", span));
+                };
+                self.charge_root_model(model, id, span)
+            }
+            Value::ModelList(list) => {
+                self.charge_root_list(list.items().len(), span)?;
+                for item in list.items() {
+                    self.step(span)?;
+                    let Value::Model(model) = item else {
+                        return Err(internal_error("invalid domain model list", span));
+                    };
+                    self.charge_root_model(model, list.schema(), span)?;
+                }
+                Ok(())
+            }
+            Value::Wrapper(wrapper) => {
+                if let Some(payload) = wrapper.payload() {
+                    self.step(span)?;
+                    match payload {
+                        Value::Model(_) | Value::ModelList(_) => {
+                            self.charge_root_nominal(payload, span)
+                        }
+                        Value::Text(_) => self.charge_root_data(payload, false, span),
+                        _ => Err(internal_error("invalid nominal wrapper payload", span)),
+                    }
+                } else {
+                    Ok(())
+                }
+            }
+            _ => Err(internal_error("invalid nominal argument", span)),
         }
     }
 
@@ -573,6 +601,39 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                     None => Value::Unit,
                 };
                 return Ok(Flow::Return(value));
+            }
+            CheckedStmtKind::NominalWrapperBinding(binding) => {
+                use crate::syntax::NominalWrapperInit;
+                let span = statement.span;
+                let value = match &binding.init {
+                    NominalWrapperInit::Returned(value) => self.expression(value, depth)?,
+                    init => {
+                        let (active, payload) = match init {
+                            NominalWrapperInit::None => (false, None),
+                            NominalWrapperInit::Success(value)
+                            | NominalWrapperInit::PresentOrReturned(value) => {
+                                (true, Some(self.expression(value, depth)?))
+                            }
+                            NominalWrapperInit::Failure(value) => {
+                                (false, Some(self.expression(value, depth)?))
+                            }
+                            NominalWrapperInit::Returned(_) => {
+                                return Err(internal_error("invalid wrapper initializer", span));
+                            }
+                        };
+                        Value::Wrapper(Box::new(RuntimeWrapper::new(
+                            binding.kind,
+                            active,
+                            payload,
+                            span,
+                        )?))
+                    }
+                };
+                if value.ty() != binding.kind.ty() {
+                    return Err(internal_error("invalid wrapper binding", span));
+                }
+                self.control.checkpoint(span)?;
+                self.store_slot(binding.slot, AssignmentKind::Create, span, value)?;
             }
             CheckedStmtKind::WrapperBinding(binding) => {
                 let payload = binding
@@ -1034,6 +1095,9 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                     Some((binding.slot, Type::Model(binding.model)))
                 }
                 CheckedStmtKind::ModelValueBinding(binding) => Some((binding.slot, binding.ty)),
+                CheckedStmtKind::NominalWrapperBinding(binding) => {
+                    Some((binding.slot, binding.kind.ty()))
+                }
                 CheckedStmtKind::ModelListBinding(binding) => {
                     Some((binding.slot, Type::ModelList(binding.model)))
                 }
@@ -1138,6 +1202,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             CheckedExprKind::Index { target, index } => self.read_index(target, index, depth)?,
 
             CheckedExprKind::ModelField(projection) => self.read_model_field(projection, span)?,
+            CheckedExprKind::WrapperAccess(access) => self.read_wrapper(access, span)?,
             CheckedExprKind::GuardedSlot(guard) => {
                 let Value::Bool(active) = self.read_slot(guard.flag, span)? else {
                     return Err(internal_error("invalid wrapper flag", span));
@@ -1793,7 +1858,15 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         // Model parameters are now owned by the completed frame. Preserve
         // cooperative cleanup between fields before publishing the return.
         for (ty, slot) in function.parameter_types().iter().zip(&mut finished_slots) {
-            if matches!(ty, Type::Model(_) | Type::ModelList(_)) {
+            if matches!(
+                ty,
+                Type::Model(_)
+                    | Type::ModelList(_)
+                    | Type::OptionalModel(_)
+                    | Type::OptionalModelList(_)
+                    | Type::ResultModel(_)
+                    | Type::ResultModelList(_)
+            ) {
                 let value = slot
                     .take()
                     .ok_or_else(|| internal_error("invalid nominal parameter slot", span))?;
@@ -1824,6 +1897,18 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                     for field in (*model).into_fields() {
                         self.control.checkpoint(span)?;
                         drop(field);
+                    }
+                }
+            }
+            Value::Wrapper(wrapper) => {
+                if let Some(payload) = wrapper.into_payload() {
+                    self.control.checkpoint(span)?;
+                    match payload {
+                        Value::Model(_) | Value::ModelList(_) => {
+                            self.release_nominal(payload, span)?
+                        }
+                        Value::Text(_) => drop(payload),
+                        _ => return Err(internal_error("invalid wrapper cleanup payload", span)),
                     }
                 }
             }
@@ -2010,6 +2095,43 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         )
     }
 
+    fn read_wrapper(
+        &mut self,
+        access: &crate::resolve::WrapperAccess,
+        span: Span,
+    ) -> Result<Value, Diagnostic> {
+        use crate::resolve::WrapperInspection;
+        let Some(Value::Wrapper(wrapper)) =
+            self.slots.get(access.slot.index()).and_then(Option::as_ref)
+        else {
+            return Err(internal_error("invalid wrapper slot", span));
+        };
+        if wrapper.kind() != access.kind {
+            return Err(internal_error("invalid wrapper kind", span));
+        }
+        if access.inspection == WrapperInspection::Active {
+            return Ok(Value::Bool(wrapper.active()));
+        }
+        if wrapper.active() != (access.inspection == WrapperInspection::Success) {
+            return Err(Diagnostic::error(
+                DiagnosticCode::InvalidInput,
+                "optional/result payload is not available",
+                Some(span),
+            ));
+        }
+        let payload = wrapper
+            .payload()
+            .ok_or_else(|| internal_error("missing active wrapper payload", span))?;
+        Self::copy_value(
+            payload,
+            self.limits,
+            &mut self.budget,
+            &mut self.tables,
+            &mut self.control,
+            span,
+        )
+    }
+
     fn read_slot(&mut self, slot: SlotId, span: Span) -> Result<Value, Diagnostic> {
         let value = self
             .slots
@@ -2121,6 +2243,28 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 control.checkpoint(span)?;
                 Ok(Value::ModelList(Box::new(list)))
             }
+            Value::Wrapper(wrapper) => {
+                control.checkpoint(span)?;
+                let payload = if let Some(payload) = wrapper.payload() {
+                    charge(
+                        &mut budget.steps,
+                        1,
+                        "runtime execution step limit exceeded",
+                        span,
+                    )?;
+                    Some(Self::copy_value(
+                        payload, limits, budget, tables, control, span,
+                    )?)
+                } else {
+                    None
+                };
+                Ok(Value::Wrapper(Box::new(RuntimeWrapper::new(
+                    wrapper.kind(),
+                    wrapper.active(),
+                    payload,
+                    span,
+                )?)))
+            }
             Value::Unit => Err(internal_error("invalid Unit variable", span)),
             Value::Model(model) => {
                 let model = model.copy_with(
@@ -2205,7 +2349,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 )?;
                 return self.host.write(&text, span);
             }
-            Value::Unit | Value::Model(_) | Value::ModelList(_) => {
+            Value::Unit | Value::Model(_) | Value::ModelList(_) | Value::Wrapper(_) => {
                 return Err(internal_error("cannot display non-printable value", span));
             }
         };

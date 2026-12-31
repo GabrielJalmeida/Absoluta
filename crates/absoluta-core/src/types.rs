@@ -3,6 +3,43 @@ use crate::syntax::{BinaryOp, ScalarType, TypeAnnotation, UnaryOp};
 use crate::table::SchemaId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NominalPayload {
+    Model(ModelId),
+    List(ModelId),
+}
+impl NominalPayload {
+    pub fn ty(self) -> Type {
+        match self {
+            Self::Model(id) => Type::Model(id),
+            Self::List(id) => Type::ModelList(id),
+        }
+    }
+}
+
+/// Only the approved non-recursive compound wrappers; failure is text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NominalWrapper {
+    Optional(NominalPayload),
+    Result(NominalPayload),
+}
+impl NominalWrapper {
+    pub fn ty(self) -> Type {
+        match self {
+            Self::Optional(NominalPayload::Model(id)) => Type::OptionalModel(id),
+            Self::Optional(NominalPayload::List(id)) => Type::OptionalModelList(id),
+            Self::Result(NominalPayload::Model(id)) => Type::ResultModel(id),
+            Self::Result(NominalPayload::List(id)) => Type::ResultModelList(id),
+        }
+    }
+
+    pub fn success(self) -> NominalPayload {
+        match self {
+            Self::Optional(payload) | Self::Result(payload) => payload,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Type {
     Int,
     Float,
@@ -14,6 +51,10 @@ pub enum Type {
     Document,
     Model(ModelId),
     ModelList(ModelId),
+    OptionalModel(ModelId),
+    OptionalModelList(ModelId),
+    ResultModel(ModelId),
+    ResultModelList(ModelId),
 }
 
 impl Type {
@@ -46,6 +87,19 @@ impl Type {
             Self::Document => "Document",
             Self::Model(_) => "Model",
             Self::ModelList(_) => "List<Model>",
+            Self::OptionalModel(_) | Self::OptionalModelList(_) => "Optional",
+            Self::ResultModel(_) | Self::ResultModelList(_) => "Result",
+        }
+    }
+
+    /// Keep the checked type tag compact: no nested discriminants in Type.
+    pub fn nominal_wrapper(self) -> Option<NominalWrapper> {
+        match self {
+            Self::OptionalModel(id) => Some(NominalWrapper::Optional(NominalPayload::Model(id))),
+            Self::OptionalModelList(id) => Some(NominalWrapper::Optional(NominalPayload::List(id))),
+            Self::ResultModel(id) => Some(NominalWrapper::Result(NominalPayload::Model(id))),
+            Self::ResultModelList(id) => Some(NominalWrapper::Result(NominalPayload::List(id))),
+            _ => None,
         }
     }
 
@@ -152,6 +206,10 @@ impl Type {
                             | Self::Document
                             | Self::Model(_)
                             | Self::ModelList(_)
+                            | Self::OptionalModel(_)
+                            | Self::OptionalModelList(_)
+                            | Self::ResultModel(_)
+                            | Self::ResultModelList(_)
                     ) =>
             {
                 Some(Self::Bool)

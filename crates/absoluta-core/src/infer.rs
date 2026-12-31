@@ -38,6 +38,7 @@ const DOCUMENT: Domain = 1 << 10;
 // checked sequentially, and the bit is never a candidate for inference.
 const MODEL: Domain = 1 << 11;
 const MODEL_LIST: Domain = 1 << 12;
+const WRAPPER: Domain = 1 << 13;
 
 fn domain(ty: Type) -> Domain {
     match ty {
@@ -51,6 +52,10 @@ fn domain(ty: Type) -> Domain {
         Type::Document => DOCUMENT,
         Type::Model(_) => MODEL,
         Type::ModelList(_) => MODEL_LIST,
+        Type::OptionalModel(_)
+        | Type::OptionalModelList(_)
+        | Type::ResultModel(_)
+        | Type::ResultModelList(_) => WRAPPER,
     }
 }
 
@@ -88,6 +93,7 @@ fn signature_type(annotation: Option<Type>, mask: Domain) -> Option<Type> {
     match annotation {
         Some(ty @ Type::Model(_)) if mask == MODEL => Some(ty),
         Some(ty @ Type::ModelList(_)) if mask == MODEL_LIST => Some(ty),
+        Some(ty) if ty.nominal_wrapper().is_some() && mask == WRAPPER => Some(ty),
         _ => unique_type(mask),
     }
 }
@@ -166,9 +172,9 @@ impl Graph {
 
     fn frame(&mut self, slot_count: usize, result: Option<Var>) -> Frame {
         let mask = if result.is_none() {
-            VALUE | TABLE | DOCUMENT | MODEL | MODEL_LIST
+            VALUE | TABLE | DOCUMENT | MODEL | MODEL_LIST | WRAPPER
         } else {
-            VALUE | MODEL | MODEL_LIST
+            VALUE | MODEL | MODEL_LIST | WRAPPER
         };
         Frame {
             slots: (0..slot_count).map(|_| self.variable(mask)).collect(),
@@ -422,6 +428,11 @@ impl Graph {
                 self.require(model, MODEL, span, "invalid model projection")?;
                 self.variable(domain(projection.ty))
             }
+            ResolvedExprKind::WrapperAccess(access) => {
+                let slot = frame.slot(access.slot, span)?;
+                self.require(slot, WRAPPER, span, "invalid nominal wrapper inspection")?;
+                self.variable(domain(access.ty))
+            }
             ResolvedExprKind::GuardedSlot(guard) => {
                 let flag = frame.slot(guard.flag, span)?;
                 self.require(flag, BOOL, span, "invalid wrapper flag")?;
@@ -549,6 +560,31 @@ impl Graph {
                         *name_span,
                         "ask requires a compatible scalar variable",
                     )?;
+                    false
+                }
+                ResolvedStmtKind::NominalWrapperBinding(binding) => {
+                    use crate::syntax::NominalWrapperInit;
+                    let target = frame.slot(binding.slot, stmt.span)?;
+                    self.require(target, WRAPPER, stmt.span, "invalid nominal wrapper slot")?;
+                    let success = domain(binding.kind.success().ty());
+                    let initializer = match &binding.init {
+                        NominalWrapperInit::None => None,
+                        NominalWrapperInit::PresentOrReturned(value) => {
+                            Some((value, success | WRAPPER))
+                        }
+                        NominalWrapperInit::Success(value) => Some((value, success)),
+                        NominalWrapperInit::Failure(value) => Some((value, TEXT)),
+                        NominalWrapperInit::Returned(value) => Some((value, WRAPPER)),
+                    };
+                    if let Some((value, allowed)) = initializer {
+                        let actual = self.expression(value, frame, functions)?;
+                        self.require(
+                            actual,
+                            allowed,
+                            value.span,
+                            "nominal wrapper initializer mismatch",
+                        )?;
+                    }
                     false
                 }
                 ResolvedStmtKind::WrapperBinding(binding) => {
@@ -704,7 +740,7 @@ impl Graph {
                         let id = self.expression(value, frame, functions)?;
                         self.require(
                             id,
-                            VALUE | MODEL | MODEL_LIST,
+                            VALUE | MODEL | MODEL_LIST | WRAPPER,
                             value.span,
                             "return expression must produce a value",
                         )?;

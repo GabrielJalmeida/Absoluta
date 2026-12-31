@@ -26,7 +26,11 @@ impl ScalarKind {
             | Type::Table(_)
             | Type::Document
             | Type::Model(_)
-            | Type::ModelList(_) => None,
+            | Type::ModelList(_)
+            | Type::OptionalModel(_)
+            | Type::OptionalModelList(_)
+            | Type::ResultModel(_)
+            | Type::ResultModelList(_) => None,
         }
     }
 }
@@ -98,7 +102,8 @@ impl TryFrom<Value> for ScalarValue {
             | Value::Table(_)
             | Value::Document(_)
             | Value::Model(_)
-            | Value::ModelList(_) => Err(ContractError::NonScalarValue),
+            | Value::ModelList(_)
+            | Value::Wrapper(_) => Err(ContractError::NonScalarValue),
         }
     }
 }

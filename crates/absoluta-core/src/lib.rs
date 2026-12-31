@@ -81,8 +81,9 @@ pub use source::{FileId, MAX_SOURCE_BYTES, Position, SourceError, SourceFile, Sp
 pub use syntax::{
     BinaryOp, CallStyle, ColumnDecl, DocumentView, Expr, ExprKind, FunctionDecl, ModelBinding,
     ModelDecl, ModelFieldAccess, ModelFieldDecl, ModelListBinding, ModelValueBinding,
-    NamedArgument, Parameter, Program, ScalarType, SignatureAnnotation, Stmt, StmtKind, TextPart,
-    TypeAnnotation, UnaryOp, WrapperBinding, WrapperType,
+    NamedArgument, NominalWrapperAnnotation, NominalWrapperBinding, NominalWrapperInit, Parameter,
+    Program, ScalarType, SignatureAnnotation, Stmt, StmtKind, TextPart, TypeAnnotation, UnaryOp,
+    WrapperBinding, WrapperType,
 };
 pub use table::SchemaId;
 pub use token::{Token, TokenKind};
