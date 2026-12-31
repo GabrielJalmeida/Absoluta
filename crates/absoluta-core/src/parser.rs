@@ -4,9 +4,9 @@ use crate::model_schema::MAX_MODEL_FIELDS;
 use crate::source::{SourceFile, Span};
 use crate::syntax::{
     BinaryOp, CallStyle, ColumnDecl, Expr, ExprKind, FunctionDecl, ModelBinding, ModelDecl,
-    ModelFieldAccess, ModelFieldDecl, ModelListBinding, NamedArgument, Parameter, Program,
-    ScalarType, SignatureAnnotation, Stmt, StmtKind, TextPart, TypeAnnotation, UnaryOp,
-    WrapperBinding, WrapperType,
+    ModelFieldAccess, ModelFieldDecl, ModelListBinding, ModelValueBinding, NamedArgument,
+    Parameter, Program, ScalarType, SignatureAnnotation, Stmt, StmtKind, TextPart, TypeAnnotation,
+    UnaryOp, WrapperBinding, WrapperType,
 };
 use crate::token::{Token, TokenKind};
 
@@ -234,7 +234,21 @@ impl Parser<'_> {
         first: Token,
     ) -> Result<SignatureAnnotation, Diagnostic> {
         let name = self.token_text(first)?;
-        if name == "list" || ScalarType::from_keyword(&name).is_some() {
+        if name == "list" {
+            let element = self.peek()?;
+            if element.kind == TokenKind::Identifier {
+                let name = self.token_text(element)?;
+                if ScalarType::from_keyword(&name).is_none() {
+                    self.advance()?;
+                    return Ok(SignatureAnnotation::ModelList {
+                        name,
+                        span: element.span,
+                    });
+                }
+            }
+            self.signature_annotation(first)
+                .map(SignatureAnnotation::Data)
+        } else if ScalarType::from_keyword(&name).is_some() {
             self.signature_annotation(first)
                 .map(SignatureAnnotation::Data)
         } else {
@@ -441,7 +455,9 @@ impl Parser<'_> {
         // Explicit return is approved for nominal results only. Keep the
         // existing scalar/list advanced-function grammar unchanged.
         let mode = match &return_type {
-            Some(SignatureAnnotation::Model { .. }) => FunctionMode::NominalReturn,
+            Some(SignatureAnnotation::Model { .. } | SignatureAnnotation::ModelList { .. }) => {
+                FunctionMode::NominalReturn
+            }
             Some(SignatureAnnotation::Data(_)) => FunctionMode::Advanced,
             None => FunctionMode::Simple,
         };
@@ -1487,6 +1503,37 @@ impl Parser<'_> {
                 ScalarType::from_keyword(&self.token_text(first)?).map(TypeAnnotation::Scalar);
             if annotation.is_some() {
                 self.advance()?;
+            } else {
+                // The approved assignment form receives an existing model
+                // returned by a function. The indented constructor is unchanged.
+                self.advance()?;
+                let name =
+                    self.expect_token(TokenKind::Identifier, "expected model binding name")?;
+                self.expect_token(TokenKind::Assign, "expected '=' after model binding name")?;
+                let value = self.rhs(false, depth)?.expr;
+                if !matches!(
+                    &value.kind,
+                    ExprKind::Call {
+                        style: CallStyle::Regular,
+                        ..
+                    }
+                ) {
+                    return Err(syntax_error(
+                        "expected a model-returning function call",
+                        value.span,
+                    ));
+                }
+                let span = self.join_spans(first.span, value.span)?;
+                return Ok(Stmt {
+                    kind: StmtKind::ModelValueBinding(Box::new(ModelValueBinding {
+                        model: self.token_text(first)?,
+                        model_span: first.span,
+                        name: self.token_text(name)?,
+                        name_span: name.span,
+                        value,
+                    })),
+                    span,
+                });
             }
             annotation
         } else {

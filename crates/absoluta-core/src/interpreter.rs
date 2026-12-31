@@ -512,6 +512,17 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             CheckedStmtKind::ModelBinding(binding) => {
                 self.construct_local_model(binding, statement.span, depth)?;
             }
+            CheckedStmtKind::ModelValueBinding(binding) => {
+                let value = self.expression(&binding.value, depth)?;
+                if value.ty() != Type::Model(binding.model) {
+                    return Err(internal_error(
+                        "invalid model return binding",
+                        statement.span,
+                    ));
+                }
+                self.control.checkpoint(statement.span)?;
+                self.store_slot(binding.slot, AssignmentKind::Create, statement.span, value)?;
+            }
             CheckedStmtKind::ModelListBinding(binding) => {
                 self.construct_local_model_list(binding, statement.span, depth)?;
             }
@@ -936,41 +947,30 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                     *current = None;
                 }
             }
-            if let CheckedStmtKind::ModelBinding(binding) = &statement.kind {
+            let nominal = match &statement.kind {
+                CheckedStmtKind::ModelBinding(binding) => {
+                    Some((binding.slot, Type::Model(binding.model)))
+                }
+                CheckedStmtKind::ModelValueBinding(binding) => {
+                    Some((binding.slot, Type::Model(binding.model)))
+                }
+                CheckedStmtKind::ModelListBinding(binding) => {
+                    Some((binding.slot, Type::ModelList(binding.model)))
+                }
+                _ => None,
+            };
+            if let Some((slot, ty)) = nominal {
                 let current = self
                     .slots
-                    .get_mut(binding.slot.index())
-                    .ok_or_else(|| internal_error("invalid model block slot", statement.span))?;
-                let Some(Value::Model(model)) = current.take() else {
-                    return Err(internal_error("missing model block value", statement.span));
-                };
-                // Keep the previous field-by-field cancellation checkpoints
-                // while releasing the single owned nominal value.
-                for field in (*model).into_fields() {
-                    self.control.checkpoint(statement.span)?;
-                    drop(field);
+                    .get_mut(slot.index())
+                    .ok_or_else(|| internal_error("invalid nominal block slot", statement.span))?;
+                let value = current
+                    .take()
+                    .ok_or_else(|| internal_error("missing nominal block value", statement.span))?;
+                if value.ty() != ty {
+                    return Err(internal_error("invalid nominal block type", statement.span));
                 }
-            }
-            if let CheckedStmtKind::ModelListBinding(binding) = &statement.kind {
-                let current = self.slots.get_mut(binding.slot.index()).ok_or_else(|| {
-                    internal_error("invalid model list block slot", statement.span)
-                })?;
-                let Some(Value::ModelList(list)) = current.take() else {
-                    return Err(internal_error(
-                        "missing model list block value",
-                        statement.span,
-                    ));
-                };
-                for item in (*list).into_items() {
-                    self.control.checkpoint(statement.span)?;
-                    let Value::Model(model) = item else {
-                        return Err(internal_error("invalid model list item", statement.span));
-                    };
-                    for field in (*model).into_fields() {
-                        self.control.checkpoint(statement.span)?;
-                        drop(field);
-                    }
-                }
+                self.release_nominal(value, statement.span)?;
             }
             if let CheckedStmtKind::Assignment {
                 slot,
@@ -1713,17 +1713,43 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         // Model parameters are now owned by the completed frame. Preserve
         // cooperative cleanup between fields before publishing the return.
         for (ty, slot) in function.parameter_types().iter().zip(&mut finished_slots) {
-            if matches!(ty, Type::Model(_)) {
-                let Some(Value::Model(model)) = slot.take() else {
-                    return Err(internal_error("invalid nominal parameter slot", span));
-                };
+            if matches!(ty, Type::Model(_) | Type::ModelList(_)) {
+                let value = slot
+                    .take()
+                    .ok_or_else(|| internal_error("invalid nominal parameter slot", span))?;
+                if value.ty() != *ty {
+                    return Err(internal_error("invalid nominal parameter type", span));
+                }
+                self.release_nominal(value, span)?;
+            }
+        }
+        Ok(value)
+    }
+
+    /// Cooperatively release nominal data owned by a completed scope.
+    fn release_nominal(&mut self, value: Value, span: Span) -> Result<(), Diagnostic> {
+        match value {
+            Value::Model(model) => {
                 for field in (*model).into_fields() {
                     self.control.checkpoint(span)?;
                     drop(field);
                 }
             }
+            Value::ModelList(list) => {
+                for item in (*list).into_items() {
+                    self.control.checkpoint(span)?;
+                    let Value::Model(model) = item else {
+                        return Err(internal_error("invalid model list item", span));
+                    };
+                    for field in (*model).into_fields() {
+                        self.control.checkpoint(span)?;
+                        drop(field);
+                    }
+                }
+            }
+            _ => return Err(internal_error("invalid nominal cleanup value", span)),
         }
-        Ok(value)
+        Ok(())
     }
 
     fn index_value(&mut self, index: &CheckedExpr, depth: usize) -> Result<i64, Diagnostic> {
@@ -1798,18 +1824,31 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
 
         // Temporary list values are evaluated normally; move the selected
         // element out of the owned list, without creating another copy.
-        let Value::List(list) = self.expression(target, depth)? else {
-            return Err(internal_error(
+        let value = self.expression(target, depth)?;
+        let numeric = self.index_value(index, depth)?;
+        match value {
+            Value::List(list) => {
+                let position = list.checked_position(numeric, index.span)?;
+                list.into_items()
+                    .into_iter()
+                    .nth(position)
+                    .ok_or_else(|| internal_error("invalid checked list position", index.span))
+            }
+            Value::ModelList(list) => {
+                let position = list.checked_position(numeric, index.span)?;
+                let mut items = (*list).into_items();
+                let item = items.swap_remove(position);
+                for other in items {
+                    self.control.checkpoint(target.span)?;
+                    self.release_nominal(other, target.span)?;
+                }
+                Ok(item)
+            }
+            _ => Err(internal_error(
                 "invalid checked indexed expression",
                 target.span,
-            ));
-        };
-        let numeric = self.index_value(index, depth)?;
-        let position = list.checked_position(numeric, index.span)?;
-        list.into_items()
-            .into_iter()
-            .nth(position)
-            .ok_or_else(|| internal_error("invalid checked list position", index.span))
+            )),
+        }
     }
 
     fn interpolate(
@@ -1976,8 +2015,31 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                     .share_document(value)
                     .map_err(|e| table_error(e, span))?,
             )),
-            Value::ModelList(_) => {
-                Err(internal_error("whole model list copy is unsupported", span))
+            Value::ModelList(list) => {
+                let mut items = allocate_list(
+                    list.items().len(),
+                    limits.max_list_items,
+                    &mut budget.list_items,
+                    span,
+                )?;
+                charge(
+                    &mut budget.steps,
+                    list.items().len(),
+                    "runtime execution step limit exceeded",
+                    span,
+                )?;
+                for item in list.items() {
+                    control.checkpoint(span)?;
+                    if item.ty() != Type::Model(list.schema()) {
+                        return Err(internal_error("invalid model list item", span));
+                    }
+                    items.push(Self::copy_value(
+                        item, limits, budget, tables, control, span,
+                    )?);
+                }
+                let list = RuntimeModelList::new(list.schema(), items, span)?;
+                control.checkpoint(span)?;
+                Ok(Value::ModelList(Box::new(list)))
             }
             Value::Unit => Err(internal_error("invalid Unit variable", span)),
             Value::Model(model) => {

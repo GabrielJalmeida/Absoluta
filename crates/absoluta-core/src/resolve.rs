@@ -8,9 +8,9 @@ use crate::lower::{
 };
 use crate::source::Span;
 use crate::syntax::{
-    BinaryOp, ColumnDecl, ModelBinding, ModelFieldAccess, ModelListBinding, NamedArgument,
-    ScalarType, SignatureAnnotation, TextPart, TypeAnnotation, UnaryOp, WrapperBinding,
-    WrapperType,
+    BinaryOp, ColumnDecl, ModelBinding, ModelFieldAccess, ModelListBinding, ModelValueBinding,
+    NamedArgument, ScalarType, SignatureAnnotation, TextPart, TypeAnnotation, UnaryOp,
+    WrapperBinding, WrapperType,
 };
 use crate::table::{MAX_SCHEMAS, Schema, SchemaId, Separator};
 use crate::types::Type;
@@ -100,6 +100,13 @@ pub struct ResolvedModelBinding {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub struct ResolvedModelValueBinding {
+    pub model: ModelId,
+    pub slot: SlotId,
+    pub value: ResolvedExpr,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub struct ResolvedModelListBinding {
     pub model: ModelId,
     pub slot: SlotId,
@@ -148,6 +155,7 @@ pub struct GuardedSlot {
 pub enum ResolvedStmtKind {
     WrapperBinding(Box<ResolvedWrapperBinding>),
     ModelBinding(Box<ResolvedModelBinding>),
+    ModelValueBinding(Box<ResolvedModelValueBinding>),
     ModelListBinding(Box<ResolvedModelListBinding>),
     Ask {
         annotation: Option<ScalarType>,
@@ -557,6 +565,16 @@ fn resolve_function(
                 }
                 LocalBinding::Model { schema, slot }
             }
+            Some(Type::ModelList(schema)) => {
+                if parameter.name == "ai" {
+                    return Err(Diagnostic::error(
+                        DiagnosticCode::NameConflict,
+                        "model list parameter cannot use the AI command namespace",
+                        Some(parameter.name_span),
+                    ));
+                }
+                LocalBinding::ModelList { schema, slot }
+            }
             _ => LocalBinding::Value(slot),
         };
         resolver.scopes[0].insert(parameter.name.clone(), binding);
@@ -693,6 +711,16 @@ impl<'a> Resolver<'a> {
     fn signature_type(&self, annotation: SignatureAnnotation) -> Result<Type, Diagnostic> {
         match annotation {
             SignatureAnnotation::Data(annotation) => Ok(Type::from_annotation(annotation)),
+            SignatureAnnotation::ModelList { name, span } => self
+                .find_model(&name)
+                .map(|schema| Type::ModelList(schema.id()))
+                .ok_or_else(|| {
+                    Diagnostic::error(
+                        DiagnosticCode::UndefinedName,
+                        format!("unknown model type '{name}'"),
+                        Some(span),
+                    )
+                }),
             SignatureAnnotation::Model { name, span } => self
                 .find_model(&name)
                 .map(|schema| Type::Model(schema.id()))
@@ -852,6 +880,9 @@ impl<'a> Resolver<'a> {
             }
             LoweredStmtKind::WrapperBinding(binding) => self.resolve_wrapper_binding(*binding)?,
             LoweredStmtKind::ModelBinding(binding) => self.resolve_model_binding(*binding)?,
+            LoweredStmtKind::ModelValueBinding(binding) => {
+                self.resolve_model_value_binding(*binding)?
+            }
             LoweredStmtKind::ModelListBinding(binding) => {
                 self.resolve_model_list_binding(*binding)?
             }
@@ -1141,6 +1172,58 @@ impl<'a> Resolver<'a> {
                 slot,
                 fields,
             },
+        )))
+    }
+
+    #[inline(never)]
+    fn resolve_model_value_binding(
+        &mut self,
+        binding: ModelValueBinding<LoweredExpr>,
+    ) -> Result<ResolvedStmtKind, Diagnostic> {
+        self.protect_callable_name(&binding.name, binding.name_span)?;
+        if binding.name == "ai" || self.lookup_binding(&binding.name).is_some() {
+            return Err(Diagnostic::error(
+                DiagnosticCode::NameConflict,
+                "model binding name is already bound or reserved",
+                Some(binding.name_span),
+            ));
+        }
+        let model = self
+            .find_model(&binding.model)
+            .ok_or_else(|| {
+                Diagnostic::error(
+                    DiagnosticCode::UndefinedName,
+                    format!("undefined model '{}'", binding.model),
+                    Some(binding.model_span),
+                )
+            })?
+            .id();
+        let value = self.expression(binding.value)?;
+        if !matches!(&value.kind, ResolvedExprKind::FunctionCall { .. }) {
+            return Err(Diagnostic::error(
+                DiagnosticCode::UnsupportedFeature,
+                "model binding with '=' requires a function returning an existing model",
+                Some(value.span),
+            ));
+        }
+        let slot = SlotId(self.slot_count);
+        self.slot_count += 1;
+        let scope = self.scopes.last_mut().ok_or_else(|| {
+            Diagnostic::error(
+                DiagnosticCode::InternalError,
+                "missing model scope",
+                Some(binding.name_span),
+            )
+        })?;
+        scope.insert(
+            binding.name,
+            LocalBinding::Model {
+                schema: model,
+                slot,
+            },
+        );
+        Ok(ResolvedStmtKind::ModelValueBinding(Box::new(
+            ResolvedModelValueBinding { model, slot, value },
         )))
     }
 

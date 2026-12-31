@@ -87,6 +87,7 @@ fn unique_type(mask: Domain) -> Option<Type> {
 fn signature_type(annotation: Option<Type>, mask: Domain) -> Option<Type> {
     match annotation {
         Some(ty @ Type::Model(_)) if mask == MODEL => Some(ty),
+        Some(ty @ Type::ModelList(_)) if mask == MODEL_LIST => Some(ty),
         _ => unique_type(mask),
     }
 }
@@ -585,6 +586,18 @@ impl Graph {
                     }
                     false
                 }
+                ResolvedStmtKind::ModelValueBinding(binding) => {
+                    let target = frame.slot(binding.slot, stmt.span)?;
+                    let value = self.expression(&binding.value, frame, functions)?;
+                    self.require(target, MODEL, stmt.span, "invalid model value slot")?;
+                    self.require(
+                        value,
+                        MODEL,
+                        binding.value.span,
+                        "model binding requires a model return",
+                    )?;
+                    false
+                }
                 ResolvedStmtKind::ModelListBinding(binding) => {
                     let target = frame.slot(binding.slot, stmt.span)?;
                     self.require(target, MODEL_LIST, stmt.span, "invalid model list slot")?;
@@ -690,7 +703,7 @@ impl Graph {
                         let id = self.expression(value, frame, functions)?;
                         self.require(
                             id,
-                            VALUE | MODEL,
+                            VALUE | MODEL | MODEL_LIST,
                             value.span,
                             "return expression must produce a value",
                         )?;

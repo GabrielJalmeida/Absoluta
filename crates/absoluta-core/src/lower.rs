@@ -1,8 +1,8 @@
 use crate::source::Span;
 use crate::syntax::{
     BinaryOp, ColumnDecl, Expr, ExprKind, ModelBinding, ModelDecl, ModelFieldAccess,
-    ModelListBinding, NamedArgument, Parameter, Program, ScalarType, SignatureAnnotation, Stmt,
-    StmtKind, TextPart, TypeAnnotation, UnaryOp, WrapperBinding,
+    ModelListBinding, ModelValueBinding, NamedArgument, Parameter, Program, ScalarType,
+    SignatureAnnotation, Stmt, StmtKind, TextPart, TypeAnnotation, UnaryOp, WrapperBinding,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -37,6 +37,7 @@ pub enum LoweredStmtKind {
     Use(String),
     Model(Box<ModelDecl>),
     ModelBinding(Box<ModelBinding<LoweredExpr>>),
+    ModelValueBinding(Box<ModelValueBinding<LoweredExpr>>),
     ModelListBinding(Box<ModelListBinding<LoweredExpr>>),
     Function(Box<LoweredFunction>),
     PublicFunction(Box<LoweredFunction>),
@@ -283,6 +284,15 @@ fn lower_statement(statement: Stmt) -> LoweredStmt {
                 })
                 .collect(),
         })),
+        StmtKind::ModelValueBinding(binding) => {
+            LoweredStmtKind::ModelValueBinding(Box::new(ModelValueBinding {
+                model: binding.model,
+                model_span: binding.model_span,
+                name: binding.name,
+                name_span: binding.name_span,
+                value: lower_expression(binding.value),
+            }))
+        }
         StmtKind::ModelListBinding(binding) => {
             LoweredStmtKind::ModelListBinding(Box::new(ModelListBinding {
                 model: binding.model,
