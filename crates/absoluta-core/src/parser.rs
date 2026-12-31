@@ -1511,6 +1511,18 @@ impl Parser<'_> {
                     self.expect_token(TokenKind::Identifier, "expected model binding name")?;
                 self.expect_token(TokenKind::Assign, "expected '=' after model binding name")?;
                 let value = self.rhs(false, depth)?.expr;
+                if !matches!(
+                    &value.kind,
+                    ExprKind::Call {
+                        style: CallStyle::Regular,
+                        ..
+                    }
+                ) {
+                    return Err(syntax_error(
+                        "expected a model-returning function call",
+                        value.span,
+                    ));
+                }
                 let span = self.join_spans(first.span, value.span)?;
                 return Ok(Stmt {
                     kind: StmtKind::ModelValueBinding(Box::new(ModelValueBinding {
