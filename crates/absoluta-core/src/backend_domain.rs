@@ -217,15 +217,15 @@ fn atom_from_checked(program: &CheckedProgram, ty: Type) -> Option<AtomKind<'_>>
 }
 
 fn domain_from_checked(program: &CheckedProgram, ty: Type) -> Option<DomainKind<'_>> {
-    match ty {
-        Type::Wrapper(NominalWrapper::Optional(kind)) => {
+    match ty.nominal_wrapper() {
+        Some(NominalWrapper::Optional(kind)) => {
             Some(DomainKind::Optional(atom_from_checked(program, kind.ty())?))
         }
-        Type::Wrapper(NominalWrapper::Result(kind)) => Some(DomainKind::Result {
+        Some(NominalWrapper::Result(kind)) => Some(DomainKind::Result {
             success: atom_from_checked(program, kind.ty())?,
             failure: AtomKind::Data(DataKind::Scalar(ScalarKind::Text)),
         }),
-        other => atom_from_checked(program, other).map(DomainKind::Atom),
+        None => atom_from_checked(program, ty).map(DomainKind::Atom),
     }
 }
 

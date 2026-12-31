@@ -629,7 +629,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                         )?))
                     }
                 };
-                if value.ty() != Type::Wrapper(binding.kind) {
+                if value.ty() != binding.kind.ty() {
                     return Err(internal_error("invalid wrapper binding", span));
                 }
                 self.control.checkpoint(span)?;
@@ -1096,7 +1096,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 }
                 CheckedStmtKind::ModelValueBinding(binding) => Some((binding.slot, binding.ty)),
                 CheckedStmtKind::NominalWrapperBinding(binding) => {
-                    Some((binding.slot, Type::Wrapper(binding.kind)))
+                    Some((binding.slot, binding.kind.ty()))
                 }
                 CheckedStmtKind::ModelListBinding(binding) => {
                     Some((binding.slot, Type::ModelList(binding.model)))
@@ -1858,7 +1858,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         // Model parameters are now owned by the completed frame. Preserve
         // cooperative cleanup between fields before publishing the return.
         for (ty, slot) in function.parameter_types().iter().zip(&mut finished_slots) {
-            if matches!(ty, Type::Model(_) | Type::ModelList(_) | Type::Wrapper(_)) {
+            if matches!(ty, Type::Model(_) | Type::ModelList(_) | Type::OptionalModel(_) | Type::OptionalModelList(_) | Type::ResultModel(_) | Type::ResultModelList(_)) {
                 let value = slot
                     .take()
                     .ok_or_else(|| internal_error("invalid nominal parameter slot", span))?;

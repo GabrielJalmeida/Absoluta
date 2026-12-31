@@ -27,7 +27,10 @@ impl ScalarKind {
             | Type::Document
             | Type::Model(_)
             | Type::ModelList(_)
-            | Type::Wrapper(_) => None,
+            | Type::OptionalModel(_)
+            | Type::OptionalModelList(_)
+            | Type::ResultModel(_)
+            | Type::ResultModelList(_) => None,
         }
     }
 }
