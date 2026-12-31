@@ -41,10 +41,10 @@ fn optional_present_and_absent_and_guarded_access() {
 
 #[test]
 fn result_success_and_failure_and_guarded_access() {
-    let input = "result int text resposta = ok(10)\nresult int text falha = err(\"Sem estoque\")\nshow is_ok(resposta)\nshow value(resposta)\nshow is_ok(falha)\nshow error(falha)";
+    let input = "result int text resposta = ok(10)\nresult int text falha = fail(\"Sem estoque\")\nshow is_ok(resposta)\nshow value(resposta)\nshow is_ok(falha)\nshow error(falha)";
     assert_eq!(output(input).unwrap(), "true\n10\nfalse\nSem estoque\n");
     for input in [
-        "result int text resposta = err(\"Sem estoque\")\nshow value(resposta)",
+        "result int text resposta = fail(\"Sem estoque\")\nshow value(resposta)",
         "result int text resposta = ok(10)\nshow error(resposta)",
     ] {
         assert_eq!(
@@ -59,7 +59,8 @@ fn scalar_payload_type_mismatch_and_bad_inspection_are_rejected() {
     for input in [
         "optional int n = \"text\"",
         "result int text resposta = ok(\"text\")",
-        "result int text resposta = err(10)",
+        "result int text resposta = fail(10)",
+        "result int text resposta = err(\"Sem estoque\")",
         "result int text resposta = 10",
         "result int text resposta = ok(1, 2)",
         "optional int n = 1\nshow is_ok(n)",

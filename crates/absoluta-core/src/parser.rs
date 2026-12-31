@@ -1239,13 +1239,13 @@ impl Parser<'_> {
             } = value.kind
             else {
                 return Err(syntax_error(
-                    "result requires ok(value) or err(value)",
+                    "result requires ok(value) or fail(value)",
                     value.span,
                 ));
             };
-            if !matches!(callee.as_str(), "ok" | "err") || args.len() != 1 {
+            if !matches!(callee.as_str(), "ok" | "fail") || args.len() != 1 {
                 return Err(syntax_error(
-                    "result requires exactly one ok or err payload",
+                    "result requires exactly one ok or fail payload",
                     value.span,
                 ));
             }

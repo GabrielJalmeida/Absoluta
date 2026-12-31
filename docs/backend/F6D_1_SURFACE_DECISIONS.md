@@ -9,7 +9,7 @@
 | Lista | `list int numeros = [10, 20, 30]`, `list text nomes = ["Ana", "Pedro"]`, futuramente `list Produto produtos = []`. |
 | Compatibilidade | Preservar `int numeros = []` e lista inferida `numeros = [1, 2]`. Novo prefixo `list int` também nas assinaturas. |
 | Ausência | `optional text telefone = none` ou `optional text telefone = "123"`; `has(telefone)` e `value(telefone)`; erro controlado ao extrair ausente. Autor aprovou. |
-| Sucesso/falha | `result int text resposta = ok(10)` ou `result int text resposta = err("Sem estoque")`; tipos sucesso, erro; `is_ok`, `value`, `error`. Autor aprovou. |
+| Sucesso/falha | `result int text resposta = ok(10)` ou `result int text resposta = fail("Sem estoque")`; tipos sucesso, erro; `is_ok`, `value`, `error`. Autor aprovou. |
 | Construção de model | Opção C aprovada: `Produto produto:` seguido de campos nomeados indentados, um por linha (`id: 1`, `nome: "Notebook"`), sem igual, parênteses, chaves ou vírgulas delimitadoras do bloco. Acesso por ponto; campos inicialmente imutáveis. |
 
 Os conceitos discutidos são distintos: um model define o formato de um
@@ -67,3 +67,6 @@ A aprovação das palavras-chave não homologa automaticamente operadores,
 novos efeitos, mutabilidade, acesso externo, sintaxes de construção
 ainda não decididas ou política pública. G1/G2 compostos e G5a continuam
 abertos até as entregas e gates correspondentes.
+
+Atualização do autor: `fail` substitui integralmente `err` na construção de
+`result`; `ok`, `is_ok`, `value` e `error` permanecem. Não há alias legado.

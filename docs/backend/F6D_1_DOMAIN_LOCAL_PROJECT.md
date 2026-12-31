@@ -14,7 +14,7 @@ if has(contato):
     show value(contato)
 
 result int text resposta = ok(10)
-result int text falha = err("Sem estoque")
+result int text falha = fail("Sem estoque")
 if is_ok(resposta):
     show value(resposta)
 if not is_ok(falha):
@@ -111,3 +111,6 @@ Preflight final 52876978116: 24 testes novos dirigidos verdes nos dois SOs;
 Linux fmt, Clippy, workspace, Core experimental e release verdes (2292
 execuções aprovadas, 2 ignoradas). Windows em conclusão na preparação.
 Merge condicionado a ambos os SOs e checks oficiais verdes.
+
+O autor posteriormente confirmou `fail` em vez de `err`; o parser rejeita
+`err(...)` como construtor de result. Os checks do PR foram reiniciados.
