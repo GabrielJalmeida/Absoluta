@@ -5,6 +5,7 @@
 //! materialized body and control. Only a flat positional array is admitted.
 
 pub mod compound;
+pub mod domain;
 
 use std::io::{self, Write};
 
@@ -135,7 +136,7 @@ impl<'a> Cursor<'a> {
         let start = self.pos;
         match self.peek() {
             Some(b'[' | b'{') => return Err(CodecError::ArgumentType { index, expected }),
-            Some(b']' | b',') | None => return Err(CodecError::InvalidJson),
+            Some(b']' | b'}' | b',') | None => return Err(CodecError::InvalidJson),
             Some(b'"') => {
                 self.advance(control)?;
                 loop {
@@ -158,7 +159,7 @@ impl<'a> Cursor<'a> {
             }
             Some(_) => {
                 while let Some(byte) = self.peek() {
-                    if matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | b',' | b']') {
+                    if matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | b',' | b']' | b'}') {
                         break;
                     }
                     self.advance(control)?;
