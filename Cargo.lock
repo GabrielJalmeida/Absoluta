@@ -33,6 +33,7 @@ dependencies = [
  "absoluta-core",
  "axum",
  "http-body-util",
+ "serde_json",
  "tokio",
  "tower",
 ]
