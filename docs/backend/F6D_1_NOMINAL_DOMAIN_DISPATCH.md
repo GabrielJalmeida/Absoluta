@@ -1,5 +1,7 @@
 # F6d.1i — ponte de domínio nominal local
 
+**Estado verificado em 31/12/2026:** PR #61 integrado: merge `c503661`, CI 52967888542 (15/15), E3 52967888558 (2/2), distribuição 52967888555 (3/3); pós-merge verde. Veja o [checkpoint de retomada](F6D_HANDOFF_2026-12-31.md); referências a CI pendente abaixo são históricas.
+
 ## Escopo homologado
 
 - `list Produto catalogo = listar(produtos)`: a atribuição tipada recebe a lista pronta de uma função; declaração literal e imutabilidade preservadas.
