@@ -16,6 +16,7 @@ pub mod backend_contract;
 pub mod backend_control;
 pub mod backend_fake_output;
 pub mod backend_invoke;
+pub mod backend_model;
 pub mod backend_usage;
 pub mod checker;
 pub mod dry_run;
@@ -32,6 +33,7 @@ pub mod host;
 pub mod intent;
 pub mod interpreter;
 pub mod lower;
+pub mod model_schema;
 pub mod resolve;
 pub mod table;
 pub mod table_runtime;
@@ -73,7 +75,7 @@ pub use resolve::{
 };
 pub use source::{FileId, MAX_SOURCE_BYTES, Position, SourceError, SourceFile, Span};
 pub use syntax::{
-    BinaryOp, CallStyle, ColumnDecl, DocumentView, Expr, ExprKind, FunctionDecl, NamedArgument,
+    BinaryOp, CallStyle, ColumnDecl, DocumentView, Expr, ExprKind, FunctionDecl, ModelDecl, ModelFieldDecl, NamedArgument,
     Parameter, Program, ScalarType, Stmt, StmtKind, TextPart, TypeAnnotation, UnaryOp,
 };
 pub use table::SchemaId;

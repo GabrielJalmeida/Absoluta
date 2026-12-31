@@ -1,3 +1,4 @@
+use crate::model_schema::ModelRegistry;
 use std::collections::{HashMap, VecDeque};
 
 use crate::diag::{Diagnostic, DiagnosticCode};
@@ -43,12 +44,17 @@ pub struct ResolvedProgram {
     pub functions: Vec<ResolvedFunction>,
     // Dependency order: all callees before their callers.
     pub function_order: Vec<FunctionId>,
+    pub(crate) models: ModelRegistry,
     pub(crate) table_schemas: Vec<Schema>,
     pub(crate) first_table_span: Option<Span>,
     pub(crate) first_inspection_span: Option<Span>,
 }
 
 impl ResolvedProgram {
+    pub fn models(&self) -> &ModelRegistry {
+        &self.models
+    }
+
     pub fn table_schemas(&self) -> &[Schema] {
         &self.table_schemas
     }
@@ -223,6 +229,7 @@ struct Resolver<'a> {
     // IDs remain unique across all branches in this frame.
     slot_count: usize,
     functions: &'a HashMap<String, FunctionId>,
+    models: &'a ModelRegistry,
     in_function: bool,
     calls: Vec<(FunctionId, Span)>,
 }
@@ -248,13 +255,27 @@ pub fn resolve_program(program: LoweredProgram) -> Result<ResolvedProgram, Diagn
         }
     }
 
-    let mut resolver = Resolver::new(&names, false);
+    let mut models = ModelRegistry::default();
+    for statement in &program.statements {
+        if let LoweredStmtKind::Model(model) = &statement.kind {
+            if Builtin::lookup(&model.name).is_some() || names.contains_key(&model.name) {
+                return Err(Diagnostic::error(
+                    DiagnosticCode::NameConflict,
+                    format!("model '{}' conflicts with an existing callable", model.name),
+                    Some(model.name_span),
+                ));
+            }
+            models.register(model)?;
+        }
+    }
+    let mut resolver = Resolver::new(&names, &models, false);
     let mut functions = Vec::with_capacity(names.len());
     let mut graph = Vec::with_capacity(names.len());
     let mut statements = Vec::new();
 
     for statement in program.statements {
         match statement.kind {
+            LoweredStmtKind::Model(_) => {}
             LoweredStmtKind::Function(function) => {
                 let id = names.get(&function.name).copied().ok_or_else(|| {
                     Diagnostic::error(
@@ -263,7 +284,7 @@ pub fn resolve_program(program: LoweredProgram) -> Result<ResolvedProgram, Diagn
                         Some(function.name_span),
                     )
                 })?;
-                let (function, calls) = resolve_function(*function, id, statement.span, &names)?;
+                let (function, calls) = resolve_function(*function, id, statement.span, &names, &models)?;
                 functions.push(function);
                 graph.push(calls);
             }
@@ -284,6 +305,7 @@ pub fn resolve_program(program: LoweredProgram) -> Result<ResolvedProgram, Diagn
         table_schemas: resolver.table_schemas,
         first_table_span: resolver.first_table_span,
         first_inspection_span: resolver.first_inspection_span,
+        models,
     })
 }
 
@@ -292,10 +314,11 @@ fn resolve_function(
     id: FunctionId,
     span: Span,
     names: &HashMap<String, FunctionId>,
+    models: &ModelRegistry,
 ) -> Result<(ResolvedFunction, Vec<(FunctionId, Span)>), Diagnostic> {
     // A fresh resolver creates a separate slot space. No top-level
     // variables or variables from other function frames are captured.
-    let mut resolver = Resolver::new(names, true);
+    let mut resolver = Resolver::new(names, models, true);
     let mut parameters = Vec::with_capacity(function.parameters.len());
 
     for parameter in function.parameters {
@@ -417,7 +440,7 @@ fn dependency_order(
 }
 
 impl<'a> Resolver<'a> {
-    fn new(functions: &'a HashMap<String, FunctionId>, in_function: bool) -> Self {
+    fn new(functions: &'a HashMap<String, FunctionId>, models: &'a ModelRegistry, in_function: bool) -> Self {
         Self {
             table_schemas: Vec::new(),
             first_table_span: None,
@@ -425,13 +448,14 @@ impl<'a> Resolver<'a> {
             scopes: vec![HashMap::new()],
             slot_count: 0,
             functions,
+            models,
             in_function,
             calls: Vec::new(),
         }
     }
 
     fn is_callable_name(&self, name: &str) -> bool {
-        Builtin::lookup(name).is_some() || self.functions.contains_key(name)
+        Builtin::lookup(name).is_some() || self.functions.contains_key(name) || self.models.find(name).is_some()
     }
 
     fn protect_callable_name(&self, name: &str, span: Span) -> Result<(), Diagnostic> {
@@ -439,6 +463,8 @@ impl<'a> Resolver<'a> {
             "builtin"
         } else if self.functions.contains_key(name) {
             "function"
+        } else if self.models.find(name).is_some() {
+            "model"
         } else {
             return Ok(());
         };
@@ -538,6 +564,13 @@ impl<'a> Resolver<'a> {
                     name_span,
                     prompt,
                 }
+            }
+            LoweredStmtKind::Model(_) => {
+                return Err(Diagnostic::error(
+                    DiagnosticCode::UnexpectedSyntax,
+                    "models must be declared at the top level",
+                    Some(statement.span),
+                ));
             }
             LoweredStmtKind::Function(_) => {
                 return Err(Diagnostic::error(

@@ -1,6 +1,6 @@
 use crate::source::Span;
 use crate::syntax::{
-    BinaryOp, ColumnDecl, Expr, ExprKind, NamedArgument, Parameter, Program, ScalarType, Stmt,
+    BinaryOp, ColumnDecl, Expr, ExprKind, ModelDecl, NamedArgument, Parameter, Program, ScalarType, Stmt,
     StmtKind, TextPart, TypeAnnotation, UnaryOp,
 };
 
@@ -32,6 +32,7 @@ pub enum LoweredStmtKind {
         name_span: Span,
         prompt: Option<Box<LoweredExpr>>,
     },
+    Model(Box<ModelDecl>),
     Function(Box<LoweredFunction>),
     Return(Option<Box<LoweredExpr>>),
 
@@ -249,6 +250,7 @@ fn lower_statement(statement: Stmt) -> LoweredStmt {
             name_span,
             prompt: prompt.map(|value| Box::new(lower_expression(*value))),
         },
+        StmtKind::Model(model) => LoweredStmtKind::Model(model),
         StmtKind::Function(function) => LoweredStmtKind::Function(Box::new(LoweredFunction {
             name: function.name,
             name_span: function.name_span,

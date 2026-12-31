@@ -151,6 +151,21 @@ pub struct Parameter {
     pub annotation: Option<TypeAnnotation>,
 }
 
+/// A named, top-level data schema; declaring it does not create a value.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ModelDecl {
+    pub name: String,
+    pub name_span: Span,
+    pub fields: Vec<ModelFieldDecl>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ModelFieldDecl {
+    pub name: String,
+    pub name_span: Span,
+    pub annotation: TypeAnnotation,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct FunctionDecl {
     pub name: String,
@@ -221,6 +236,7 @@ pub enum StmtKind {
         name_span: Span,
         prompt: Option<Box<Expr>>,
     },
+    Model(Box<ModelDecl>),
     Function(Box<FunctionDecl>),
     Return(Option<Box<Expr>>),
     ImplicitReturn(Box<Expr>),

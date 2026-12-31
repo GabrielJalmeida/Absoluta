@@ -22,7 +22,7 @@ pub enum DataKind {
 }
 
 impl DataKind {
-    fn from_type(ty: Type) -> Option<Self> {
+    pub(crate) fn from_type(ty: Type) -> Option<Self> {
         match ty {
             Type::List(element) => Some(Self::List(match element {
                 ScalarType::Int => ScalarKind::Int,
@@ -185,7 +185,7 @@ impl DataBudget {
         Ok(())
     }
 
-    fn value(
+    pub(crate) fn value(
         &mut self,
         index: usize,
         value: &DataValue,
