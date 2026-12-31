@@ -285,6 +285,13 @@ pub(crate) struct ScalarExecutionReport {
 
 /// Private evaluator entry used only after the bundle checks in backend_invoke.
 /// Allocate no top-level slots and do not execute top-level code.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RootInput {
+    Scalar,
+    Data,
+    Domain,
+}
+
 pub(crate) fn execute_scalar_function(
     program: &CheckedProgram,
     function: &CheckedFunction,
@@ -294,7 +301,7 @@ pub(crate) fn execute_scalar_function(
 ) -> ScalarExecutionReport {
     let mut adapter = NoEffectsHost;
     let host = AuthorizedHost::new(&mut adapter, CapabilitySet::none());
-    execute_scalar_with_host(program, function, arguments, limits, poll, host, false)
+    execute_scalar_with_host(program, function, arguments, limits, poll, host, RootInput::Scalar)
 }
 
 /// Separate internal list admission path; the scalar and simulated-output
@@ -308,7 +315,21 @@ pub(crate) fn execute_compound_function(
 ) -> ScalarExecutionReport {
     let mut adapter = NoEffectsHost;
     let host = AuthorizedHost::new(&mut adapter, CapabilitySet::none());
-    execute_scalar_with_host(program, function, arguments, limits, poll, host, true)
+    execute_scalar_with_host(program, function, arguments, limits, poll, host, RootInput::Data)
+}
+
+/// Local pure domain entry. The checked domain adapter verifies nominal
+/// identity and bounded owned data before entering this evaluator.
+pub(crate) fn execute_domain_function(
+    program: &CheckedProgram,
+    function: &CheckedFunction,
+    arguments: Vec<Value>,
+    limits: RuntimeLimits,
+    poll: Option<&dyn Fn() -> Option<ControlExit>>,
+) -> ScalarExecutionReport {
+    let mut adapter = NoEffectsHost;
+    let host = AuthorizedHost::new(&mut adapter, CapabilitySet::none());
+    execute_scalar_with_host(program, function, arguments, limits, poll, host, RootInput::Domain)
 }
 
 /// The only effectful local invocation experiment accepts the sealed
@@ -334,7 +355,7 @@ pub(crate) fn execute_simulated_output_function(
         limits,
         Some(poll),
         host,
-        false,
+        RootInput::Scalar,
     )
 }
 
@@ -345,7 +366,7 @@ fn execute_scalar_with_host<'a, H: RuntimeHost>(
     limits: RuntimeLimits,
     poll: Option<&'a dyn Fn() -> Option<ControlExit>>,
     host: AuthorizedHost<'a, H>,
-    allow_lists: bool,
+    input: RootInput,
 ) -> ScalarExecutionReport {
     let span = function.span();
     // Defense in depth: the caller's function must belong to this program.
@@ -364,7 +385,7 @@ fn execute_scalar_with_host<'a, H: RuntimeHost>(
     }
     let mut interpreter = Interpreter::new(program, host, limits, Vec::new());
     interpreter.control.poll = poll;
-    let result = interpreter.scalar_call(function, arguments, allow_lists);
+    let result = interpreter.scalar_call(function, arguments, input);
     let outcome = match interpreter.control.exit {
         Some(reason) => Err(ScalarExecutionError::Control(reason)),
         None => result.map_err(ScalarExecutionError::Runtime),
@@ -398,7 +419,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         &mut self,
         function: &CheckedFunction,
         arguments: Vec<Value>,
-        allow_lists: bool,
+        input: RootInput,
     ) -> Result<Value, Diagnostic> {
         let span = function.span();
         // Charge the root call as an expression, then the frame and each
@@ -410,52 +431,89 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         for (index, argument) in arguments.into_iter().enumerate() {
             self.step(span)?;
             match &argument {
-                Value::Text(text) => charge_text(
-                    text.len(),
-                    self.limits.max_text_bytes,
-                    &mut self.budget.text_bytes,
-                    span,
-                )?,
-                Value::Int(_) | Value::Float(_) | Value::Bool(_) => {}
-                Value::List(list) if allow_lists => {
-                    let count = list.items().len();
-                    if count > self.limits.max_list_items {
-                        return Err(limit_error("runtime list size limit exceeded", Some(span)));
-                    }
-                    charge(
-                        &mut self.budget.list_items,
-                        count,
-                        "runtime cumulative list budget exceeded",
-                        span,
-                    )?;
+                Value::Model(model) if input == RootInput::Domain => {
+                    let Type::Model(id) = argument.ty() else {
+                        return Err(internal_error("invalid domain model", span));
+                    };
+                    self.charge_root_model(model, id, span)?;
+                }
+                Value::ModelList(list) if input == RootInput::Domain => {
+                    self.charge_root_list(list.items().len(), span)?;
                     for item in list.items() {
                         self.step(span)?;
-                        match item {
-                            Value::Text(text) => charge_text(
-                                text.len(),
-                                self.limits.max_text_bytes,
-                                &mut self.budget.text_bytes,
-                                span,
-                            )?,
-                            Value::Int(_) | Value::Float(_) | Value::Bool(_) => {}
-                            _ => return Err(internal_error("invalid list element", span)),
-                        }
+                        let Value::Model(model) = item else {
+                            return Err(internal_error("invalid domain model list", span));
+                        };
+                        self.charge_root_model(model, list.schema(), span)?;
                     }
                 }
-                Value::Unit
-                | Value::List(_)
-                | Value::Table(_)
-                | Value::Document(_)
-                | Value::Model(_)
-                | Value::ModelList(_) => {
-                    return Err(internal_error("unsupported invocation argument", span));
-                }
+                _ => self.charge_root_data(&argument, input != RootInput::Scalar, span)?,
             }
             Self::push_function_argument(function, &mut slots, index, argument, span)?;
         }
         let value = self.execute_function_frame(function, slots, span, body_depth)?;
         self.control.checkpoint(span)?;
         Ok(value)
+    }
+
+    fn charge_root_list(&mut self, count: usize, span: Span) -> Result<(), Diagnostic> {
+        if count > self.limits.max_list_items {
+            return Err(limit_error("runtime list size limit exceeded", Some(span)));
+        }
+        charge(
+            &mut self.budget.list_items,
+            count,
+            "runtime cumulative list budget exceeded",
+            span,
+        )
+    }
+
+    fn charge_root_data(
+        &mut self,
+        value: &Value,
+        allow_lists: bool,
+        span: Span,
+    ) -> Result<(), Diagnostic> {
+        match value {
+            Value::Text(text) => charge_text(
+                text.len(),
+                self.limits.max_text_bytes,
+                &mut self.budget.text_bytes,
+                span,
+            ),
+            Value::Int(_) | Value::Float(_) | Value::Bool(_) => Ok(()),
+            Value::List(list) if allow_lists => {
+                self.charge_root_list(list.items().len(), span)?;
+                for item in list.items() {
+                    self.step(span)?;
+                    self.charge_root_data(item, false, span)?;
+                }
+                Ok(())
+            }
+            _ => Err(internal_error("unsupported invocation argument", span)),
+        }
+    }
+
+    fn charge_root_model(
+        &mut self,
+        model: &RuntimeModel,
+        id: crate::model_schema::ModelId,
+        span: Span,
+    ) -> Result<(), Diagnostic> {
+        let program = self.program;
+        let schema = program
+            .models()
+            .get(id)
+            .ok_or_else(|| internal_error("invalid domain schema", span))?;
+        for (position, field) in schema.fields().iter().enumerate() {
+            self.step(span)?;
+            let value = model
+                .field(id, position)
+                .filter(|value| value.ty() == field.ty())
+                .ok_or_else(|| internal_error("invalid domain field", span))?;
+            self.charge_root_data(value, true, span)?;
+        }
+        Ok(())
     }
 
     fn statement(&mut self, statement: &CheckedStmt, depth: usize) -> Result<Flow, Diagnostic> {
@@ -514,7 +572,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             }
             CheckedStmtKind::ModelValueBinding(binding) => {
                 let value = self.expression(&binding.value, depth)?;
-                if value.ty() != Type::Model(binding.model) {
+                if value.ty() != binding.ty {
                     return Err(internal_error(
                         "invalid model return binding",
                         statement.span,
@@ -951,9 +1009,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 CheckedStmtKind::ModelBinding(binding) => {
                     Some((binding.slot, Type::Model(binding.model)))
                 }
-                CheckedStmtKind::ModelValueBinding(binding) => {
-                    Some((binding.slot, Type::Model(binding.model)))
-                }
+                CheckedStmtKind::ModelValueBinding(binding) => Some((binding.slot, binding.ty)),
                 CheckedStmtKind::ModelListBinding(binding) => {
                     Some((binding.slot, Type::ModelList(binding.model)))
                 }

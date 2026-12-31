@@ -1473,9 +1473,25 @@ impl Parser<'_> {
                 self.expect_token(TokenKind::Assign, "expected '=' after model list name")?;
                 let value = self.rhs(false, depth)?.expr;
                 let span = self.join_spans(first.span, value.span)?;
+                if matches!(
+                    &value.kind,
+                    ExprKind::Call { style: CallStyle::Regular, .. }
+                ) {
+                    return Ok(Stmt {
+                        kind: StmtKind::ModelValueBinding(Box::new(ModelValueBinding {
+                            list: true,
+                            model: self.token_text(element)?,
+                            model_span: element.span,
+                            name: self.token_text(name)?,
+                            name_span: name.span,
+                            value,
+                        })),
+                        span,
+                    });
+                }
                 let ExprKind::List(items) = value.kind else {
                     return Err(syntax_error(
-                        "model list requires a list literal",
+                        "model list requires a list literal or a function call",
                         value.span,
                     ));
                 };
@@ -1526,6 +1542,7 @@ impl Parser<'_> {
                 let span = self.join_spans(first.span, value.span)?;
                 return Ok(Stmt {
                     kind: StmtKind::ModelValueBinding(Box::new(ModelValueBinding {
+                        list: false,
                         model: self.token_text(first)?,
                         model_span: first.span,
                         name: self.token_text(name)?,

@@ -286,6 +286,7 @@ fn lower_statement(statement: Stmt) -> LoweredStmt {
         })),
         StmtKind::ModelValueBinding(binding) => {
             LoweredStmtKind::ModelValueBinding(Box::new(ModelValueBinding {
+                list: binding.list,
                 model: binding.model,
                 model_span: binding.model_span,
                 name: binding.name,

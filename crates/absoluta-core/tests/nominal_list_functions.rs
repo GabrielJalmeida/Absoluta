@@ -174,3 +174,24 @@ fn immutable_bindings_and_unapproved_forms_remain_rejected() {
         );
     }
 }
+
+
+#[test]
+fn approved_list_return_binding_is_immutable_and_iterable() {
+    let text = format!("{MODEL}fn listar(list Produto p) -> list Produto:\n    return p\n{VALUES}list Produto catalogo = listar(produtos)\nfor produto in catalogo:\n    show produto.id");
+    assert_eq!(output(&text, RuntimeLimits::default()).unwrap(), "3\n7\n");
+}
+
+#[test]
+fn list_return_binding_requires_exact_nominal_type_and_a_call() {
+    let prefix = format!("{MODEL}model Pedido:\n    int id\nfn listar(list Produto p) -> list Produto:\n    return p\n{VALUES}");
+    for tail in [
+        "list Pedido catalogo = listar(produtos)",
+        "list Produto catalogo = produtos",
+        "list Produto catalogo = listar(produtos)\ncatalogo[0] = p2",
+        "list Produto catalogo = listar(produtos)\ncatalogo = produtos",
+        "Produto catalogo = listar(produtos)",
+    ] {
+        assert!(checked(&format!("{prefix}{tail}")).is_err(), "accepted {tail}");
+    }
+}
