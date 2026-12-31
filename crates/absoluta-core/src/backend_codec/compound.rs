@@ -33,7 +33,7 @@ impl From<DataError> for CompoundCodecError {
     }
 }
 
-fn scalar(
+pub(super) fn scalar(
     cursor: &mut Cursor<'_>,
     index: usize,
     kind: ScalarKind,
@@ -48,7 +48,7 @@ fn scalar(
     Ok(value)
 }
 
-fn list(
+pub(super) fn list(
     cursor: &mut Cursor<'_>,
     index: usize,
     kind: ScalarKind,
@@ -164,7 +164,10 @@ pub fn decode_arguments(
     Ok(arguments)
 }
 
-fn write_scalar(writer: &mut BoundedWriter<'_>, value: &ScalarValue) -> Result<(), CodecError> {
+pub(super) fn write_scalar(
+    writer: &mut BoundedWriter<'_>,
+    value: &ScalarValue,
+) -> Result<(), CodecError> {
     let result = match value {
         ScalarValue::Int(n) => serde_json::to_writer(&mut *writer, n),
         ScalarValue::Float(n) => serde_json::to_writer(&mut *writer, &n.get()),
@@ -174,7 +177,7 @@ fn write_scalar(writer: &mut BoundedWriter<'_>, value: &ScalarValue) -> Result<(
     result.map_err(|_| writer.failure.unwrap_or(CodecError::Encoding))
 }
 
-fn bytes(writer: &mut BoundedWriter<'_>, data: &[u8]) -> Result<(), CodecError> {
+pub(super) fn bytes(writer: &mut BoundedWriter<'_>, data: &[u8]) -> Result<(), CodecError> {
     writer
         .write_all(data)
         .map_err(|_| writer.failure.unwrap_or(CodecError::Encoding))
