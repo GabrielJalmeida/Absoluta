@@ -1,4 +1,4 @@
-use crate::model_schema::ModelRegistry;
+use crate::model_schema::{ModelId, ModelRegistry};
 use std::collections::{HashMap, VecDeque};
 
 use crate::diag::{Diagnostic, DiagnosticCode};
@@ -8,9 +8,10 @@ use crate::lower::{
 };
 use crate::source::Span;
 use crate::syntax::{
-    BinaryOp, ColumnDecl, NamedArgument, ScalarType, TextPart, TypeAnnotation, UnaryOp,
+    BinaryOp, ColumnDecl, ModelBinding, ModelFieldAccess, NamedArgument, ScalarType, TextPart, TypeAnnotation, UnaryOp,
 };
 use crate::table::{MAX_SCHEMAS, Schema, SchemaId, Separator};
+use crate::types::Type;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SlotId(usize);
@@ -87,8 +88,26 @@ pub struct ResolvedStmt {
     pub span: Span,
 }
 
+/// Local models own distinct field slots. The layout is nominal and lexically scoped;
+/// no whole-model argument, copy or return is admitted in this checkpoint.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ResolvedModelBinding {
+    pub model: ModelId,
+    pub fields: Vec<ResolvedModelField>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ResolvedModelField {
+    pub position: usize,
+    pub slot: SlotId,
+    pub name_span: Span,
+    pub ty: Type,
+    pub value: ResolvedExpr,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum ResolvedStmtKind {
+    ModelBinding(Box<ResolvedModelBinding>),
     Ask {
         annotation: Option<ScalarType>,
         slot: SlotId,
@@ -220,12 +239,17 @@ pub struct ResolvedClassify {
     pub output_span: Span,
 }
 
+enum LocalBinding {
+    Value(SlotId),
+    Model { schema: ModelId, slots: Vec<SlotId> },
+}
+
 struct Resolver<'a> {
     table_schemas: Vec<Schema>,
     first_table_span: Option<Span>,
     first_inspection_span: Option<Span>,
     // Names are visible only within their lexical scope and its children.
-    scopes: Vec<HashMap<String, SlotId>>,
+    scopes: Vec<HashMap<String, LocalBinding>>,
     // IDs remain unique across all branches in this frame.
     slot_count: usize,
     functions: &'a HashMap<String, FunctionId>,
@@ -275,6 +299,7 @@ pub fn resolve_program(program: LoweredProgram) -> Result<ResolvedProgram, Diagn
 
     for statement in program.statements {
         match statement.kind {
+            LoweredStmtKind::ModelBinding(binding) => self.resolve_model_binding(*binding)?,
             LoweredStmtKind::Model(_) => {}
             LoweredStmtKind::Function(function) => {
                 let id = names.get(&function.name).copied().ok_or_else(|| {
@@ -336,7 +361,7 @@ fn resolve_function(
         }
         let slot = SlotId(resolver.slot_count);
         resolver.slot_count += 1;
-        resolver.scopes[0].insert(parameter.name.clone(), slot);
+        resolver.scopes[0].insert(parameter.name.clone(), LocalBinding::Value(slot));
         parameters.push(ResolvedParameter {
             name: parameter.name,
             name_span: parameter.name_span,
@@ -472,6 +497,8 @@ impl<'a> Resolver<'a> {
             "function"
         } else if self.models.find(name).is_some() {
             "model"
+        } else if matches!(self.lookup_binding(name), Some(LocalBinding::Model { .. })) {
+            "immutable model instance"
         } else {
             return Ok(());
         };
@@ -483,11 +510,15 @@ impl<'a> Resolver<'a> {
         ))
     }
 
+    fn lookup_binding(&self, name: &str) -> Option<&LocalBinding> {
+        self.scopes.iter().rev().find_map(|scope| scope.get(name))
+    }
+
     fn lookup(&self, name: &str) -> Option<SlotId> {
-        self.scopes
-            .iter()
-            .rev()
-            .find_map(|scope| scope.get(name).copied())
+        match self.lookup_binding(name) {
+            Some(LocalBinding::Value(slot)) => Some(*slot),
+            _ => None,
+        }
     }
 
     fn block(&mut self, statements: Vec<LoweredStmt>) -> Result<Vec<ResolvedStmt>, Diagnostic> {
@@ -510,7 +541,7 @@ impl<'a> Resolver<'a> {
         statements: Vec<LoweredStmt>,
     ) -> Result<(SlotId, Vec<ResolvedStmt>), Diagnostic> {
         // Iteration introduces a new local, without implicit shadowing.
-        if self.is_callable_name(&name) || self.lookup(&name).is_some() {
+        if self.is_callable_name(&name) || self.lookup_binding(&name).is_some() {
             return Err(Diagnostic::error(
                 DiagnosticCode::NameConflict,
                 format!("iteration variable '{name}' conflicts with an existing name"),
@@ -520,7 +551,7 @@ impl<'a> Resolver<'a> {
 
         let slot = SlotId(self.slot_count);
         self.slot_count += 1;
-        self.scopes.push(HashMap::from([(name, slot)]));
+        self.scopes.push(HashMap::from([(name, LocalBinding::Value(slot))]));
         let result = statements
             .into_iter()
             .map(|statement| self.statement(statement))
@@ -545,7 +576,7 @@ impl<'a> Resolver<'a> {
                 Some(span),
             )
         })?;
-        scope.insert(name, slot);
+        scope.insert(name, LocalBinding::Value(slot));
         self.slot_count += 1;
         Ok((slot, AssignmentKind::Create))
     }
@@ -688,6 +719,76 @@ impl<'a> Resolver<'a> {
             kind,
             span: statement.span,
         })
+    }
+
+    #[inline(never)]
+    fn resolve_model_binding(&mut self, binding: ModelBinding<LoweredExpr>) -> Result<ResolvedStmtKind, Diagnostic> {
+        self.protect_callable_name(&binding.name, binding.name_span)?;
+        if self.lookup_binding(&binding.name).is_some() {
+            return Err(Diagnostic::error(DiagnosticCode::NameConflict, "model instance name is already bound", Some(binding.name_span)));
+        }
+        // 'ai' is already the contextual namespace of qualified AI commands.
+        if binding.name == "ai" {
+            return Err(Diagnostic::error(DiagnosticCode::NameConflict, "model instance cannot use the AI command namespace", Some(binding.name_span)));
+        }
+        let schema = self.models.find(&binding.model).ok_or_else(|| Diagnostic::error(
+            DiagnosticCode::UndefinedName, format!("undefined model '{}'", binding.model), Some(binding.model_span)
+        ))?;
+        let id = schema.id();
+        let mut positions = Vec::with_capacity(binding.fields.len());
+        let mut seen = vec![false; schema.fields().len()];
+        // Check shape before resolving any initializer. Order of evaluation is source order.
+        for field in &binding.fields {
+            let position = schema.fields().iter().position(|declared| declared.name() == field.name)
+                .ok_or_else(|| Diagnostic::error(DiagnosticCode::UndefinedName,
+                    format!("unknown field '{}' in model '{}'", field.name, schema.name()), Some(field.name_span)))?;
+            if seen[position] {
+                return Err(Diagnostic::error(DiagnosticCode::NameConflict,
+                    format!("duplicate model initializer '{}'", field.name), Some(field.name_span)));
+            }
+            seen[position] = true;
+            positions.push((position, schema.fields()[position].ty()));
+        }
+        if let Some(missing) = seen.iter().position(|present| !present) {
+            return Err(Diagnostic::error(DiagnosticCode::TypeMismatch,
+                format!("missing initializer for field '{}'", schema.fields()[missing].name()), Some(binding.name_span)));
+        }
+        let mut slots = vec![None; seen.len()];
+        let mut fields = Vec::with_capacity(binding.fields.len());
+        for (field, (position, ty)) in binding.fields.into_iter().zip(positions) {
+            // The instance is not visible to any of its own initializers.
+            let value = self.expression(field.value)?;
+            let slot = SlotId(self.slot_count);
+            self.slot_count += 1;
+            slots[position] = Some(slot);
+            fields.push(ResolvedModelField { position, slot, name_span: field.name_span, ty, value });
+        }
+        let slots = slots.into_iter().collect::<Option<Vec<_>>>().ok_or_else(|| Diagnostic::error(
+            DiagnosticCode::InternalError, "incomplete model field layout", Some(binding.name_span)
+        ))?;
+        let scope = self.scopes.last_mut().ok_or_else(|| Diagnostic::error(
+            DiagnosticCode::InternalError, "missing model scope", Some(binding.name_span)
+        ))?;
+        scope.insert(binding.name, LocalBinding::Model { schema: id, slots });
+        Ok(ResolvedStmtKind::ModelBinding(Box::new(ResolvedModelBinding { model: id, fields })))
+    }
+
+    #[inline(never)]
+    fn resolve_model_field(&self, access: &ModelFieldAccess) -> Result<ResolvedExprKind, Diagnostic> {
+        let Some(LocalBinding::Model { schema, slots }) = self.lookup_binding(&access.target) else {
+            return Err(Diagnostic::error(DiagnosticCode::UndefinedName,
+                format!("'{}' is not a visible model instance", access.target), Some(access.target_span)));
+        };
+        let schema = self.models.get(*schema).ok_or_else(|| Diagnostic::error(
+            DiagnosticCode::InternalError, "missing model schema", Some(access.target_span)
+        ))?;
+        let position = schema.fields().iter().position(|field| field.name() == access.field)
+            .ok_or_else(|| Diagnostic::error(DiagnosticCode::UndefinedName,
+                format!("unknown field '{}' in model '{}'", access.field, schema.name()), Some(access.field_span)))?;
+        let slot = slots.get(position).copied().ok_or_else(|| Diagnostic::error(
+            DiagnosticCode::InternalError, "missing model field slot", Some(access.field_span)
+        ))?;
+        Ok(ResolvedExprKind::Variable(slot))
     }
 
     #[inline(never)]
@@ -911,7 +1012,7 @@ impl<'a> Resolver<'a> {
         let builtin = Builtin::lookup(&callee);
         let function = self.functions.get(&callee).copied();
         if builtin.is_none() && function.is_none() {
-            let diagnostic = if self.lookup(&callee).is_some() {
+            let diagnostic = if self.lookup_binding(&callee).is_some() || self.models.find(&callee).is_some() {
                 Diagnostic::error(
                     DiagnosticCode::InvalidSignature,
                     format!("'{callee}' is not callable"),
@@ -1044,7 +1145,12 @@ impl<'a> Resolver<'a> {
                         .collect::<Result<Vec<_>, _>>()?,
                 ),
 
+                LoweredExprKind::ModelField(access) => self.resolve_model_field(&access)?,
                 LoweredExprKind::Name(name) => {
+                    if matches!(self.lookup_binding(&name), Some(LocalBinding::Model { .. })) {
+                        return Err(Diagnostic::error(DiagnosticCode::UnsupportedFeature,
+                            "use a named field; whole-model values are not yet supported", Some(span)));
+                    }
                     if self.functions.contains_key(&name) {
                         return Err(Diagnostic::error(
                             DiagnosticCode::InvalidSignature,

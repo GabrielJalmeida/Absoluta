@@ -1,6 +1,6 @@
 use crate::source::Span;
 use crate::syntax::{
-    BinaryOp, ColumnDecl, Expr, ExprKind, ModelDecl, NamedArgument, Parameter, Program, ScalarType,
+    BinaryOp, ColumnDecl, Expr, ExprKind, ModelBinding, ModelDecl, ModelFieldAccess, NamedArgument, Parameter, Program, ScalarType,
     Stmt, StmtKind, TextPart, TypeAnnotation, UnaryOp,
 };
 
@@ -33,6 +33,7 @@ pub enum LoweredStmtKind {
         prompt: Option<Box<LoweredExpr>>,
     },
     Model(Box<ModelDecl>),
+    ModelBinding(Box<ModelBinding<LoweredExpr>>),
     Function(Box<LoweredFunction>),
     Return(Option<Box<LoweredExpr>>),
 
@@ -94,6 +95,7 @@ pub enum LoweredExprKind {
         index: Box<LoweredExpr>,
     },
     Name(String),
+    ModelField(Box<ModelFieldAccess>),
 
     Unary {
         op: UnaryOp,
@@ -251,6 +253,17 @@ fn lower_statement(statement: Stmt) -> LoweredStmt {
             prompt: prompt.map(|value| Box::new(lower_expression(*value))),
         },
         StmtKind::Model(model) => LoweredStmtKind::Model(model),
+        StmtKind::ModelBinding(binding) => LoweredStmtKind::ModelBinding(Box::new(ModelBinding {
+            model: binding.model,
+            model_span: binding.model_span,
+            name: binding.name,
+            name_span: binding.name_span,
+            fields: binding.fields.into_iter().map(|field| NamedArgument {
+                name: field.name,
+                name_span: field.name_span,
+                value: lower_expression(field.value),
+            }).collect(),
+        })),
         StmtKind::Function(function) => LoweredStmtKind::Function(Box::new(LoweredFunction {
             name: function.name,
             name_span: function.name_span,
@@ -384,6 +397,7 @@ fn lower_expression(mut expression: Expr) -> LoweredExpr {
             }
 
             ExprKind::Name(name) => LoweredExprKind::Name(name),
+            ExprKind::ModelField(access) => LoweredExprKind::ModelField(access),
 
             ExprKind::Filter {
                 table,

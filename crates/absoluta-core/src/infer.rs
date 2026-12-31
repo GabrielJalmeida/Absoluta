@@ -516,6 +516,15 @@ impl Graph {
                     )?;
                     false
                 }
+                ResolvedStmtKind::ModelBinding(binding) => {
+                    for field in &binding.fields {
+                        let target = frame.slot(field.slot, field.name_span)?;
+                        let value = self.expression(&field.value, frame, functions)?;
+                        self.require(target, domain(field.ty), field.name_span, "model field type mismatch")?;
+                        self.equal(target, value, field.value.span, "model initializer type mismatch");
+                    }
+                    false
+                }
                 ResolvedStmtKind::Assignment {
                     annotation,
                     slot,

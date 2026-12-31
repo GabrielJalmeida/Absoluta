@@ -41,7 +41,7 @@ pub mod types;
 pub mod value;
 
 pub use checker::{
-    CheckedAnalysis, CheckedExpr, CheckedExprKind, CheckedFunction, CheckedProgram, CheckedStmt,
+    CheckedAnalysis, CheckedExpr, CheckedExprKind, CheckedFunction, CheckedModelBinding, CheckedModelField, CheckedProgram, CheckedStmt,
     CheckedStmtKind, CheckedTableEquality, analyze_program, check_program,
     check_program_for_ai_simulation, check_program_for_simulation, check_table_columns,
     check_table_equality,
@@ -70,12 +70,12 @@ pub use lower::{
 pub use parser::{ParseReport, parse_expression, parse_program, parse_program_report};
 pub use resolve::{
     AssignmentKind, FunctionId, ResolvedClassify, ResolvedExpr, ResolvedExprKind, ResolvedFunction,
-    ResolvedParameter, ResolvedProgram, ResolvedStmt, ResolvedStmtKind, ResolvedTableEquality,
+    ResolvedModelBinding, ResolvedModelField, ResolvedParameter, ResolvedProgram, ResolvedStmt, ResolvedStmtKind, ResolvedTableEquality,
     ResolvedTableFilter, SlotId, resolve_program,
 };
 pub use source::{FileId, MAX_SOURCE_BYTES, Position, SourceError, SourceFile, Span};
 pub use syntax::{
-    BinaryOp, CallStyle, ColumnDecl, DocumentView, Expr, ExprKind, FunctionDecl, ModelDecl,
+    BinaryOp, CallStyle, ColumnDecl, DocumentView, Expr, ExprKind, FunctionDecl, ModelBinding, ModelDecl, ModelFieldAccess,
     ModelFieldDecl, NamedArgument, Parameter, Program, ScalarType, Stmt, StmtKind, TextPart,
     TypeAnnotation, UnaryOp,
 };

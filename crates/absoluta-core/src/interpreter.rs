@@ -487,6 +487,9 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 };
                 return Ok(Flow::Return(value));
             }
+            CheckedStmtKind::ModelBinding(binding) => {
+                self.construct_local_model(binding, statement.span, depth)?;
+            }
             CheckedStmtKind::Assignment {
                 slot,
                 action,
@@ -609,6 +612,30 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         Ok(Flow::Continue)
     }
 
+    /// Evaluate once in source order under the same ledger as scalar/list assignments.
+    /// Do not publish any field before all initializer expressions have succeeded.
+    #[inline(never)]
+    fn construct_local_model(&mut self, binding: &crate::checker::CheckedModelBinding, span: Span, depth: usize) -> Result<(), Diagnostic> {
+        let mut values = Vec::new();
+        values.try_reserve_exact(binding.fields.len()).map_err(|_| limit_error("model field allocation failed", Some(span)))?;
+        for field in &binding.fields {
+            self.control.checkpoint(field.name_span)?;
+            if !self.slots.get(field.slot.index()).is_some_and(Option::is_none) {
+                return Err(internal_error("invalid model field slot", field.name_span));
+            }
+            let value = self.expression(&field.value, depth)?;
+            if value.ty() != field.value.ty {
+                return Err(internal_error("invalid model field runtime type", field.name_span));
+            }
+            values.push(value);
+        }
+        self.control.checkpoint(span)?;
+        for (field, value) in binding.fields.iter().zip(values) {
+            self.store_slot(field.slot, AssignmentKind::Create, field.name_span, value)?;
+        }
+        Ok(())
+    }
+
     fn store_slot(
         &mut self,
         slot: SlotId,
@@ -706,6 +733,14 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         // Updates to outer slots persist; nested blocks clean their own slots.
         for statement in &statements[..executed] {
             self.control.checkpoint(statement.span)?;
+            if let CheckedStmtKind::ModelBinding(binding) = &statement.kind {
+                for field in &binding.fields {
+                    self.control.checkpoint(field.name_span)?;
+                    let current = self.slots.get_mut(field.slot.index())
+                        .ok_or_else(|| internal_error("invalid model block slot", field.name_span))?;
+                    *current = None;
+                }
+            }
             if let CheckedStmtKind::Assignment {
                 slot,
                 action: AssignmentKind::Create,
