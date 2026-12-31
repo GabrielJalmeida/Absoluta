@@ -36,7 +36,7 @@ de lista em campo; equivalência do custo lógico de frame em ramo pulado.
 Os testes anteriores cobrem ordem, visibilidade, imutabilidade, efeitos,
 isolamento, tipos e limites. CI inicial detectou inflação de Type > 4 bytes; corrigida com ModelId
 compacto de 16 bits, sem aumentar o limite do registro ou relaxar testes.
-CI final Windows/Linux pendente.
+CI final Windows/Linux 52912328417 (15/15), E3 52912328395 (2/2), distribuição 52912328374 (3/3) verdes; PR #57 integrado em `7f328b6a288c2e28981dcdc0a4ea22db1522c10e`. Verificação pós-merge em execução.
 
 ## Próximo passo
 
