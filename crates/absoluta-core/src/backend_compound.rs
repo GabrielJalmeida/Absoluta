@@ -52,7 +52,7 @@ pub enum DataReturnKind {
 
 /// Owned, possibly unvalidated input. Empty lists retain their element kind.
 /// Every boundary checks the complete value before entering the evaluator.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DataValue {
     Scalar(ScalarValue),
     List {

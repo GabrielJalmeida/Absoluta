@@ -67,7 +67,7 @@ pub enum DomainKind<'a> {
     },
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum AtomValue<'a> {
     Data(DataValue),
     Model(ModelValue<'a>),
@@ -87,7 +87,7 @@ impl AtomValue<'_> {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum DomainValue<'a> {
     Atom(AtomValue<'a>),
     Optional {
@@ -196,7 +196,7 @@ pub enum DomainReturnKind<'a> {
     Value(DomainKind<'a>),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum DomainReturn<'a> {
     Unit,
     Value(DomainValue<'a>),

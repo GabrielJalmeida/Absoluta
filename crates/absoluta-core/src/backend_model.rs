@@ -29,6 +29,7 @@ impl From<DataError> for ModelValueError {
 }
 
 /// Values borrow their originating checked schema and expose no mutable fields.
+#[derive(Clone)]
 pub struct ModelValue<'schema> {
     schema: &'schema ModelSchema,
     values: Vec<DataValue>,

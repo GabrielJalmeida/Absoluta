@@ -51,7 +51,7 @@ impl ReturnKind {
 }
 
 /// Owned in-process input, deliberately without Unit or session-bound data.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScalarValue {
     Int(i64),
     Float(FiniteFloat),
