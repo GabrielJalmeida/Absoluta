@@ -676,6 +676,13 @@ impl TypeChecker<'_> {
                 if value.ty == Type::Unit {
                     return Err(type_error("cannot assign a Unit value", value.span));
                 }
+                if matches!(value.ty, Type::Model(_)) {
+                    return Err(Diagnostic::error(
+                        DiagnosticCode::UnsupportedFeature,
+                        "whole-model assignment is not supported; use an explicit model function signature",
+                        Some(value.span),
+                    ));
+                }
 
                 match action {
                     AssignmentKind::Create => {

@@ -1,8 +1,8 @@
 use crate::source::Span;
 use crate::syntax::{
     BinaryOp, ColumnDecl, Expr, ExprKind, ModelBinding, ModelDecl, ModelFieldAccess, NamedArgument,
-    Parameter, Program, ScalarType, Stmt, StmtKind, TextPart, TypeAnnotation, UnaryOp,
-    WrapperBinding,
+    Parameter, Program, ScalarType, SignatureAnnotation, Stmt, StmtKind, TextPart, TypeAnnotation,
+    UnaryOp, WrapperBinding,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -21,7 +21,7 @@ pub struct LoweredFunction {
     pub name: String,
     pub name_span: Span,
     pub parameters: Vec<Parameter>,
-    pub return_type: Option<TypeAnnotation>,
+    pub return_type: Option<SignatureAnnotation>,
     pub body: Vec<LoweredStmt>,
 }
 

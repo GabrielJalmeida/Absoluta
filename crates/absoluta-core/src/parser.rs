@@ -4,8 +4,9 @@ use crate::model_schema::MAX_MODEL_FIELDS;
 use crate::source::{SourceFile, Span};
 use crate::syntax::{
     BinaryOp, CallStyle, ColumnDecl, Expr, ExprKind, FunctionDecl, ModelBinding, ModelDecl,
-    ModelFieldAccess, ModelFieldDecl, NamedArgument, Parameter, Program, ScalarType, Stmt,
-    StmtKind, TextPart, TypeAnnotation, UnaryOp, WrapperBinding, WrapperType,
+    ModelFieldAccess, ModelFieldDecl, NamedArgument, Parameter, Program, ScalarType,
+    SignatureAnnotation, Stmt, StmtKind, TextPart, TypeAnnotation, UnaryOp, WrapperBinding,
+    WrapperType,
 };
 use crate::token::{Token, TokenKind};
 
@@ -38,6 +39,7 @@ pub struct ParseReport {
 enum FunctionMode {
     Simple,
     Advanced,
+    NominalReturn,
 }
 
 struct Parser<'a> {
@@ -227,6 +229,24 @@ impl Parser<'_> {
         }
     }
 
+    fn function_signature_annotation(
+        &mut self,
+        first: Token,
+    ) -> Result<SignatureAnnotation, Diagnostic> {
+        let name = self.token_text(first)?;
+        if name == "list" || ScalarType::from_keyword(&name).is_some() {
+            self.signature_annotation(first)
+                .map(SignatureAnnotation::Data)
+        } else {
+            // Model declarations may appear later in the same module.
+            // The resolver checks exact nominal identity and rejects unknown names.
+            Ok(SignatureAnnotation::Model {
+                name,
+                span: first.span,
+            })
+        }
+    }
+
     fn model_declaration(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
         let first = self.advance()?;
         if depth != 0 || self.function_mode.is_some() {
@@ -359,7 +379,7 @@ impl Parser<'_> {
 
                 self.skip_newlines()?;
                 let (parameter, annotation) = if self.peek()?.kind == TokenKind::Identifier {
-                    let annotation = self.signature_annotation(first_parameter)?;
+                    let annotation = self.function_signature_annotation(first_parameter)?;
                     self.skip_newlines()?;
                     let parameter = self.expect_token(
                         TokenKind::Identifier,
@@ -403,7 +423,7 @@ impl Parser<'_> {
         let return_type = if self.peek()?.kind == TokenKind::Arrow {
             self.advance()?;
             let token = self.expect_token(TokenKind::Identifier, "expected return type")?;
-            Some(self.signature_annotation(token)?)
+            Some(self.function_signature_annotation(token)?)
         } else {
             None
         };
@@ -418,18 +438,21 @@ impl Parser<'_> {
             }
         }
 
-        self.function_mode = Some(if return_type.is_some() {
-            FunctionMode::Advanced
-        } else {
-            FunctionMode::Simple
-        });
+        // Explicit return is approved for nominal results only. Keep the
+        // existing scalar/list advanced-function grammar unchanged.
+        let mode = match &return_type {
+            Some(SignatureAnnotation::Model { .. }) => FunctionMode::NominalReturn,
+            Some(SignatureAnnotation::Data(_)) => FunctionMode::Advanced,
+            None => FunctionMode::Simple,
+        };
+        self.function_mode = Some(mode);
 
         let result = self.parse_block(depth + 1);
         // Always reset the context, including when recovering from errors.
         self.function_mode = None;
         let (mut body, last_span) = result?;
 
-        if return_type.is_some() {
+        if mode == FunctionMode::Advanced {
             let last = body
                 .pop()
                 .ok_or_else(|| syntax_error("expected final expression", last_span))?;
@@ -523,7 +546,7 @@ impl Parser<'_> {
                     first.span,
                 ));
             }
-            Some(FunctionMode::Simple) => {}
+            Some(FunctionMode::Simple | FunctionMode::NominalReturn) => {}
         };
 
         if matches!(
@@ -3310,15 +3333,21 @@ mod tests {
         };
         assert_eq!(
             function.return_type,
-            Some(TypeAnnotation::Scalar(ScalarType::Int))
+            Some(SignatureAnnotation::Data(TypeAnnotation::Scalar(
+                ScalarType::Int
+            )))
         );
         assert_eq!(
             function.parameters[0].annotation,
-            Some(TypeAnnotation::Scalar(ScalarType::Int))
+            Some(SignatureAnnotation::Data(TypeAnnotation::Scalar(
+                ScalarType::Int
+            )))
         );
         assert_eq!(
             function.parameters[1].annotation,
-            Some(TypeAnnotation::Scalar(ScalarType::Int))
+            Some(SignatureAnnotation::Data(TypeAnnotation::Scalar(
+                ScalarType::Int
+            )))
         );
         assert_eq!(function.parameters[0].name, "a");
         let StmtKind::ImplicitReturn(value) = &function.body[0].kind else {
@@ -3382,15 +3411,21 @@ mod tests {
         };
         assert_eq!(
             function.parameters[0].annotation,
-            Some(TypeAnnotation::Scalar(ScalarType::Text))
+            Some(SignatureAnnotation::Data(TypeAnnotation::Scalar(
+                ScalarType::Text
+            )))
         );
         assert_eq!(
             function.parameters[1].annotation,
-            Some(TypeAnnotation::Scalar(ScalarType::Bool))
+            Some(SignatureAnnotation::Data(TypeAnnotation::Scalar(
+                ScalarType::Bool
+            )))
         );
         assert_eq!(
             function.return_type,
-            Some(TypeAnnotation::Scalar(ScalarType::Text))
+            Some(SignatureAnnotation::Data(TypeAnnotation::Scalar(
+                ScalarType::Text
+            )))
         );
         let StmtKind::Function(oi) = &program.statements[1].kind else {
             panic!("expected function");
@@ -3428,8 +3463,6 @@ mod tests {
             "fn f(int a):\n    return a",
             "fn f(int: a) -> int:\n    a",
             "fn f(a: int) -> int:\n    a",
-            "fn f(string a) -> text:\n    a",
-            "fn f() -> Int:\n    1",
             "fn f(a,):\n    return a",
             "fn (a):\n    return a",
         ] {

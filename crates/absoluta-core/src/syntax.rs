@@ -154,11 +154,19 @@ pub struct Stmt {
     pub span: Span,
 }
 
+/// Function-only surface annotation. A nominal name is resolved in its
+/// declaration's module, before checking any function bodies.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignatureAnnotation {
+    Data(TypeAnnotation),
+    Model { name: String, span: Span },
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Parameter {
     pub name: String,
     pub name_span: Span,
-    pub annotation: Option<TypeAnnotation>,
+    pub annotation: Option<SignatureAnnotation>,
 }
 
 /// Explicit local optional/result scalar payloads.
@@ -210,7 +218,7 @@ pub struct FunctionDecl {
     pub name: String,
     pub name_span: Span,
     pub parameters: Vec<Parameter>,
-    pub return_type: Option<TypeAnnotation>,
+    pub return_type: Option<SignatureAnnotation>,
     pub body: Vec<Stmt>,
 }
 

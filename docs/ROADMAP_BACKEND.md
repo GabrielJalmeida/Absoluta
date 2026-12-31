@@ -5,7 +5,7 @@ linguagem de propósito geral com vocação backend, além de automação,
 dados e IA explícita. Desenvolver aplicações completas é parte do
 caminho principal, não uma extensão opcional esquecida no backlog.
 
-**Estado (30/12/2026):** F0–F5.7 concluídas no recorte aprovado.
+**Estado (31/12/2026):** F0–F5.7 concluídas no recorte aprovado.
 Servidor HTTP experimental implementado (F6c, loopback e fixtures);
 [gate de fechamento](backend/F6C_6_GATE_REVIEW.md) aceito no PR #50,
 CI e distribuição verdes, main `eef8f66`. [F6d.0](backend/F6D_0_TYPE_BASELINE.md)
@@ -14,7 +14,7 @@ integrada no PR #51, main `5bbc8ba`, sem ampliar HTTP.
 [Decisões do autor](backend/F6D_1_SURFACE_DECISIONS.md): model, use, list,
 optional, result; [anotações explícitas de listas](backend/F6D_1_EXPLICIT_LISTS.md)
 integradas no PR #52 (main `8ef811d`). [Declaração de models e preview owned](backend/F6D_1_MODEL_SCHEMA.md)
-integrado no PR #53 (main `47e0903`). [Instâncias locais por indentação e leitura de campos](backend/F6D_1_MODEL_INSTANCES.md) integradas no PR #54 (main `146d11b`). [Contratos nominais internos, wrappers locais e módulos vinculados](backend/F6D_1_DOMAIN_LOCAL_PROJECT.md) integrados no PR #55 (main `6cfb161b`): optional/result escalar local, `use`, `pub fn` e chamadas qualificadas via carregador de projeto do Core. [Ponte de domínio checked](backend/F6D_1_CHECKED_DOMAIN_BRIDGE.md) integrada no PR #56 (main `802d121`): o contrato de domínio deriva da assinatura checked e o host usa a mesma allowlist de exportação. [Armazenamento nominal local](backend/F6D_1_NOMINAL_RUNTIME_STORAGE.md) em validação, um slot por instância com identidade e projeção exatas. O autor homologou assinaturas e listas nominais (ainda a implementar). Valores nominais e wrappers de primeira classe, listas de models executáveis em .abs, integração do carregador ao CLI/diretório, CRUD e contratos HTTP compostos permanecem abertos. F6d.1 permanece aberta.
+integrado no PR #53 (main `47e0903`). [Instâncias locais por indentação e leitura de campos](backend/F6D_1_MODEL_INSTANCES.md) integradas no PR #54 (main `146d11b`). [Contratos nominais internos, wrappers locais e módulos vinculados](backend/F6D_1_DOMAIN_LOCAL_PROJECT.md) integrados no PR #55 (main `6cfb161b`): optional/result escalar local, `use`, `pub fn` e chamadas qualificadas via carregador de projeto do Core. [Ponte de domínio checked](backend/F6D_1_CHECKED_DOMAIN_BRIDGE.md) integrada no PR #56 (main `802d121`): o contrato de domínio deriva da assinatura checked e o host usa a mesma allowlist de exportação. [Armazenamento nominal local](backend/F6D_1_NOMINAL_RUNTIME_STORAGE.md) integrado no PR #57 (main `7f328b6`), um slot por instância com identidade e projeção exatas. [Assinaturas nominais explícitas](backend/F6D_1_NOMINAL_FUNCTION_SIGNATURES.md) em validação: parâmetros/retornos de model, retorno por `return` e cópias contabilizadas sem mudar o retorno escalar/lista. O autor homologou também listas nominais, ainda a implementar. Wrappers de primeira classe, listas de models executáveis em .abs, entrada/saída nominal no host, integração do carregador ao CLI/diretório, CRUD e contratos HTTP compostos permanecem abertos. F6d.1 permanece aberta.
 Contratos definitivos, tecnologias de produção, escopo de versões e
 métricas dependem de evidência, ADR e aprovação. Não há banco integrado,
 backend de produção homologado ou autorização de tráfego externo.
