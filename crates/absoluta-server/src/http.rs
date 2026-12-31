@@ -14,6 +14,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use absoluta_core::backend_codec::CodecLimits;
+use absoluta_core::backend_compound::DataKind;
+use absoluta_core::backend_project::ModuleProject;
 use absoluta_core::backend_contract::{ReturnKind, ScalarKind};
 use absoluta_core::backend_control::{CancellationToken, ControlExit};
 use absoluta_core::{
@@ -36,6 +38,7 @@ use tokio::time::{Sleep, sleep, timeout_at};
 use tower::ServiceBuilder;
 
 use crate::{DispatchError, Gateway, HEALTH_PATH, ManifestRoute, Method, Reply, Request};
+use crate::domain::{AtomSpec, DomainGateway, DomainManifestRoute, KindSpec, ModelSpec, ReturnSpec};
 
 const FIXTURE: &str = include_str!("../fixtures/local_http.abs");
 // A single checked operator contract serves both routing and worker boot.
@@ -59,6 +62,56 @@ const ROUTES: [ManifestRoute<'static>; 3] = [
         result: ReturnKind::Scalar(ScalarKind::Int),
     },
 ];
+const DOMAIN_FIXTURE: &str = include_str!("../fixtures/domain_http.abs");
+const PRODUCT: ModelSpec<'static> = ModelSpec {
+    name: "estoque.Produto",
+    fields: &[
+        ("id", DataKind::Scalar(ScalarKind::Int)),
+        ("nome", DataKind::Scalar(ScalarKind::Text)),
+        ("quantidade", DataKind::Scalar(ScalarKind::Int)),
+    ],
+};
+const PRODUCT_VALUE: KindSpec<'static> = KindSpec::Atom(AtomSpec::Model(PRODUCT));
+const CATALOG: KindSpec<'static> = KindSpec::Atom(AtomSpec::ModelList(PRODUCT));
+const OPTIONAL: KindSpec<'static> = KindSpec::Optional(AtomSpec::Model(PRODUCT));
+const RESULT_LIST: KindSpec<'static> = KindSpec::Result {
+    success: AtomSpec::ModelList(PRODUCT),
+    failure: AtomSpec::Data(DataKind::Scalar(ScalarKind::Text)),
+};
+const RESULT_PRODUCT: KindSpec<'static> = KindSpec::Result {
+    success: AtomSpec::Model(PRODUCT),
+    failure: AtomSpec::Data(DataKind::Scalar(ScalarKind::Text)),
+};
+const DOMAIN_ROUTES: [DomainManifestRoute<'static>; 5] = [
+    DomainManifestRoute { path: "/produto", caller: "estoque", target: "estoque", root: "produto", parameters: &[PRODUCT_VALUE], result: ReturnSpec::Value(PRODUCT_VALUE) },
+    DomainManifestRoute { path: "/catalogo", caller: "estoque", target: "estoque", root: "catalogo", parameters: &[CATALOG], result: ReturnSpec::Value(CATALOG) },
+    DomainManifestRoute { path: "/consulta", caller: "estoque", target: "estoque", root: "consulta", parameters: &[OPTIONAL], result: ReturnSpec::Value(OPTIONAL) },
+    DomainManifestRoute { path: "/resultado", caller: "estoque", target: "estoque", root: "resultado", parameters: &[RESULT_LIST], result: ReturnSpec::Value(RESULT_LIST) },
+    DomainManifestRoute { path: "/estoque", caller: "estoque", target: "estoque", root: "verificar", parameters: &[PRODUCT_VALUE], result: ReturnSpec::Value(RESULT_PRODUCT) },
+];
+
+#[derive(Clone, Copy)]
+enum Fixture {
+    Scalar,
+    Domain,
+}
+
+impl Fixture {
+    fn paths(self) -> Vec<&'static str> {
+        match self {
+            Self::Scalar => ROUTES.iter().map(|route| route.path).collect(),
+            Self::Domain => DOMAIN_ROUTES.iter().map(|route| route.path).collect(),
+        }
+    }
+
+    fn find_path(self, path: Option<&str>) -> Option<&'static str> {
+        match self {
+            Self::Scalar => ROUTES.iter().map(|route| route.path).find(|&name| Some(name) == path),
+            Self::Domain => DOMAIN_ROUTES.iter().map(|route| route.path).find(|&name| Some(name) == path),
+        }
+    }
+}
+
 const REQUEST_BYTES: usize = 64 * 1024;
 const CONNECTIONS: usize = 8;
 const REQUEST_TIME: Duration = Duration::from_secs(2);
@@ -172,6 +225,7 @@ enum AdmissionError {
 }
 
 struct AppState {
+    fixture: Fixture,
     host: String,
     flight: Arc<Semaphore>,
     // The only sender is owned by the admission gate. Closing it also
@@ -221,7 +275,25 @@ fn checked_fixture() -> Option<CheckedProgram> {
     check_program(resolved).ok()
 }
 
-fn worker(mut jobs: mpsc::Receiver<Job>, boot: oneshot::Sender<bool>) {
+fn serve_jobs(
+    mut jobs: mpsc::Receiver<Job>,
+    boot: oneshot::Sender<bool>,
+    mut dispatch: impl FnMut(Request<'_>, &CancellationToken, Instant) -> Result<Reply, DispatchError>,
+) {
+    if boot.send(true).is_err() { return; }
+    while let Some(job) = jobs.blocking_recv() {
+        let Job { path, body, token, deadline, reply, permit } = job;
+        let outcome = dispatch(Request {
+            method: Method::Post, path, content_type: Some("application/json"), body: &body,
+        }, &token, deadline);
+        // Retain the original permit until execution and the request body end.
+        drop(body);
+        drop(permit);
+        let _ = reply.send(outcome);
+    }
+}
+
+fn worker(jobs: mpsc::Receiver<Job>, boot: oneshot::Sender<bool>) {
     let Some(program) = checked_fixture() else {
         let _ = boot.send(false);
         return;
@@ -230,33 +302,24 @@ fn worker(mut jobs: mpsc::Receiver<Job>, boot: oneshot::Sender<bool>) {
         let _ = boot.send(false);
         return;
     };
-    if boot.send(true).is_err() {
+    serve_jobs(jobs, boot, |request, token, deadline| gateway.dispatch(request, token, deadline));
+    gateway.begin_drain();
+    gateway.stop();
+}
+
+fn domain_worker(jobs: mpsc::Receiver<Job>, boot: oneshot::Sender<bool>) {
+    let exports: Vec<_> = DOMAIN_ROUTES.iter().map(|route| route.root).collect();
+    let Ok(project) = ModuleProject::load_with("estoque", &exports, |name, limit| {
+        (name == "estoque.abs" && DOMAIN_FIXTURE.len() <= limit).then(|| DOMAIN_FIXTURE.as_bytes().to_vec())
+    }) else {
+        let _ = boot.send(false);
         return;
-    }
-    while let Some(job) = jobs.blocking_recv() {
-        let Job {
-            path,
-            body,
-            token,
-            deadline,
-            reply,
-            permit,
-        } = job;
-        let outcome = gateway.dispatch(
-            Request {
-                method: Method::Post,
-                path,
-                content_type: Some("application/json"),
-                body: &body,
-            },
-            &token,
-            deadline,
-        );
-        // Release only after the evaluator and body are no longer retained.
-        drop(body);
-        drop(permit);
-        let _ = reply.send(outcome);
-    }
+    };
+    let Ok(mut gateway) = DomainGateway::boot_manifest(&project, &DOMAIN_ROUTES, CodecLimits::default()) else {
+        let _ = boot.send(false);
+        return;
+    };
+    serve_jobs(jobs, boot, |request, token, deadline| gateway.dispatch(request, token, deadline));
     gateway.begin_drain();
     gateway.stop();
 }
@@ -473,11 +536,7 @@ async fn invoke(State(state): State<Arc<AppState>>, request: HttpRequest) -> Res
     // Start the request's original monotonic deadline before reading any body.
     let deadline = Instant::now() + REQUEST_TIME;
     let path = request.uri().path_and_query().map(|value| value.as_str());
-    let Some(path) = ROUTES
-        .iter()
-        .map(|route| route.path)
-        .find(|&name| Some(name) == path)
-    else {
+    let Some(path) = state.fixture.find_path(path) else {
         return WireError::Route.response();
     };
     if request.method() != HttpMethod::POST {
@@ -537,8 +596,8 @@ async fn unknown() -> Response {
 
 fn router(state: Arc<AppState>) -> Router {
     let mut app = Router::new().route(HEALTH_PATH, any(health));
-    for route in ROUTES {
-        app = app.route(route.path, any(invoke));
+    for path in state.fixture.paths() {
+        app = app.route(path, any(invoke));
     }
     app.fallback(unknown)
         .layer(
@@ -599,8 +658,25 @@ pub async fn serve_fixture(
     ready: oneshot::Sender<SocketAddr>,
     shutdown: oneshot::Receiver<()>,
 ) -> io::Result<()> {
+    serve_kind(ready, shutdown, Fixture::Scalar).await
+}
+
+/// Run the separate fixed, synthetic domain contract, with the same local-only
+/// supervisor, absolute deadlines, socket/flight permits and drain semantics.
+pub async fn serve_domain_fixture(
+    ready: oneshot::Sender<SocketAddr>,
+    shutdown: oneshot::Receiver<()>,
+) -> io::Result<()> {
+    serve_kind(ready, shutdown, Fixture::Domain).await
+}
+
+async fn serve_kind(
+    ready: oneshot::Sender<SocketAddr>,
+    shutdown: oneshot::Receiver<()>,
+    fixture: Fixture,
+) -> io::Result<()> {
     let (owner, abandoned) = oneshot::channel();
-    let supervisor = tokio::spawn(serve_supervised(ready, shutdown, abandoned));
+    let supervisor = tokio::spawn(serve_supervised(ready, shutdown, abandoned, fixture));
     // Dropping a Tokio JoinHandle detaches the supervisor, not its worker.
     // The owner sender remains live until the caller completes or is dropped.
     let result = supervisor.await;
@@ -623,6 +699,7 @@ async fn serve_supervised(
     ready: oneshot::Sender<SocketAddr>,
     mut shutdown: oneshot::Receiver<()>,
     mut abandoned: oneshot::Receiver<()>,
+    fixture: Fixture,
 ) -> io::Result<()> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let addr = listener.local_addr()?;
@@ -636,7 +713,10 @@ async fn serve_supervised(
     let (boot, booted) = oneshot::channel();
     let handle = thread::Builder::new()
         .name("absoluta-local-1".into())
-        .spawn(move || worker(receive, boot))?;
+        .spawn(move || match fixture {
+            Fixture::Scalar => worker(receive, boot),
+            Fixture::Domain => domain_worker(receive, boot),
+        })?;
     // Prefer a previously observed stop over readiness. If stopping during
     // boot, disconnect the channel and still join the dedicated worker.
     let boot_result = tokio::select! {
@@ -655,6 +735,7 @@ async fn serve_supervised(
         };
     }
     let state = Arc::new(AppState {
+        fixture,
         host: addr.to_string(),
         flight: Arc::new(Semaphore::new(1)),
         jobs: Mutex::new(Some(send)),
@@ -810,6 +891,7 @@ mod tests {
         let (send, receive) = mpsc::channel(1);
         (
             AppState {
+                fixture: Fixture::Scalar,
                 host: "127.0.0.1:1".into(),
                 flight: Arc::new(Semaphore::new(1)),
                 jobs: Mutex::new(Some(send)),
@@ -906,7 +988,7 @@ mod tests {
         drop(owner);
         timeout(
             Duration::from_secs(10),
-            serve_supervised(ready, stop, abandoned),
+            serve_supervised(ready, stop, abandoned, Fixture::Scalar),
         )
         .await
         .unwrap()
@@ -919,7 +1001,7 @@ mod tests {
         let (ready, address) = oneshot::channel();
         let (_shutdown, stop) = oneshot::channel();
         let (owner, abandoned) = oneshot::channel();
-        let supervisor = tokio::spawn(serve_supervised(ready, stop, abandoned));
+        let supervisor = tokio::spawn(serve_supervised(ready, stop, abandoned, Fixture::Scalar));
         let addr = timeout(Duration::from_secs(5), address)
             .await
             .unwrap()
