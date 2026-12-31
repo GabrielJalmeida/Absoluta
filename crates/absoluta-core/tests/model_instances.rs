@@ -218,8 +218,7 @@ fn each_instance_has_one_nominal_checked_slot_even_for_equal_schema_shapes() {
 
 #[test]
 fn indexed_model_lists_preserve_direct_read_budget_without_copying_the_list() {
-    let input =
-        "model P:\n    list int xs\nP item:\n    xs: [10, 20]\nshow item.xs[1]";
+    let input = "model P:\n    list int xs\nP item:\n    xs: [10, 20]\nshow item.xs[1]";
     let limits = RuntimeLimits {
         max_total_list_items: 2,
         ..RuntimeLimits::default()
@@ -240,8 +239,7 @@ fn a_single_nominal_slot_preserves_the_prior_logical_frame_charge() {
     use absoluta_core::backend_control::{CancellationToken, InvocationControl};
 
     let with_model = "model P:\n    int a\n    int b\nfn f() -> int:\n    if false:\n        P item:\n            a: 1\n            b: 2\n    7";
-    let with_scalars =
-        "fn f() -> int:\n    if false:\n        a = 1\n        b = 2\n    7";
+    let with_scalars = "fn f() -> int:\n    if false:\n        a = 1\n        b = 2\n    7";
     let usage = |input| {
         let program = checked(input).unwrap();
         let function = &program.functions()[0];

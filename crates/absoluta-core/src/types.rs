@@ -143,7 +143,10 @@ impl Type {
 
             (BinaryOp::Equal | BinaryOp::NotEqual, left, right)
                 if left == right
-                    && !matches!(left, Self::Unit | Self::Table(_) | Self::Document | Self::Model(_)) =>
+                    && !matches!(
+                        left,
+                        Self::Unit | Self::Table(_) | Self::Document | Self::Model(_)
+                    ) =>
             {
                 Some(Self::Bool)
             }

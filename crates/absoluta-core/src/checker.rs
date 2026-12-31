@@ -484,7 +484,8 @@ pub fn analyze_program(program: ResolvedProgram) -> Result<CheckedAnalysis, Diag
                     .len(),
                 _ => 1,
             };
-            count.checked_add(weight)
+            count
+                .checked_add(weight)
                 .ok_or_else(|| internal_error("invalid logical slot count", Some(function.span)))
         })?;
         functions.push(CheckedFunction {

@@ -442,7 +442,11 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                         }
                     }
                 }
-                Value::Unit | Value::List(_) | Value::Table(_) | Value::Document(_) | Value::Model(_) => {
+                Value::Unit
+                | Value::List(_)
+                | Value::Table(_)
+                | Value::Document(_)
+                | Value::Model(_) => {
                     return Err(internal_error("unsupported invocation argument", span));
                 }
             }
@@ -665,7 +669,10 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 .get_mut(field.position)
                 .ok_or_else(|| internal_error("invalid model field position", field.name_span))?;
             if !matches!(&*target, Value::Unit) {
-                return Err(internal_error("duplicate runtime model field", field.name_span));
+                return Err(internal_error(
+                    "duplicate runtime model field",
+                    field.name_span,
+                ));
             }
             *target = value;
         }
@@ -792,9 +799,10 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 }
             }
             if let CheckedStmtKind::ModelBinding(binding) = &statement.kind {
-                let current = self.slots.get_mut(binding.slot.index()).ok_or_else(|| {
-                    internal_error("invalid model block slot", statement.span)
-                })?;
+                let current = self
+                    .slots
+                    .get_mut(binding.slot.index())
+                    .ok_or_else(|| internal_error("invalid model block slot", statement.span))?;
                 *current = None;
             }
             if let CheckedStmtKind::Assignment {
@@ -1715,12 +1723,9 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
 
             Value::Bool(value) => Ok(Value::Bool(*value)),
 
-            Value::Text(value) => materialize_text(
-                value,
-                limits.max_text_bytes,
-                &mut budget.text_bytes,
-                span,
-            ),
+            Value::Text(value) => {
+                materialize_text(value, limits.max_text_bytes, &mut budget.text_bytes, span)
+            }
 
             Value::List(list) => {
                 let mut items = allocate_list(

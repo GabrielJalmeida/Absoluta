@@ -1076,8 +1076,7 @@ impl<'a> Resolver<'a> {
         &self,
         access: &ModelFieldAccess,
     ) -> Result<ResolvedExprKind, Diagnostic> {
-        let Some(LocalBinding::Model { schema, slot }) = self.lookup_binding(&access.target)
-        else {
+        let Some(LocalBinding::Model { schema, slot }) = self.lookup_binding(&access.target) else {
             return Err(Diagnostic::error(
                 DiagnosticCode::UndefinedName,
                 format!("'{}' is not a visible model instance", access.target),
