@@ -193,6 +193,9 @@ fn exact_case_invalid_root_utf8_and_oversized_module_are_rejected() {
         DiagnosticCode::InvalidArgument
     );
 
+    // On case-insensitive filesystems, writing through the lowercase path
+    // would retain the existing `Estoque.abs` directory entry.
+    fs::remove_file(dir.0.join("Estoque.abs")).unwrap();
     dir.write("estoque.abs", [0xff, 0xfe]);
     assert_eq!(
         load_module_project(&app, &[])
