@@ -660,7 +660,9 @@ impl TypeChecker<'_> {
                 }))
             }
             ResolvedStmtKind::ModelBinding(binding) => self.check_model_binding(*binding)?,
-            ResolvedStmtKind::ModelValueBinding(binding) => self.check_model_value_binding(*binding)?,
+            ResolvedStmtKind::ModelValueBinding(binding) => {
+                self.check_model_value_binding(*binding)?
+            }
             ResolvedStmtKind::ModelListBinding(binding) => {
                 self.check_model_list_binding(*binding)?
             }
@@ -870,17 +872,27 @@ impl TypeChecker<'_> {
         &mut self,
         binding: crate::resolve::ResolvedModelValueBinding,
     ) -> Result<CheckedStmtKind, Diagnostic> {
-        if self.models.get(binding.model).is_none() || binding.slot.index() != self.slot_types.len() {
+        if self.models.get(binding.model).is_none() || binding.slot.index() != self.slot_types.len()
+        {
             return Err(internal_error("invalid model value schema or slot", None));
         }
         let value = self.expression(binding.value)?;
-        if !matches!(&value.kind, CheckedExprKind::FunctionCall { .. }) || value.ty != Type::Model(binding.model) {
-            return Err(type_error("model binding requires a function returning the exact model type", value.span));
+        if !matches!(&value.kind, CheckedExprKind::FunctionCall { .. })
+            || value.ty != Type::Model(binding.model)
+        {
+            return Err(type_error(
+                "model binding requires a function returning the exact model type",
+                value.span,
+            ));
         }
         self.slot_types.push(Type::Model(binding.model));
-        Ok(CheckedStmtKind::ModelValueBinding(Box::new(CheckedModelValueBinding {
-            model: binding.model, slot: binding.slot, value,
-        })))
+        Ok(CheckedStmtKind::ModelValueBinding(Box::new(
+            CheckedModelValueBinding {
+                model: binding.model,
+                slot: binding.slot,
+                value,
+            },
+        )))
     }
 
     #[inline(never)]

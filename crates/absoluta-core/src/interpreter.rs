@@ -515,7 +515,10 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             CheckedStmtKind::ModelValueBinding(binding) => {
                 let value = self.expression(&binding.value, depth)?;
                 if value.ty() != Type::Model(binding.model) {
-                    return Err(internal_error("invalid model return binding", statement.span));
+                    return Err(internal_error(
+                        "invalid model return binding",
+                        statement.span,
+                    ));
                 }
                 self.control.checkpoint(statement.span)?;
                 self.store_slot(binding.slot, AssignmentKind::Create, statement.span, value)?;
@@ -945,15 +948,24 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 }
             }
             let nominal = match &statement.kind {
-                CheckedStmtKind::ModelBinding(binding) => Some((binding.slot, Type::Model(binding.model))),
-                CheckedStmtKind::ModelValueBinding(binding) => Some((binding.slot, Type::Model(binding.model))),
-                CheckedStmtKind::ModelListBinding(binding) => Some((binding.slot, Type::ModelList(binding.model))),
+                CheckedStmtKind::ModelBinding(binding) => {
+                    Some((binding.slot, Type::Model(binding.model)))
+                }
+                CheckedStmtKind::ModelValueBinding(binding) => {
+                    Some((binding.slot, Type::Model(binding.model)))
+                }
+                CheckedStmtKind::ModelListBinding(binding) => {
+                    Some((binding.slot, Type::ModelList(binding.model)))
+                }
                 _ => None,
             };
             if let Some((slot, ty)) = nominal {
-                let current = self.slots.get_mut(slot.index())
+                let current = self
+                    .slots
+                    .get_mut(slot.index())
                     .ok_or_else(|| internal_error("invalid nominal block slot", statement.span))?;
-                let value = current.take()
+                let value = current
+                    .take()
                     .ok_or_else(|| internal_error("missing nominal block value", statement.span))?;
                 if value.ty() != ty {
                     return Err(internal_error("invalid nominal block type", statement.span));
@@ -1702,7 +1714,9 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         // cooperative cleanup between fields before publishing the return.
         for (ty, slot) in function.parameter_types().iter().zip(&mut finished_slots) {
             if matches!(ty, Type::Model(_) | Type::ModelList(_)) {
-                let value = slot.take().ok_or_else(|| internal_error("invalid nominal parameter slot", span))?;
+                let value = slot
+                    .take()
+                    .ok_or_else(|| internal_error("invalid nominal parameter slot", span))?;
                 if value.ty() != *ty {
                     return Err(internal_error("invalid nominal parameter type", span));
                 }
@@ -1830,7 +1844,10 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 }
                 Ok(item)
             }
-            _ => Err(internal_error("invalid checked indexed expression", target.span)),
+            _ => Err(internal_error(
+                "invalid checked indexed expression",
+                target.span,
+            )),
         }
     }
 
@@ -2000,7 +2017,10 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             )),
             Value::ModelList(list) => {
                 let mut items = allocate_list(
-                    list.items().len(), limits.max_list_items, &mut budget.list_items, span,
+                    list.items().len(),
+                    limits.max_list_items,
+                    &mut budget.list_items,
+                    span,
                 )?;
                 charge(
                     &mut budget.steps,
@@ -2013,7 +2033,9 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                     if item.ty() != Type::Model(list.schema()) {
                         return Err(internal_error("invalid model list item", span));
                     }
-                    items.push(Self::copy_value(item, limits, budget, tables, control, span)?);
+                    items.push(Self::copy_value(
+                        item, limits, budget, tables, control, span,
+                    )?);
                 }
                 let list = RuntimeModelList::new(list.schema(), items, span)?;
                 control.checkpoint(span)?;

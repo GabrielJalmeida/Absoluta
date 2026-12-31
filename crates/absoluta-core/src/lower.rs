@@ -1,8 +1,8 @@
 use crate::source::Span;
 use crate::syntax::{
     BinaryOp, ColumnDecl, Expr, ExprKind, ModelBinding, ModelDecl, ModelFieldAccess,
-    ModelListBinding, ModelValueBinding, NamedArgument, Parameter, Program, ScalarType, SignatureAnnotation, Stmt,
-    StmtKind, TextPart, TypeAnnotation, UnaryOp, WrapperBinding,
+    ModelListBinding, ModelValueBinding, NamedArgument, Parameter, Program, ScalarType,
+    SignatureAnnotation, Stmt, StmtKind, TextPart, TypeAnnotation, UnaryOp, WrapperBinding,
 };
 
 #[derive(Debug, PartialEq, Eq)]

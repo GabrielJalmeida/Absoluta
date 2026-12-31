@@ -8,9 +8,9 @@ use crate::lower::{
 };
 use crate::source::Span;
 use crate::syntax::{
-    BinaryOp, ColumnDecl, ModelBinding, ModelFieldAccess, ModelListBinding, ModelValueBinding, NamedArgument,
-    ScalarType, SignatureAnnotation, TextPart, TypeAnnotation, UnaryOp, WrapperBinding,
-    WrapperType,
+    BinaryOp, ColumnDecl, ModelBinding, ModelFieldAccess, ModelListBinding, ModelValueBinding,
+    NamedArgument, ScalarType, SignatureAnnotation, TextPart, TypeAnnotation, UnaryOp,
+    WrapperBinding, WrapperType,
 };
 use crate::table::{MAX_SCHEMAS, Schema, SchemaId, Separator};
 use crate::types::Type;
@@ -714,11 +714,13 @@ impl<'a> Resolver<'a> {
             SignatureAnnotation::ModelList { name, span } => self
                 .find_model(&name)
                 .map(|schema| Type::ModelList(schema.id()))
-                .ok_or_else(|| Diagnostic::error(
-                    DiagnosticCode::UndefinedName,
-                    format!("unknown model type '{name}'"),
-                    Some(span),
-                )),
+                .ok_or_else(|| {
+                    Diagnostic::error(
+                        DiagnosticCode::UndefinedName,
+                        format!("unknown model type '{name}'"),
+                        Some(span),
+                    )
+                }),
             SignatureAnnotation::Model { name, span } => self
                 .find_model(&name)
                 .map(|schema| Type::Model(schema.id()))
@@ -878,7 +880,9 @@ impl<'a> Resolver<'a> {
             }
             LoweredStmtKind::WrapperBinding(binding) => self.resolve_wrapper_binding(*binding)?,
             LoweredStmtKind::ModelBinding(binding) => self.resolve_model_binding(*binding)?,
-            LoweredStmtKind::ModelValueBinding(binding) => self.resolve_model_value_binding(*binding)?,
+            LoweredStmtKind::ModelValueBinding(binding) => {
+                self.resolve_model_value_binding(*binding)?
+            }
             LoweredStmtKind::ModelListBinding(binding) => {
                 self.resolve_model_list_binding(*binding)?
             }
@@ -1184,11 +1188,16 @@ impl<'a> Resolver<'a> {
                 Some(binding.name_span),
             ));
         }
-        let model = self.find_model(&binding.model).ok_or_else(|| Diagnostic::error(
-            DiagnosticCode::UndefinedName,
-            format!("undefined model '{}'", binding.model),
-            Some(binding.model_span),
-        ))?.id();
+        let model = self
+            .find_model(&binding.model)
+            .ok_or_else(|| {
+                Diagnostic::error(
+                    DiagnosticCode::UndefinedName,
+                    format!("undefined model '{}'", binding.model),
+                    Some(binding.model_span),
+                )
+            })?
+            .id();
         let value = self.expression(binding.value)?;
         if !matches!(&value.kind, ResolvedExprKind::FunctionCall { .. }) {
             return Err(Diagnostic::error(
@@ -1199,13 +1208,23 @@ impl<'a> Resolver<'a> {
         }
         let slot = SlotId(self.slot_count);
         self.slot_count += 1;
-        let scope = self.scopes.last_mut().ok_or_else(|| Diagnostic::error(
-            DiagnosticCode::InternalError, "missing model scope", Some(binding.name_span),
-        ))?;
-        scope.insert(binding.name, LocalBinding::Model { schema: model, slot });
-        Ok(ResolvedStmtKind::ModelValueBinding(Box::new(ResolvedModelValueBinding {
-            model, slot, value,
-        })))
+        let scope = self.scopes.last_mut().ok_or_else(|| {
+            Diagnostic::error(
+                DiagnosticCode::InternalError,
+                "missing model scope",
+                Some(binding.name_span),
+            )
+        })?;
+        scope.insert(
+            binding.name,
+            LocalBinding::Model {
+                schema: model,
+                slot,
+            },
+        );
+        Ok(ResolvedStmtKind::ModelValueBinding(Box::new(
+            ResolvedModelValueBinding { model, slot, value },
+        )))
     }
 
     #[inline(never)]
