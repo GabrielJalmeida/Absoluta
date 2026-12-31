@@ -1,0 +1,370 @@
+//! Stateful domain gateway tests. The host owns one snapshot per instance;
+//! checked `.abs` transitions decide the complete next snapshot.
+
+use absoluta_core::backend_codec::CodecLimits;
+use absoluta_core::backend_compound::DataKind;
+use absoluta_core::backend_contract::ScalarKind;
+use absoluta_core::backend_control::{CancellationToken, ControlExit};
+use absoluta_core::backend_project::ModuleProject;
+use absoluta_server::domain::{
+    AtomSpec, DomainGateway, DomainManifestRoute, DomainOperation, KindSpec, ModelSpec, ReturnSpec,
+};
+use absoluta_server::{BootError, DispatchError, Method, Reply, Request};
+use std::time::{Duration, Instant};
+
+const PRODUCT: ModelSpec<'static> = ModelSpec {
+    name: "estoque.Produto",
+    fields: &[
+        ("id", DataKind::Scalar(ScalarKind::Int)),
+        ("nome", DataKind::Scalar(ScalarKind::Text)),
+        ("quantidade", DataKind::Scalar(ScalarKind::Int)),
+    ],
+};
+const PRODUCT_VALUE: KindSpec<'static> = KindSpec::Atom(AtomSpec::Model(PRODUCT));
+const CATALOG: KindSpec<'static> = KindSpec::Atom(AtomSpec::ModelList(PRODUCT));
+const INT: KindSpec<'static> = KindSpec::Atom(AtomSpec::Data(DataKind::Scalar(ScalarKind::Int)));
+const RESULT_LIST: KindSpec<'static> = KindSpec::Result {
+    success: AtomSpec::ModelList(PRODUCT),
+    failure: AtomSpec::Data(DataKind::Scalar(ScalarKind::Text)),
+};
+
+const ROUTES: [DomainManifestRoute<'static>; 4] = [
+    DomainManifestRoute {
+        path: "/produtos/criar",
+        caller: "estoque",
+        target: "estoque",
+        root: "criar",
+        parameters: &[CATALOG, PRODUCT_VALUE],
+        result: ReturnSpec::Value(RESULT_LIST),
+        operation: DomainOperation::Transition,
+    },
+    DomainManifestRoute {
+        path: "/produtos/listar",
+        caller: "estoque",
+        target: "estoque",
+        root: "listar",
+        parameters: &[CATALOG],
+        result: ReturnSpec::Value(CATALOG),
+        operation: DomainOperation::SnapshotList,
+    },
+    DomainManifestRoute {
+        path: "/produtos/atualizar",
+        caller: "estoque",
+        target: "estoque",
+        root: "atualizar",
+        parameters: &[CATALOG, PRODUCT_VALUE],
+        result: ReturnSpec::Value(RESULT_LIST),
+        operation: DomainOperation::Transition,
+    },
+    DomainManifestRoute {
+        path: "/produtos/excluir",
+        caller: "estoque",
+        target: "estoque",
+        root: "excluir",
+        parameters: &[CATALOG, INT],
+        result: ReturnSpec::Value(RESULT_LIST),
+        operation: DomainOperation::Transition,
+    },
+];
+
+const SOURCE: &str = include_str!("../fixtures/domain_http.abs");
+
+fn project() -> ModuleProject {
+    let exports: Vec<_> = ROUTES.iter().map(|route| route.root).collect();
+    ModuleProject::load_with("estoque", &exports, |name, limit| {
+        (name == "estoque.abs" && SOURCE.len() <= limit).then(|| SOURCE.as_bytes().to_vec())
+    })
+    .unwrap()
+}
+
+fn gateway(project: &ModuleProject) -> DomainGateway<'_> {
+    DomainGateway::boot_manifest(project, &ROUTES, CodecLimits::default()).unwrap()
+}
+
+fn dispatch(
+    gateway: &mut DomainGateway<'_>,
+    path: &str,
+    body: &str,
+) -> Result<Reply, DispatchError> {
+    gateway.dispatch(
+        Request {
+            method: Method::Post,
+            path,
+            content_type: Some("application/json"),
+            body: body.as_bytes(),
+        },
+        &CancellationToken::new(),
+        Instant::now() + Duration::from_secs(60),
+    )
+}
+
+fn value(gateway: &mut DomainGateway<'_>, path: &str, body: &str) -> String {
+    match dispatch(gateway, path, body).unwrap() {
+        Reply::Value(bytes) => String::from_utf8(bytes).unwrap(),
+        Reply::Healthy => panic!("unexpected health reply"),
+    }
+}
+
+fn list(gateway: &mut DomainGateway<'_>) -> String {
+    value(gateway, "/produtos/listar", "[]")
+}
+
+#[test]
+fn crud_persists_between_requests_and_instances_are_isolated() {
+    let project = project();
+    let mut first = gateway(&project);
+    let mut second = gateway(&project);
+
+    assert_eq!(list(&mut first), "[]");
+    assert_eq!(
+        value(
+            &mut first,
+            "/produtos/criar",
+            r#"[{"id":1,"nome":"caderno","quantidade":4}]"#
+        ),
+        r#"{"ok":[{"id":1,"nome":"caderno","quantidade":4}]}"#
+    );
+    assert_eq!(
+        value(
+            &mut first,
+            "/produtos/criar",
+            r#"[{"id":2,"nome":"caneta","quantidade":10}]"#
+        ),
+        r#"{"ok":[{"id":1,"nome":"caderno","quantidade":4},{"id":2,"nome":"caneta","quantidade":10}]}"#
+    );
+    assert_eq!(list(&mut second), "[]");
+    assert_eq!(
+        value(
+            &mut first,
+            "/produtos/atualizar",
+            r#"[{"id":2,"nome":"caneta azul","quantidade":7}]"#
+        ),
+        r#"{"ok":[{"id":1,"nome":"caderno","quantidade":4},{"id":2,"nome":"caneta azul","quantidade":7}]}"#
+    );
+    assert_eq!(
+        value(&mut first, "/produtos/excluir", "[1]"),
+        r#"{"ok":[{"id":2,"nome":"caneta azul","quantidade":7}]}"#
+    );
+    assert_eq!(
+        list(&mut first),
+        r#"[{"id":2,"nome":"caneta azul","quantidade":7}]"#
+    );
+    assert_eq!(list(&mut second), "[]");
+}
+
+#[test]
+fn domain_failures_and_invalid_json_never_publish_a_snapshot() {
+    let project = project();
+    let mut gateway = gateway(&project);
+    value(
+        &mut gateway,
+        "/produtos/criar",
+        r#"[{"id":1,"nome":"caderno","quantidade":4}]"#,
+    );
+    let before = list(&mut gateway);
+
+    for (path, body, expected) in [
+        (
+            "/produtos/criar",
+            r#"[{"id":1,"nome":"outro","quantidade":1}]"#,
+            r#"{"fail":"produto duplicado"}"#,
+        ),
+        (
+            "/produtos/criar",
+            r#"[{"id":0,"nome":"zero","quantidade":1}]"#,
+            r#"{"fail":"id deve ser positivo"}"#,
+        ),
+        (
+            "/produtos/criar",
+            r#"[{"id":2,"nome":"","quantidade":1}]"#,
+            r#"{"fail":"nome nao pode ser vazio"}"#,
+        ),
+        (
+            "/produtos/criar",
+            r#"[{"id":2,"nome":"caneta","quantidade":-1}]"#,
+            r#"{"fail":"quantidade nao pode ser negativa"}"#,
+        ),
+        (
+            "/produtos/atualizar",
+            r#"[{"id":99,"nome":"ausente","quantidade":1}]"#,
+            r#"{"fail":"produto nao encontrado"}"#,
+        ),
+        (
+            "/produtos/excluir",
+            "[99]",
+            r#"{"fail":"produto nao encontrado"}"#,
+        ),
+        (
+            "/produtos/excluir",
+            "[0]",
+            r#"{"fail":"id deve ser positivo"}"#,
+        ),
+    ] {
+        assert_eq!(value(&mut gateway, path, body), expected);
+        assert_eq!(list(&mut gateway), before);
+    }
+
+    for (path, body) in [
+        ("/produtos/criar", r#"[{"id":2,"nome":"caneta"}]"#),
+        (
+            "/produtos/criar",
+            r#"[{"id":2,"id":3,"nome":"caneta","quantidade":1}]"#,
+        ),
+        (
+            "/produtos/criar",
+            r#"[{"id":2,"nome":"caneta","quantidade":"1"}]"#,
+        ),
+        (
+            "/produtos/criar",
+            r#"[{"id":2,"nome":"caneta","quantidade":1,"extra":true}]"#,
+        ),
+        ("/produtos/criar", "[]"),
+        ("/produtos/listar", "[[]]"),
+        ("/produtos/excluir", r#"["1"]"#),
+        ("/produtos/excluir", "[1,2]"),
+    ] {
+        assert_eq!(
+            dispatch(&mut gateway, path, body),
+            Err(DispatchError::InvalidInput),
+            "{path} {body}"
+        );
+        assert_eq!(list(&mut gateway), before);
+    }
+}
+
+#[test]
+fn capacity_is_enforced_by_the_stateful_transition() {
+    let project = project();
+    let mut gateway = gateway(&project);
+    for id in 1..=1000 {
+        let body = format!(r#"[{{"id":{id},"nome":"p","quantidade":0}}]"#);
+        let response = value(&mut gateway, "/produtos/criar", &body);
+        assert!(response.starts_with(r#"{"ok":["#), "id {id}: {response}");
+    }
+    assert_eq!(
+        value(
+            &mut gateway,
+            "/produtos/criar",
+            r#"[{"id":1001,"nome":"p","quantidade":0}]"#
+        ),
+        r#"{"fail":"capacidade maxima atingida"}"#
+    );
+    let listed = list(&mut gateway);
+    assert_eq!(listed.matches(r#""id":"#).count(), 1000);
+    assert!(listed.contains(r#""id":1000"#));
+    assert!(!listed.contains(r#""id":1001"#));
+}
+
+#[test]
+fn cancelled_deadline_and_response_limit_do_not_publish() {
+    let project = project();
+    let mut gateway = gateway(&project);
+    let body = br#"[{"id":1,"nome":"caderno","quantidade":4}]"#;
+    let request = || Request {
+        method: Method::Post,
+        path: "/produtos/criar",
+        content_type: Some("application/json"),
+        body,
+    };
+
+    let cancelled = CancellationToken::new();
+    cancelled.cancel();
+    assert_eq!(
+        gateway.dispatch(
+            request(),
+            &cancelled,
+            Instant::now() + Duration::from_secs(60)
+        ),
+        Err(DispatchError::Control(ControlExit::Cancelled))
+    );
+    assert_eq!(list(&mut gateway), "[]");
+
+    assert_eq!(
+        gateway.dispatch(
+            request(),
+            &CancellationToken::new(),
+            Instant::now() - Duration::from_secs(1)
+        ),
+        Err(DispatchError::Control(ControlExit::DeadlineExceeded))
+    );
+    assert_eq!(list(&mut gateway), "[]");
+
+    let mut limited = DomainGateway::boot_manifest(
+        &project,
+        &ROUTES,
+        CodecLimits {
+            max_response_bytes: 16,
+            ..CodecLimits::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        dispatch(
+            &mut limited,
+            "/produtos/criar",
+            r#"[{"id":1,"nome":"caderno","quantidade":4}]"#
+        ),
+        Err(DispatchError::ResponseTooLarge)
+    );
+    assert_eq!(list(&mut limited), "[]");
+}
+
+#[test]
+fn execution_failure_does_not_publish_a_partial_snapshot() {
+    const FAILING_SOURCE: &str = r#"
+model Produto:
+    int id
+    text nome
+    int quantidade
+
+pub fn criar(list Produto produtos, Produto novo) -> result list Produto text:
+    produtos[0] = novo
+    result list Produto text resposta = ok(produtos)
+    return resposta
+
+pub fn listar(list Produto produtos) -> list Produto:
+    return produtos
+
+pub fn atualizar(list Produto produtos, Produto atualizado) -> result list Produto text:
+    result list Produto text resposta = ok(produtos)
+    return resposta
+
+pub fn excluir(list Produto produtos, int id) -> result list Produto text:
+    result list Produto text resposta = ok(produtos)
+    return resposta
+"#;
+    let exports: Vec<_> = ROUTES.iter().map(|route| route.root).collect();
+    let project = ModuleProject::load_with("estoque", &exports, |name, limit| {
+        (name == "estoque.abs" && FAILING_SOURCE.len() <= limit)
+            .then(|| FAILING_SOURCE.as_bytes().to_vec())
+    })
+    .unwrap();
+    let mut gateway = gateway(&project);
+    assert_eq!(
+        dispatch(
+            &mut gateway,
+            "/produtos/criar",
+            r#"[{"id":1,"nome":"caderno","quantidade":4}]"#
+        ),
+        Err(DispatchError::ExecutionFailed)
+    );
+    assert_eq!(list(&mut gateway), "[]");
+}
+
+#[test]
+fn boot_rejects_stateful_routes_with_the_wrong_checked_shape() {
+    let project = project();
+    let mut wrong_transition = ROUTES;
+    wrong_transition[0].operation = DomainOperation::SnapshotList;
+    assert!(matches!(
+        DomainGateway::boot_manifest(&project, &wrong_transition, CodecLimits::default()),
+        Err(BootError::SignatureMismatch)
+    ));
+
+    let mut wrong_list = ROUTES;
+    wrong_list[1].operation = DomainOperation::Transition;
+    assert!(matches!(
+        DomainGateway::boot_manifest(&project, &wrong_list, CodecLimits::default()),
+        Err(BootError::SignatureMismatch)
+    ));
+}

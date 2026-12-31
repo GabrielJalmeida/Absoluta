@@ -6,8 +6,8 @@ use absoluta_core::backend_compound::{CompoundInvokeError, DataError, DataKind};
 use absoluta_core::backend_contract::ScalarKind;
 use absoluta_core::backend_control::{CancellationToken, InvocationControl};
 use absoluta_core::backend_domain::{
-    AtomKind, DomainContract, DomainError, DomainInvokeError, DomainKind, DomainReturnKind,
-    ModelKind,
+    AtomKind, AtomValue, DomainContract, DomainError, DomainInvokeError, DomainKind, DomainReturn,
+    DomainReturnKind, DomainValue, ModelKind,
 };
 use absoluta_core::backend_model::ModelValueError;
 use absoluta_core::backend_project::ModuleProject;
@@ -48,7 +48,27 @@ pub enum ReturnSpec<'a> {
     Value(KindSpec<'a>),
 }
 
+/// How a checked domain function is connected to the gateway.
+///
+/// `Transition` and `SnapshotList` are host wiring only: they do not add
+/// language syntax or vocabulary. The first checked parameter is the
+/// host-owned model-list snapshot and is never supplied by the client.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DomainOperation {
+    /// Every checked parameter is supplied positionally by the client.
+    Stateless,
+    /// Checked shape: `(list Model, command) -> result list Model text`.
+    /// The client supplies only `command`; an `ok` list is published as the
+    /// complete next snapshot and a `fail` leaves the snapshot untouched.
+    Transition,
+    /// Checked shape: `(list Model) -> list Model`. The client supplies no
+    /// arguments and the returned list is not published.
+    SnapshotList,
+}
+
 /// Independently authored, trusted Rust manifest. Clients cannot choose roots.
+/// `parameters` and `result` describe the checked function, including the
+/// host-owned snapshot parameter for stateful operations.
 #[derive(Debug, Clone, Copy)]
 pub struct DomainManifestRoute<'a> {
     pub path: &'a str,
@@ -57,6 +77,7 @@ pub struct DomainManifestRoute<'a> {
     pub root: &'a str,
     pub parameters: &'a [KindSpec<'a>],
     pub result: ReturnSpec<'a>,
+    pub operation: DomainOperation,
 }
 
 fn data_type(kind: DataKind) -> Type {
@@ -118,6 +139,7 @@ fn matches_return(spec: ReturnSpec<'_>, actual: DomainReturnKind<'_>) -> bool {
 struct Route<'a> {
     manifest: DomainManifestRoute<'a>,
     contract: DomainContract<'a>,
+    wire_contract: DomainContract<'a>,
 }
 
 pub struct DomainGateway<'a> {
@@ -125,6 +147,50 @@ pub struct DomainGateway<'a> {
     routes: Vec<Route<'a>>,
     codec: CodecLimits,
     state: Lifecycle,
+    // One snapshot per gateway instance. Dispatch takes `&mut self`, and the
+    // HTTP fixture additionally owns the gateway in one synchronous worker
+    // behind one flight permit, so read-transition-publish is serialized.
+    snapshot: Option<AtomValue<'a>>,
+}
+
+fn state_element<'a>(
+    operation: DomainOperation,
+    contract: &DomainContract<'a>,
+) -> Result<Option<ModelKind<'a>>, BootError> {
+    let parameters = contract.parameters();
+    match operation {
+        DomainOperation::Stateless => Ok(None),
+        DomainOperation::Transition => {
+            let [DomainKind::Atom(AtomKind::ModelList(element)), _command] = parameters else {
+                return Err(BootError::SignatureMismatch);
+            };
+            let DomainReturnKind::Value(DomainKind::Result {
+                success: AtomKind::ModelList(success),
+                failure: AtomKind::Data(DataKind::Scalar(ScalarKind::Text)),
+            }) = contract.return_kind()
+            else {
+                return Err(BootError::SignatureMismatch);
+            };
+            if success != *element {
+                return Err(BootError::SignatureMismatch);
+            }
+            Ok(Some(*element))
+        }
+        DomainOperation::SnapshotList => {
+            let [DomainKind::Atom(AtomKind::ModelList(element))] = parameters else {
+                return Err(BootError::SignatureMismatch);
+            };
+            let DomainReturnKind::Value(DomainKind::Atom(AtomKind::ModelList(returned))) =
+                contract.return_kind()
+            else {
+                return Err(BootError::SignatureMismatch);
+            };
+            if returned != *element {
+                return Err(BootError::SignatureMismatch);
+            }
+            Ok(Some(*element))
+        }
+    }
 }
 
 fn data_error(error: DataError, input: bool) -> DispatchError {
@@ -200,6 +266,7 @@ impl<'a> DomainGateway<'a> {
             return Err(BootError::InvalidLimits);
         }
         let mut routes = Vec::with_capacity(manifest.len());
+        let mut snapshot_element = None;
         for (index, route) in manifest.iter().enumerate() {
             if route.path == HEALTH_PATH {
                 return Err(BootError::ReservedPath);
@@ -237,9 +304,27 @@ impl<'a> DomainGateway<'a> {
             {
                 return Err(BootError::SignatureMismatch);
             }
+            let element = state_element(route.operation, &contract)?;
+            if let Some(element) = element {
+                match snapshot_element {
+                    None => snapshot_element = Some(element),
+                    Some(existing) if existing == element => {}
+                    Some(_) => return Err(BootError::SignatureMismatch),
+                }
+            }
+            let wire_parameters = match route.operation {
+                DomainOperation::Stateless => contract.parameters().to_vec(),
+                DomainOperation::Transition => vec![contract.parameters()[1]],
+                DomainOperation::SnapshotList => Vec::new(),
+            };
+            if wire_parameters.len() > codec.max_arguments {
+                return Err(BootError::ParameterLimit);
+            }
+            let wire_contract = DomainContract::new(wire_parameters, contract.return_kind());
             routes.push(Route {
                 manifest: *route,
                 contract,
+                wire_contract,
             });
         }
         Ok(Self {
@@ -247,6 +332,10 @@ impl<'a> DomainGateway<'a> {
             routes,
             codec,
             state: Lifecycle::Ready,
+            snapshot: snapshot_element.map(|element| AtomValue::ModelList {
+                element,
+                items: Vec::new(),
+            }),
         })
     }
 
@@ -286,11 +375,12 @@ impl<'a> DomainGateway<'a> {
         if !valid_path(request.path) {
             return Err(DispatchError::NotFound);
         }
-        let route = self
+        let route_index = self
             .routes
             .iter()
-            .find(|route| route.manifest.path == request.path)
+            .position(|route| route.manifest.path == request.path)
             .ok_or(DispatchError::NotFound)?;
+        let route = &self.routes[route_index];
         if request.method != Method::Post {
             return Err(DispatchError::MethodNotAllowed);
         }
@@ -302,8 +392,24 @@ impl<'a> DomainGateway<'a> {
         }
         let control = InvocationControl::new(token.clone(), deadline);
         let runtime = RuntimeLimits::default();
-        let args = decode_arguments(&route.contract, request.body, self.codec, runtime, &control)
-            .map_err(|error| codec_error(error, true))?;
+        let mut args = decode_arguments(
+            &route.wire_contract,
+            request.body,
+            self.codec,
+            runtime,
+            &control,
+        )
+        .map_err(|error| codec_error(error, true))?;
+        if route.manifest.operation != DomainOperation::Stateless {
+            checkpoint(token, deadline)?;
+            let snapshot = self
+                .snapshot
+                .as_ref()
+                .ok_or(DispatchError::Internal)?
+                .clone();
+            checkpoint(token, deadline)?;
+            args.insert(0, DomainValue::Atom(snapshot));
+        }
         let report = self
             .project
             .invoke_domain_export(
@@ -316,9 +422,22 @@ impl<'a> DomainGateway<'a> {
             )
             .map_err(|_| DispatchError::Internal)?;
         let value = report.outcome.map_err(invoke_error)?;
+        // Encode before publishing: a response-limit, validation or control
+        // failure must not leave a new snapshot behind a failed request.
         let body = encode_return(&route.contract, &value, self.codec, runtime, &control)
             .map_err(|error| codec_error(error, false))?;
         checkpoint(token, deadline)?;
+        if route.manifest.operation == DomainOperation::Transition
+            && let DomainReturn::Value(DomainValue::Result {
+                outcome: Ok(candidate),
+                ..
+            }) = value
+        {
+            // The complete candidate replaces the complete snapshot.
+            // Domain `fail`, execution/control errors and encoding errors
+            // never reach this assignment.
+            self.snapshot = Some(candidate);
+        }
         Ok(Reply::Value(body))
     }
 }

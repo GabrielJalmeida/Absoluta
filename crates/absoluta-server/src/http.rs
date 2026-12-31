@@ -38,7 +38,7 @@ use tokio::time::{Sleep, sleep, timeout_at};
 use tower::ServiceBuilder;
 
 use crate::domain::{
-    AtomSpec, DomainGateway, DomainManifestRoute, KindSpec, ModelSpec, ReturnSpec,
+    AtomSpec, DomainGateway, DomainManifestRoute, DomainOperation, KindSpec, ModelSpec, ReturnSpec,
 };
 use crate::{DispatchError, Gateway, HEALTH_PATH, ManifestRoute, Method, Reply, Request};
 
@@ -84,7 +84,8 @@ const RESULT_PRODUCT: KindSpec<'static> = KindSpec::Result {
     success: AtomSpec::Model(PRODUCT),
     failure: AtomSpec::Data(DataKind::Scalar(ScalarKind::Text)),
 };
-const DOMAIN_ROUTES: [DomainManifestRoute<'static>; 5] = [
+const INT: KindSpec<'static> = KindSpec::Atom(AtomSpec::Data(DataKind::Scalar(ScalarKind::Int)));
+const DOMAIN_ROUTES: [DomainManifestRoute<'static>; 9] = [
     DomainManifestRoute {
         path: "/produto",
         caller: "estoque",
@@ -92,6 +93,7 @@ const DOMAIN_ROUTES: [DomainManifestRoute<'static>; 5] = [
         root: "produto",
         parameters: &[PRODUCT_VALUE],
         result: ReturnSpec::Value(PRODUCT_VALUE),
+        operation: DomainOperation::Stateless,
     },
     DomainManifestRoute {
         path: "/catalogo",
@@ -100,6 +102,7 @@ const DOMAIN_ROUTES: [DomainManifestRoute<'static>; 5] = [
         root: "catalogo",
         parameters: &[CATALOG],
         result: ReturnSpec::Value(CATALOG),
+        operation: DomainOperation::Stateless,
     },
     DomainManifestRoute {
         path: "/consulta",
@@ -108,6 +111,7 @@ const DOMAIN_ROUTES: [DomainManifestRoute<'static>; 5] = [
         root: "consulta",
         parameters: &[OPTIONAL],
         result: ReturnSpec::Value(OPTIONAL),
+        operation: DomainOperation::Stateless,
     },
     DomainManifestRoute {
         path: "/resultado",
@@ -116,6 +120,7 @@ const DOMAIN_ROUTES: [DomainManifestRoute<'static>; 5] = [
         root: "resultado",
         parameters: &[RESULT_LIST],
         result: ReturnSpec::Value(RESULT_LIST),
+        operation: DomainOperation::Stateless,
     },
     DomainManifestRoute {
         path: "/estoque",
@@ -124,6 +129,43 @@ const DOMAIN_ROUTES: [DomainManifestRoute<'static>; 5] = [
         root: "verificar",
         parameters: &[PRODUCT_VALUE],
         result: ReturnSpec::Value(RESULT_PRODUCT),
+        operation: DomainOperation::Stateless,
+    },
+    DomainManifestRoute {
+        path: "/produtos/criar",
+        caller: "estoque",
+        target: "estoque",
+        root: "criar",
+        parameters: &[CATALOG, PRODUCT_VALUE],
+        result: ReturnSpec::Value(RESULT_LIST),
+        operation: DomainOperation::Transition,
+    },
+    DomainManifestRoute {
+        path: "/produtos/listar",
+        caller: "estoque",
+        target: "estoque",
+        root: "listar",
+        parameters: &[CATALOG],
+        result: ReturnSpec::Value(CATALOG),
+        operation: DomainOperation::SnapshotList,
+    },
+    DomainManifestRoute {
+        path: "/produtos/atualizar",
+        caller: "estoque",
+        target: "estoque",
+        root: "atualizar",
+        parameters: &[CATALOG, PRODUCT_VALUE],
+        result: ReturnSpec::Value(RESULT_LIST),
+        operation: DomainOperation::Transition,
+    },
+    DomainManifestRoute {
+        path: "/produtos/excluir",
+        caller: "estoque",
+        target: "estoque",
+        root: "excluir",
+        parameters: &[CATALOG, INT],
+        result: ReturnSpec::Value(RESULT_LIST),
+        operation: DomainOperation::Transition,
     },
 ];
 

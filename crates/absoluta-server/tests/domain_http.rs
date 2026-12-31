@@ -8,6 +8,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
+use tokio::time::sleep;
 use tokio::time::timeout;
 
 struct Server {
@@ -33,19 +34,7 @@ impl Server {
         }
     }
     async fn request(&self, method: &str, path: &str, body: &str, media: &str) -> String {
-        let mut socket = TcpStream::connect(self.addr).await.unwrap();
-        let raw = format!(
-            "{method} {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nContent-Type: {media}\r\nContent-Length: {}\r\n\r\n{body}",
-            self.addr,
-            body.len()
-        );
-        socket.write_all(raw.as_bytes()).await.unwrap();
-        let mut response = Vec::new();
-        timeout(Duration::from_secs(8), socket.read_to_end(&mut response))
-            .await
-            .unwrap()
-            .unwrap();
-        String::from_utf8(response).unwrap()
+        request_at(self.addr, method, path, body, media).await
     }
     async fn stop(self) {
         self.shutdown.send(()).unwrap();
@@ -57,6 +46,35 @@ impl Server {
         assert!(TcpStream::connect(self.addr).await.is_err());
     }
 }
+async fn request_at(addr: SocketAddr, method: &str, path: &str, body: &str, media: &str) -> String {
+    let mut socket = TcpStream::connect(addr).await.unwrap();
+    let raw = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nContent-Type: {media}\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    socket.write_all(raw.as_bytes()).await.unwrap();
+    let mut response = Vec::new();
+    timeout(Duration::from_secs(8), socket.read_to_end(&mut response))
+        .await
+        .unwrap()
+        .unwrap();
+    String::from_utf8(response).unwrap()
+}
+
+async fn post_eventually(addr: SocketAddr, path: &'static str, body: String) -> String {
+    // The fixture admits one invocation at a time and returns 503 busy to
+    // spare connections. Retrying a busy response is the client contract;
+    // an accepted transition is never replayed by this helper.
+    for _ in 0..200 {
+        let response = request_at(addr, "POST", path, &body, "application/json").await;
+        if !response.starts_with("HTTP/1.1 503 ") || payload(&response) != r#"{"error":"busy"}"# {
+            return response;
+        }
+        sleep(Duration::from_millis(10)).await;
+    }
+    panic!("request stayed busy: {path} {body}");
+}
+
 fn assert_status(response: &str, status: u16) {
     assert!(
         response.starts_with(&format!("HTTP/1.1 {status} ")),
@@ -168,5 +186,170 @@ async fn separated_route_table_health_and_protocol_limits_remain_intact() {
         &server.request("POST", "/produto", "[]", "text/plain").await,
         415,
     );
+    server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stateful_crud_persists_isolates_and_fails_without_mutating() {
+    let server = Server::start().await;
+    let other = Server::start().await;
+
+    let response = server
+        .request("POST", "/produtos/listar", "[]", "application/json")
+        .await;
+    assert_status(&response, 200);
+    assert_eq!(payload(&response), "[]");
+
+    for (path, body, expected) in [
+        (
+            "/produtos/criar",
+            r#"[{"id":1,"nome":"caderno","quantidade":4}]"#,
+            r#"{"ok":[{"id":1,"nome":"caderno","quantidade":4}]}"#,
+        ),
+        (
+            "/produtos/criar",
+            r#"[{"id":2,"nome":"caneta","quantidade":10}]"#,
+            r#"{"ok":[{"id":1,"nome":"caderno","quantidade":4},{"id":2,"nome":"caneta","quantidade":10}]}"#,
+        ),
+        (
+            "/produtos/atualizar",
+            r#"[{"id":2,"nome":"caneta azul","quantidade":7}]"#,
+            r#"{"ok":[{"id":1,"nome":"caderno","quantidade":4},{"id":2,"nome":"caneta azul","quantidade":7}]}"#,
+        ),
+    ] {
+        let response = server.request("POST", path, body, "application/json").await;
+        assert_status(&response, 200);
+        assert_eq!(payload(&response), expected);
+    }
+
+    let before = server
+        .request("POST", "/produtos/listar", "[]", "application/json")
+        .await;
+    assert_status(&before, 200);
+    assert_eq!(
+        payload(&before),
+        r#"[{"id":1,"nome":"caderno","quantidade":4},{"id":2,"nome":"caneta azul","quantidade":7}]"#
+    );
+
+    for (path, body, status, expected) in [
+        (
+            "/produtos/criar",
+            r#"[{"id":1,"nome":"duplicado","quantidade":1}]"#,
+            200,
+            r#"{"fail":"produto duplicado"}"#,
+        ),
+        (
+            "/produtos/atualizar",
+            r#"[{"id":99,"nome":"ausente","quantidade":1}]"#,
+            200,
+            r#"{"fail":"produto nao encontrado"}"#,
+        ),
+        (
+            "/produtos/excluir",
+            "[99]",
+            200,
+            r#"{"fail":"produto nao encontrado"}"#,
+        ),
+        (
+            "/produtos/criar",
+            r#"[{"id":3,"nome":"regua","quantidade":"1"}]"#,
+            400,
+            r#"{"error":"input"}"#,
+        ),
+        (
+            "/produtos/criar",
+            r#"[{"id":3,"nome":"regua","quantidade":1,"extra":true}]"#,
+            400,
+            r#"{"error":"input"}"#,
+        ),
+    ] {
+        let response = server.request("POST", path, body, "application/json").await;
+        assert_status(&response, status);
+        assert_eq!(payload(&response), expected);
+        let listed = server
+            .request("POST", "/produtos/listar", "[]", "application/json")
+            .await;
+        assert_eq!(payload(&listed), payload(&before));
+    }
+
+    let response = other
+        .request("POST", "/produtos/listar", "[]", "application/json")
+        .await;
+    assert_status(&response, 200);
+    assert_eq!(payload(&response), "[]");
+
+    let response = server
+        .request("POST", "/produtos/excluir", "[1]", "application/json")
+        .await;
+    assert_status(&response, 200);
+    assert_eq!(
+        payload(&response),
+        r#"{"ok":[{"id":2,"nome":"caneta azul","quantidade":7}]}"#
+    );
+
+    server.stop().await;
+    other.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_writes_are_serialized_without_lost_updates() {
+    let server = Server::start().await;
+    let mut creates = Vec::new();
+    for id in 1..=8 {
+        let addr = server.addr;
+        creates.push(tokio::spawn(async move {
+            post_eventually(
+                addr,
+                "/produtos/criar",
+                format!(r#"[{{"id":{id},"nome":"p{id}","quantidade":{id}}}]"#),
+            )
+            .await
+        }));
+    }
+    for create in creates {
+        let response = create.await.unwrap();
+        assert_status(&response, 200);
+        assert!(payload(&response).starts_with(r#"{"ok":["#), "{response}");
+    }
+
+    let listed = server
+        .request("POST", "/produtos/listar", "[]", "application/json")
+        .await;
+    assert_status(&listed, 200);
+    for id in 1..=8 {
+        assert_eq!(
+            payload(&listed).matches(&format!(r#""id":{id}"#)).count(),
+            1
+        );
+    }
+
+    let mut updates = Vec::new();
+    for quantidade in [20, 30] {
+        let addr = server.addr;
+        updates.push(tokio::spawn(async move {
+            post_eventually(
+                addr,
+                "/produtos/atualizar",
+                format!(r#"[{{"id":1,"nome":"p1","quantidade":{quantidade}}}]"#),
+            )
+            .await
+        }));
+    }
+    for update in updates {
+        let response = update.await.unwrap();
+        assert_status(&response, 200);
+        assert!(payload(&response).starts_with(r#"{"ok":["#), "{response}");
+    }
+    let listed = server
+        .request("POST", "/produtos/listar", "[]", "application/json")
+        .await;
+    assert_eq!(payload(&listed).matches(r#""id":"#).count(), 8);
+    assert!(
+        payload(&listed).contains(r#""id":1,"nome":"p1","quantidade":20"#)
+            || payload(&listed).contains(r#""id":1,"nome":"p1","quantidade":30"#),
+        "{}",
+        payload(&listed)
+    );
+
     server.stop().await;
 }

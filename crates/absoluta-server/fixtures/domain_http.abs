@@ -22,3 +22,64 @@ pub fn verificar(Produto item) -> result Produto text:
     else:
         result Produto text resposta = fail("Sem estoque")
         return resposta
+
+fn validar(Produto item) -> result Produto text:
+    if item.id <= 0:
+        result Produto text resposta = fail("id deve ser positivo")
+        return resposta
+    if item.nome == "":
+        result Produto text resposta = fail("nome nao pode ser vazio")
+        return resposta
+    if item.quantidade < 0:
+        result Produto text resposta = fail("quantidade nao pode ser negativa")
+        return resposta
+    result Produto text resposta = ok(item)
+    return resposta
+
+pub fn criar(list Produto produtos, Produto novo) -> result list Produto text:
+    result Produto text validacao = validar(novo)
+    if not is_ok(validacao):
+        result list Produto text resposta = fail(error(validacao))
+        return resposta
+    if len(produtos) >= 1000:
+        result list Produto text resposta = fail("capacidade maxima atingida")
+        return resposta
+    for item in produtos:
+        if item.id == novo.id:
+            result list Produto text resposta = fail("produto duplicado")
+            return resposta
+    produtos.add(novo)
+    result list Produto text resposta = ok(produtos)
+    return resposta
+
+pub fn listar(list Produto produtos) -> list Produto:
+    return produtos
+
+pub fn atualizar(list Produto produtos, Produto atualizado) -> result list Produto text:
+    result Produto text validacao = validar(atualizado)
+    if not is_ok(validacao):
+        result list Produto text resposta = fail(error(validacao))
+        return resposta
+    indice = 0
+    for item in produtos:
+        if item.id == atualizado.id:
+            produtos[indice] = atualizado
+            result list Produto text resposta = ok(produtos)
+            return resposta
+        indice = indice + 1
+    result list Produto text resposta = fail("produto nao encontrado")
+    return resposta
+
+pub fn excluir(list Produto produtos, int id) -> result list Produto text:
+    if id <= 0:
+        result list Produto text resposta = fail("id deve ser positivo")
+        return resposta
+    indice = 0
+    for item in produtos:
+        if item.id == id:
+            produtos.remove(indice)
+            result list Produto text resposta = ok(produtos)
+            return resposta
+        indice = indice + 1
+    result list Produto text resposta = fail("produto nao encontrado")
+    return resposta

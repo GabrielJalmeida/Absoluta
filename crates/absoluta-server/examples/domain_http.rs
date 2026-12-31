@@ -13,7 +13,9 @@ async fn main() -> io::Result<()> {
     let input = match addr.await {
         Ok(addr) => {
             println!("Experimental Absoluta domain backend: http://{addr}");
-            println!("GET /health; POST /produto, /catalogo, /consulta, /resultado, /estoque");
+            println!(
+                "GET /health; POST /produto, /catalogo, /consulta, /resultado, /estoque, /produtos/criar, /produtos/listar, /produtos/atualizar, /produtos/excluir"
+            );
             println!("Press Enter to stop.");
             let input = tokio::task::spawn_blocking(|| {
                 let mut line = String::new();

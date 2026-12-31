@@ -5,7 +5,7 @@ use absoluta_core::backend_contract::ScalarKind;
 use absoluta_core::backend_control::CancellationToken;
 use absoluta_core::backend_project::ModuleProject;
 use absoluta_server::domain::{
-    AtomSpec, DomainGateway, DomainManifestRoute, KindSpec, ModelSpec, ReturnSpec,
+    AtomSpec, DomainGateway, DomainManifestRoute, DomainOperation, KindSpec, ModelSpec, ReturnSpec,
 };
 use absoluta_server::{BootError, DispatchError, Method, Reply, Request};
 use std::time::{Duration, Instant};
@@ -22,6 +22,7 @@ const ROUTE: DomainManifestRoute<'static> = DomainManifestRoute {
     root: "consulta",
     parameters: &[OPTIONAL],
     result: ReturnSpec::Value(OPTIONAL),
+    operation: DomainOperation::Stateless,
 };
 const SOURCE: &str = "model Produto:\n    int id\npub fn consulta(optional Produto p) -> optional Produto:\n    return p\npub fn privada(optional Produto p) -> optional Produto:\n    return p";
 
