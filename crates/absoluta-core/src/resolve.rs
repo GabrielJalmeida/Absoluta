@@ -604,6 +604,13 @@ impl<'a> Resolver<'a> {
                     prompt,
                 }
             }
+            LoweredStmtKind::Use(_) => {
+                return Err(Diagnostic::error(
+                    DiagnosticCode::UnsupportedFeature,
+                    "use requires the explicit local project loader",
+                    Some(statement.span),
+                ));
+            }
             LoweredStmtKind::ModelBinding(binding) => self.resolve_model_binding(*binding)?,
             LoweredStmtKind::Model(_) => {
                 return Err(Diagnostic::error(

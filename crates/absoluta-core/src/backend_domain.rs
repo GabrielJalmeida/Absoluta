@@ -1,0 +1,254 @@
+//! Experimental, in-process domain contracts. No language grammar, runtime
+//! nominal types, wire format, module authority or automatic error propagation.
+
+use std::fmt;
+
+use crate::RuntimeLimits;
+use crate::backend_compound::{DataBudget, DataError, DataKind, DataValue, checkpoint};
+use crate::backend_control::InvocationControl;
+use crate::backend_model::ModelValue;
+use crate::model_schema::ModelSchema;
+
+/// Nominal identity is the actual checked schema, not its program-local index
+/// or a structurally equal field list.
+#[derive(Clone, Copy)]
+pub struct ModelKind<'a>(&'a ModelSchema);
+
+impl<'a> ModelKind<'a> {
+    pub fn new(schema: &'a ModelSchema) -> Self {
+        Self(schema)
+    }
+
+    pub fn schema(self) -> &'a ModelSchema {
+        self.0
+    }
+}
+
+impl fmt::Debug for ModelKind<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("ModelKind").field(&self.0.id()).finish()
+    }
+}
+
+impl PartialEq for ModelKind<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self.0, other.0)
+    }
+}
+
+impl Eq for ModelKind<'_> {}
+
+/// Deliberately finite composition: scalar/list, model and homogeneous
+/// model list. Recursive types and nested optional/result are not implied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AtomKind<'a> {
+    Data(DataKind),
+    Model(ModelKind<'a>),
+    ModelList(ModelKind<'a>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DomainKind<'a> {
+    Atom(AtomKind<'a>),
+    Optional(AtomKind<'a>),
+    Result {
+        success: AtomKind<'a>,
+        failure: AtomKind<'a>,
+    },
+}
+
+#[derive(Debug)]
+pub enum AtomValue<'a> {
+    Data(DataValue),
+    Model(ModelValue<'a>),
+    ModelList {
+        element: ModelKind<'a>,
+        items: Vec<ModelValue<'a>>,
+    },
+}
+
+impl AtomValue<'_> {
+    pub fn kind(&self) -> AtomKind<'_> {
+        match self {
+            Self::Data(data) => AtomKind::Data(data.kind()),
+            Self::Model(model) => AtomKind::Model(ModelKind::new(model.schema())),
+            Self::ModelList { element, .. } => AtomKind::ModelList(*element),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum DomainValue<'a> {
+    Atom(AtomValue<'a>),
+    Optional {
+        element: AtomKind<'a>,
+        value: Option<AtomValue<'a>>,
+    },
+    Result {
+        success: AtomKind<'a>,
+        failure: AtomKind<'a>,
+        outcome: Result<AtomValue<'a>, AtomValue<'a>>,
+    },
+}
+
+impl DomainValue<'_> {
+    pub fn kind(&self) -> DomainKind<'_> {
+        match self {
+            Self::Atom(value) => DomainKind::Atom(value.kind()),
+            Self::Optional { element, .. } => DomainKind::Optional(*element),
+            Self::Result {
+                success, failure, ..
+            } => DomainKind::Result {
+                success: *success,
+                failure: *failure,
+            },
+        }
+    }
+}
+
+/// No contents, names or user text in errors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DomainError {
+    Arity { expected: usize, actual: usize },
+    Type { index: usize },
+    PayloadType { index: usize },
+    ModelElement { index: usize, item: usize },
+    ReturnKind,
+    Data(DataError),
+}
+
+impl From<DataError> for DomainError {
+    fn from(error: DataError) -> Self {
+        Self::Data(error)
+    }
+}
+
+fn validate_atom(
+    index: usize,
+    value: &AtomValue<'_>,
+    expected: AtomKind<'_>,
+    budget: &mut DataBudget,
+    control: &InvocationControl,
+) -> Result<(), DomainError> {
+    checkpoint(control)?;
+    if value.kind() != expected {
+        return Err(DomainError::PayloadType { index });
+    }
+    match value {
+        AtomValue::Data(data) => budget.value(index, data, data.kind(), control)?,
+        AtomValue::Model(model) => model.validate_in(index, budget, control)?,
+        AtomValue::ModelList { element, items } => {
+            budget.check_list_size(index, items.len())?;
+            budget.list_items(index, items.len())?;
+            for (item, model) in items.iter().enumerate() {
+                checkpoint(control)?;
+                if !model.belongs_to(element.schema()) {
+                    return Err(DomainError::ModelElement { index, item });
+                }
+                model.validate_in(index, budget, control)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate(
+    index: usize,
+    value: &DomainValue<'_>,
+    expected: DomainKind<'_>,
+    budget: &mut DataBudget,
+    control: &InvocationControl,
+) -> Result<(), DomainError> {
+    checkpoint(control)?;
+    if value.kind() != expected {
+        return Err(DomainError::Type { index });
+    }
+    match value {
+        DomainValue::Atom(value) => validate_atom(index, value, value.kind(), budget, control),
+        DomainValue::Optional { element, value } => match value {
+            Some(value) => validate_atom(index, value, *element, budget, control),
+            None => Ok(()),
+        },
+        DomainValue::Result {
+            success,
+            failure,
+            outcome,
+        } => match outcome {
+            Ok(value) => validate_atom(index, value, *success, budget, control),
+            Err(value) => validate_atom(index, value, *failure, budget, control),
+        },
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DomainReturnKind<'a> {
+    Unit,
+    Value(DomainKind<'a>),
+}
+
+#[derive(Debug)]
+pub enum DomainReturn<'a> {
+    Unit,
+    Value(DomainValue<'a>),
+}
+
+/// A trusted proposed domain signature. It does not certify a checked
+/// function or provide an evaluator/entrypoint. Both parameters and return
+/// are revalidated against a fresh aggregate logical budget.
+pub struct DomainContract<'a> {
+    parameters: Vec<DomainKind<'a>>,
+    result: DomainReturnKind<'a>,
+}
+
+impl<'a> DomainContract<'a> {
+    pub fn new(parameters: Vec<DomainKind<'a>>, result: DomainReturnKind<'a>) -> Self {
+        Self { parameters, result }
+    }
+
+    pub fn parameters(&self) -> &[DomainKind<'a>] {
+        &self.parameters
+    }
+
+    pub fn return_kind(&self) -> DomainReturnKind<'a> {
+        self.result
+    }
+
+    pub fn validate_arguments(
+        &self,
+        arguments: &[DomainValue<'_>],
+        limits: RuntimeLimits,
+        control: &InvocationControl,
+    ) -> Result<(), DomainError> {
+        checkpoint(control)?;
+        if arguments.len() != self.parameters.len() {
+            return Err(DomainError::Arity {
+                expected: self.parameters.len(),
+                actual: arguments.len(),
+            });
+        }
+        let mut budget = DataBudget::new(limits);
+        for (index, (value, &expected)) in arguments.iter().zip(&self.parameters).enumerate() {
+            validate(index, value, expected, &mut budget, control)?;
+        }
+        checkpoint(control)?;
+        Ok(())
+    }
+
+    pub fn validate_return(
+        &self,
+        value: &DomainReturn<'_>,
+        limits: RuntimeLimits,
+        control: &InvocationControl,
+    ) -> Result<(), DomainError> {
+        checkpoint(control)?;
+        match (self.result, value) {
+            (DomainReturnKind::Unit, DomainReturn::Unit) => {}
+            (DomainReturnKind::Value(expected), DomainReturn::Value(value)) => {
+                validate(0, value, expected, &mut DataBudget::new(limits), control)?;
+            }
+            _ => return Err(DomainError::ReturnKind),
+        }
+        checkpoint(control)?;
+        Ok(())
+    }
+}

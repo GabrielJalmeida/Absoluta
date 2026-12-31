@@ -32,6 +32,7 @@ pub enum LoweredStmtKind {
         name_span: Span,
         prompt: Option<Box<LoweredExpr>>,
     },
+    Use(String),
     Model(Box<ModelDecl>),
     ModelBinding(Box<ModelBinding<LoweredExpr>>),
     Function(Box<LoweredFunction>),
@@ -252,6 +253,7 @@ fn lower_statement(statement: Stmt) -> LoweredStmt {
             name_span,
             prompt: prompt.map(|value| Box::new(lower_expression(*value))),
         },
+        StmtKind::Use(name) => LoweredStmtKind::Use(name),
         StmtKind::Model(model) => LoweredStmtKind::Model(model),
         StmtKind::ModelBinding(binding) => LoweredStmtKind::ModelBinding(Box::new(ModelBinding {
             model: binding.model,

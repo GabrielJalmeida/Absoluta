@@ -256,6 +256,7 @@ pub enum StmtKind {
         name_span: Span,
         prompt: Option<Box<Expr>>,
     },
+    Use(String),
     Model(Box<ModelDecl>),
     ModelBinding(Box<ModelBinding<Expr>>),
     Function(Box<FunctionDecl>),

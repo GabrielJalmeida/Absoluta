@@ -1222,6 +1222,22 @@ impl Parser<'_> {
             return Err(syntax_error("expected statement", first.span));
         }
 
+        if self.contextual_at(0, "use")
+            && self
+                .peek_next()
+                .is_some_and(|token| token.kind == TokenKind::Identifier)
+        {
+            if depth != 0 || self.function_mode.is_some() {
+                return Err(syntax_error("use must be declared at the top level", first.span));
+            }
+            self.advance()?;
+            let name = self.expect_token(TokenKind::Identifier, "expected module name")?;
+            return Ok(Stmt {
+                kind: StmtKind::Use(self.token_text(name)?),
+                span: self.join_spans(first.span, name.span)?,
+            });
+        }
+
         if self.contextual_at(0, "model")
             && self
                 .peek_next()
