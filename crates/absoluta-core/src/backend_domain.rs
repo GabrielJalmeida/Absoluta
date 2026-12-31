@@ -197,6 +197,7 @@ pub enum DomainReturn<'a> {
 
 fn atom_from_checked(program: &CheckedProgram, ty: Type) -> Option<AtomKind<'_>> {
     match ty {
+        Type::ModelList(id) => program.models().get(id).map(|schema| AtomKind::ModelList(ModelKind::new(schema))),
         Type::Model(id) => program
             .models()
             .get(id)

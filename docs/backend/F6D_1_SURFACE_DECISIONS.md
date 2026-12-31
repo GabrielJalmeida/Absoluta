@@ -97,3 +97,20 @@ o runtime e os contratos precisam preservar a identidade nominal,
 inclusive de listas vazias; rejeitar tipos incompatíveis e não ampliar
 a autoridade. Não se homologou mutação, escrita por índice, construção
 inline nem import de tipos nominalmente qualificados.
+
+## Decisões adicionais — assinaturas de listas e bindings de retorno
+
+Autor aprovou expressamente em 31/12/2026:
+
+```abs
+fn listar(list Produto produtos) -> list Produto:
+    return produtos
+
+Produto outro = consultar(produto)
+```
+
+A atribuição acima é criação de um binding imutável a partir de um retorno
+de função, não construção de campos por expressão nem reatribuição de um
+binding existente. A construção nova continua exclusivamente indentada.
+A lista nominal em assinatura exige anotação explícita, identidade exata
+e retorno nominal com `return`. Sem mutação ou inferência nominal implícita.

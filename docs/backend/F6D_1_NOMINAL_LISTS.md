@@ -53,7 +53,7 @@ for produto in produtos:
 Nove testes de integração e casos negativos de operadores: formas
 homologadas, identidade, índices e bounds, escopo, retorno antecipado,
 limites agregados, ausência de cópia da lista inteira, efeitos e
-operações não autorizadas. CI Windows/Linux, E3 e distribuição pendentes.
+operações não autorizadas. CI Windows/Linux 52948187387 15/15, E3 52948187404 2/2 e distribuição 52948187317 3/3 verdes. PR #59 integrado em `b45719b`; pós-merge CI e distribuição 52949900580 e 52949900558 verdes.
 
 ## Fora do escopo
 

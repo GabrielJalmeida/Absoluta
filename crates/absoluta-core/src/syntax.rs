@@ -160,6 +160,7 @@ pub struct Stmt {
 pub enum SignatureAnnotation {
     Data(TypeAnnotation),
     Model { name: String, span: Span },
+    ModelList { name: String, span: Span },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -204,6 +205,17 @@ pub struct ModelBinding<T> {
     pub name: String,
     pub name_span: Span,
     pub fields: Vec<NamedArgument<T>>,
+}
+
+/// A new immutable binding of a model already returned by a function.
+/// This is not an alternative model constructor.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ModelValueBinding<T> {
+    pub model: String,
+    pub model_span: Span,
+    pub name: String,
+    pub name_span: Span,
+    pub value: T,
 }
 
 /// Explicit immutable homogeneous list of nominal model values.
@@ -297,6 +309,7 @@ pub enum StmtKind {
     Use(String),
     Model(Box<ModelDecl>),
     ModelBinding(Box<ModelBinding<Expr>>),
+    ModelValueBinding(Box<ModelValueBinding<Expr>>),
     ModelListBinding(Box<ModelListBinding<Expr>>),
     Function(Box<FunctionDecl>),
     PublicFunction(Box<FunctionDecl>),

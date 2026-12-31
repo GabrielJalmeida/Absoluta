@@ -158,6 +158,11 @@ fn collect_origins(statements: &[CheckedStmt], slots: &mut [PathOrigin]) {
                     *origin = PathOrigin::Dynamic;
                 }
             }
+            CheckedStmtKind::ModelValueBinding(binding) => {
+                if let Some(origin) = origin_mut(slots, binding.slot) {
+                    *origin = PathOrigin::Dynamic;
+                }
+            }
             CheckedStmtKind::ModelListBinding(binding) => {
                 if let Some(origin) = origin_mut(slots, binding.slot) {
                     *origin = PathOrigin::Dynamic;

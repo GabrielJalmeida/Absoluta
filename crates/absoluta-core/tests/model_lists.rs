@@ -209,7 +209,6 @@ fn nominal_identity_mutation_and_unapproved_forms_fail_closed() {
         "for p1 in produtos:\n    show p1.id",
         "for produto in produtos:\n    show produto.id\nshow produto.id",
         "if true:\n    list Produto interna = [p1]\nfor produto in interna:\n    show produto.id",
-        "fn f(list Produto p) -> int:\n    1",
         "fn f() -> list Produto:\n    []",
     ] {
         assert!(
