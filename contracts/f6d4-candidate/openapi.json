@@ -1,0 +1,1259 @@
+{
+  "components": {
+    "schemas": {
+      "Health": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "const": "ok",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "Produto": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "nome": {
+            "type": "string"
+          },
+          "quantidade": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "nome",
+          "quantidade"
+        ],
+        "type": "object"
+      },
+      "ProdutoList": {
+        "items": {
+          "$ref": "#/components/schemas/Produto"
+        },
+        "type": "array"
+      },
+      "ProdutoListResult": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "items": {
+                  "$ref": "#/components/schemas/Produto"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "fail": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "fail"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "TransportError": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "enum": [
+              "local-only",
+              "input",
+              "route",
+              "method",
+              "media",
+              "request-limit",
+              "execution",
+              "internal",
+              "busy",
+              "not-ready",
+              "deadline"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Contrato candidato e instável sobre a fixture RPC local. Não é REST, não é API pública estável e não autoriza exposição fora de loopback, autenticação ou persistência. Rotas stateless de probe do codec ficam fora deste contrato.",
+    "title": "Absoluta Produto RPC — contrato candidato F6d.4",
+    "version": "0.1.0-candidate.1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "healthCandidate",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "status": "ok"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "Fixture pronta."
+          }
+        },
+        "summary": "Saúde da fixture local"
+      }
+    },
+    "/produtos/atualizar": {
+      "post": {
+        "description": "RPC local posicional candidato. Binding somente no corpo JSON; path/query/header não são contrato nesta fatia. O snapshot do host nunca é fornecido pelo cliente.",
+        "operationId": "atualizarProdutoCandidate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": [
+                {
+                  "id": 1,
+                  "nome": "caderno",
+                  "quantidade": 7
+                }
+              ],
+              "schema": {
+                "items": false,
+                "maxItems": 1,
+                "minItems": 1,
+                "prefixItems": [
+                  {
+                    "$ref": "#/components/schemas/Produto"
+                  }
+                ],
+                "type": "array"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "fail": {
+                    "summary": "Falha de domínio; snapshot anterior intacto",
+                    "value": {
+                      "fail": "produto duplicado"
+                    }
+                  },
+                  "ok": {
+                    "summary": "Snapshot publicado",
+                    "value": {
+                      "ok": [
+                        {
+                          "id": 1,
+                          "nome": "caderno",
+                          "quantidade": 7
+                        }
+                      ]
+                    }
+                  }
+                },
+                "schema": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "ok": {
+                          "items": {
+                            "$ref": "#/components/schemas/Produto"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "ok"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "fail": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "fail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Resultado da operação. Nas escritas, fail de domínio também é HTTP 200 e não publica snapshot."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "local-only",
+                        "input"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "route"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "method"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "request-limit"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "media"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "execution"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "internal"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "busy",
+                        "not-ready"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "deadline"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          }
+        },
+        "summary": "Atualizar produto pelo id no snapshot em memória"
+      }
+    },
+    "/produtos/criar": {
+      "post": {
+        "description": "RPC local posicional candidato. Binding somente no corpo JSON; path/query/header não são contrato nesta fatia. O snapshot do host nunca é fornecido pelo cliente.",
+        "operationId": "criarProdutoCandidate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": [
+                {
+                  "id": 1,
+                  "nome": "caderno",
+                  "quantidade": 4
+                }
+              ],
+              "schema": {
+                "items": false,
+                "maxItems": 1,
+                "minItems": 1,
+                "prefixItems": [
+                  {
+                    "$ref": "#/components/schemas/Produto"
+                  }
+                ],
+                "type": "array"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "fail": {
+                    "summary": "Falha de domínio; snapshot anterior intacto",
+                    "value": {
+                      "fail": "produto duplicado"
+                    }
+                  },
+                  "ok": {
+                    "summary": "Snapshot publicado",
+                    "value": {
+                      "ok": [
+                        {
+                          "id": 1,
+                          "nome": "caderno",
+                          "quantidade": 4
+                        }
+                      ]
+                    }
+                  }
+                },
+                "schema": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "ok": {
+                          "items": {
+                            "$ref": "#/components/schemas/Produto"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "ok"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "fail": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "fail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Resultado da operação. Nas escritas, fail de domínio também é HTTP 200 e não publica snapshot."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "local-only",
+                        "input"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "route"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "method"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "request-limit"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "media"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "execution"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "internal"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "busy",
+                        "not-ready"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "deadline"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          }
+        },
+        "summary": "Criar produto no snapshot em memória"
+      }
+    },
+    "/produtos/excluir": {
+      "post": {
+        "description": "RPC local posicional candidato. Binding somente no corpo JSON; path/query/header não são contrato nesta fatia. O snapshot do host nunca é fornecido pelo cliente.",
+        "operationId": "excluirProdutoCandidate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": [
+                1
+              ],
+              "schema": {
+                "items": false,
+                "maxItems": 1,
+                "minItems": 1,
+                "prefixItems": [
+                  {
+                    "format": "int64",
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "fail": {
+                    "summary": "Falha de domínio; snapshot anterior intacto",
+                    "value": {
+                      "fail": "produto duplicado"
+                    }
+                  },
+                  "ok": {
+                    "summary": "Snapshot publicado",
+                    "value": {
+                      "ok": []
+                    }
+                  }
+                },
+                "schema": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "ok": {
+                          "items": {
+                            "$ref": "#/components/schemas/Produto"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "ok"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "fail": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "fail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Resultado da operação. Nas escritas, fail de domínio também é HTTP 200 e não publica snapshot."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "local-only",
+                        "input"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "route"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "method"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "request-limit"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "media"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "execution"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "internal"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "busy",
+                        "not-ready"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "deadline"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          }
+        },
+        "summary": "Excluir produto pelo id do snapshot em memória"
+      }
+    },
+    "/produtos/listar": {
+      "post": {
+        "description": "RPC local posicional candidato. Binding somente no corpo JSON; path/query/header não são contrato nesta fatia. O snapshot do host nunca é fornecido pelo cliente.",
+        "operationId": "listarProdutosCandidate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": [],
+              "schema": {
+                "items": false,
+                "maxItems": 0,
+                "minItems": 0,
+                "prefixItems": [],
+                "type": "array"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": [
+                  {
+                    "id": 1,
+                    "nome": "caderno",
+                    "quantidade": 4
+                  }
+                ],
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Produto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Resultado da operação. Nas escritas, fail de domínio também é HTTP 200 e não publica snapshot."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "local-only",
+                        "input"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "route"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "405": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "method"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "request-limit"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "media"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "execution"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "internal"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "busy",
+                        "not-ready"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "deadline"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Erro de transporte/execução redigido; não é fail de domínio."
+          }
+        },
+        "summary": "Listar o snapshot consistente de produtos"
+      }
+    }
+  },
+  "servers": [
+    {
+      "description": "Fixture efêmera somente em IPv4 loopback; sem auth e sem listener externo.",
+      "url": "http://127.0.0.1:{port}",
+      "variables": {
+        "port": {
+          "default": "0",
+          "description": "Porta efêmera impressa pela fixture local."
+        }
+      }
+    }
+  ],
+  "x-absoluta-binding": "json-body-positional-tuple",
+  "x-absoluta-contract-id": "f6d4-produtos-rpc-candidate-1",
+  "x-absoluta-contract-status": "candidate-unstable",
+  "x-absoluta-source": "crates/absoluta-server/src/contract.rs DOMAIN_ROUTES checked at boot"
+}

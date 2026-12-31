@@ -14,7 +14,6 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use absoluta_core::backend_codec::CodecLimits;
-use absoluta_core::backend_compound::DataKind;
 use absoluta_core::backend_contract::{ReturnKind, ScalarKind};
 use absoluta_core::backend_control::{CancellationToken, ControlExit};
 use absoluta_core::backend_project::ModuleProject;
@@ -37,9 +36,8 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio::time::{Sleep, sleep, timeout_at};
 use tower::ServiceBuilder;
 
-use crate::domain::{
-    AtomSpec, DomainGateway, DomainManifestRoute, DomainOperation, KindSpec, ModelSpec, ReturnSpec,
-};
+use crate::contract::DOMAIN_ROUTES;
+use crate::domain::DomainGateway;
 use crate::{DispatchError, Gateway, HEALTH_PATH, ManifestRoute, Method, Reply, Request};
 
 const FIXTURE: &str = include_str!("../fixtures/local_http.abs");
@@ -65,110 +63,6 @@ const ROUTES: [ManifestRoute<'static>; 3] = [
     },
 ];
 const DOMAIN_FIXTURE: &str = include_str!("../fixtures/domain_http.abs");
-const PRODUCT: ModelSpec<'static> = ModelSpec {
-    name: "estoque.Produto",
-    fields: &[
-        ("id", DataKind::Scalar(ScalarKind::Int)),
-        ("nome", DataKind::Scalar(ScalarKind::Text)),
-        ("quantidade", DataKind::Scalar(ScalarKind::Int)),
-    ],
-};
-const PRODUCT_VALUE: KindSpec<'static> = KindSpec::Atom(AtomSpec::Model(PRODUCT));
-const CATALOG: KindSpec<'static> = KindSpec::Atom(AtomSpec::ModelList(PRODUCT));
-const OPTIONAL: KindSpec<'static> = KindSpec::Optional(AtomSpec::Model(PRODUCT));
-const RESULT_LIST: KindSpec<'static> = KindSpec::Result {
-    success: AtomSpec::ModelList(PRODUCT),
-    failure: AtomSpec::Data(DataKind::Scalar(ScalarKind::Text)),
-};
-const RESULT_PRODUCT: KindSpec<'static> = KindSpec::Result {
-    success: AtomSpec::Model(PRODUCT),
-    failure: AtomSpec::Data(DataKind::Scalar(ScalarKind::Text)),
-};
-const INT: KindSpec<'static> = KindSpec::Atom(AtomSpec::Data(DataKind::Scalar(ScalarKind::Int)));
-const DOMAIN_ROUTES: [DomainManifestRoute<'static>; 9] = [
-    DomainManifestRoute {
-        path: "/produto",
-        caller: "estoque",
-        target: "estoque",
-        root: "produto",
-        parameters: &[PRODUCT_VALUE],
-        result: ReturnSpec::Value(PRODUCT_VALUE),
-        operation: DomainOperation::Stateless,
-    },
-    DomainManifestRoute {
-        path: "/catalogo",
-        caller: "estoque",
-        target: "estoque",
-        root: "catalogo",
-        parameters: &[CATALOG],
-        result: ReturnSpec::Value(CATALOG),
-        operation: DomainOperation::Stateless,
-    },
-    DomainManifestRoute {
-        path: "/consulta",
-        caller: "estoque",
-        target: "estoque",
-        root: "consulta",
-        parameters: &[OPTIONAL],
-        result: ReturnSpec::Value(OPTIONAL),
-        operation: DomainOperation::Stateless,
-    },
-    DomainManifestRoute {
-        path: "/resultado",
-        caller: "estoque",
-        target: "estoque",
-        root: "resultado",
-        parameters: &[RESULT_LIST],
-        result: ReturnSpec::Value(RESULT_LIST),
-        operation: DomainOperation::Stateless,
-    },
-    DomainManifestRoute {
-        path: "/estoque",
-        caller: "estoque",
-        target: "estoque",
-        root: "verificar",
-        parameters: &[PRODUCT_VALUE],
-        result: ReturnSpec::Value(RESULT_PRODUCT),
-        operation: DomainOperation::Stateless,
-    },
-    DomainManifestRoute {
-        path: "/produtos/criar",
-        caller: "estoque",
-        target: "estoque",
-        root: "criar",
-        parameters: &[CATALOG, PRODUCT_VALUE],
-        result: ReturnSpec::Value(RESULT_LIST),
-        operation: DomainOperation::Transition,
-    },
-    DomainManifestRoute {
-        path: "/produtos/listar",
-        caller: "estoque",
-        target: "estoque",
-        root: "listar",
-        parameters: &[CATALOG],
-        result: ReturnSpec::Value(CATALOG),
-        operation: DomainOperation::SnapshotList,
-    },
-    DomainManifestRoute {
-        path: "/produtos/atualizar",
-        caller: "estoque",
-        target: "estoque",
-        root: "atualizar",
-        parameters: &[CATALOG, PRODUCT_VALUE],
-        result: ReturnSpec::Value(RESULT_LIST),
-        operation: DomainOperation::Transition,
-    },
-    DomainManifestRoute {
-        path: "/produtos/excluir",
-        caller: "estoque",
-        target: "estoque",
-        root: "excluir",
-        parameters: &[CATALOG, INT],
-        result: ReturnSpec::Value(RESULT_LIST),
-        operation: DomainOperation::Transition,
-    },
-];
-
 #[derive(Clone, Copy)]
 enum Fixture {
     Scalar,

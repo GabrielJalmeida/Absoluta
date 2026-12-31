@@ -111,3 +111,12 @@ comparação DX, OpenAPI candidato, cliente TS testado e testes de
 compatibilidade, sem sintaxe nova; depois nova revisão de G5a/F6d.1 antes de
 declarar fechamento. O site público da documentação não deve ser atualizado
 como se a F6d estivesse fechada antes disso.
+
+
+## Adendo — decisão do autor
+
+Em 31/12/2026 o autor escolheu o caminho A, seguindo o plano
+mestre/roadmap/B06. A implementação do contrato candidato está em
+[F6D_4_CANDIDATE_CONTRACT.md](F6D_4_CANDIDATE_CONTRACT.md). Este documento
+permanece como a revisão que bloqueou o fechamento prematuro; o adendo não
+declara a F6d fechada.
