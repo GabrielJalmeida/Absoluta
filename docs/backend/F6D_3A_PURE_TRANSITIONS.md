@@ -82,7 +82,7 @@ erro nominal não foram adicionados.
 
 ## Evidência pretendida
 
-Onze testes de integração em `crates/absoluta-core/tests/list_transitions.rs`
+Doze testes de integração em `crates/absoluta-core/tests/list_transitions.rs`
 cobrem listas escalares e nominais, imutabilidade, identidade exata, tipos de
 item/índice, bounds, limites de tamanho e cumulativos, `len` nominal sem
 cópia, efeitos puros, o exemplo `Produto`, duplicado, inexistente, validações

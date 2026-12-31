@@ -69,6 +69,15 @@ fn scalar_transitions_are_immutable_and_len_preserves_existing_lists() {
 }
 
 #[test]
+fn inferred_scalar_function_preserves_list_type_through_transitions() {
+    let source = "fn transformar(valores):\n    return remove(replace(append(valores, 30), 0, 99), 1)\n\
+        resultado = transformar([10, 20])\n\
+        show resultado\n\
+        show len(resultado)";
+    assert_eq!(output(source).unwrap(), "[99, 30]\n2\n");
+}
+
+#[test]
 fn nominal_transitions_return_new_exact_lists_without_mutating_original() {
     let source = format!(
         "{PREFIX}\
