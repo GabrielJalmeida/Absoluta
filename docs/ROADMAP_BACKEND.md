@@ -13,8 +13,9 @@ caracterizou tipos existentes; F6d.1a [fronteira interna de listas](backend/F6D_
 integrada no PR #51, main `5bbc8ba`, sem ampliar HTTP.
 [Decisões do autor](backend/F6D_1_SURFACE_DECISIONS.md): model, use, list,
 optional, result; [anotações explícitas de listas](backend/F6D_1_EXPLICIT_LISTS.md)
-aguardam gate técnico. Modelos, optional, result, módulos, CRUD e
-contratos de domínio ainda não estão implementados. F6d.1 permanece aberta.
+integradas no PR #52 (main `8ef811d`). [Declaração de models e preview owned](backend/F6D_1_MODEL_SCHEMA.md)
+em validação; construção e acesso a modelos no código `.abs`, optional, result,
+módulos, CRUD e contratos de domínio ainda não estão implementados. F6d.1 permanece aberta.
 Contratos definitivos, tecnologias de produção, escopo de versões e
 métricas dependem de evidência, ADR e aprovação. Não há banco integrado,
 backend de produção homologado ou autorização de tráfego externo.

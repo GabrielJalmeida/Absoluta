@@ -14,6 +14,7 @@ use crate::types::Type;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct CheckedProgram {
+    models: crate::model_schema::ModelRegistry,
     statements: Vec<CheckedStmt>,
     slot_types: Vec<Type>,
     functions: Vec<CheckedFunction>,
@@ -28,6 +29,10 @@ pub struct CheckedProgram {
 }
 
 impl CheckedProgram {
+    pub fn models(&self) -> &crate::model_schema::ModelRegistry {
+        &self.models
+    }
+
     pub fn statements(&self) -> &[CheckedStmt] {
         &self.statements
     }
@@ -135,6 +140,7 @@ impl CheckedProgram {
 /// ```
 #[derive(Debug, PartialEq, Eq)]
 pub struct CheckedAnalysis {
+    models: crate::model_schema::ModelRegistry,
     statements: Vec<CheckedStmt>,
     slot_types: Vec<Type>,
     functions: Vec<CheckedFunction>,
@@ -145,6 +151,10 @@ pub struct CheckedAnalysis {
 }
 
 impl CheckedAnalysis {
+    pub fn models(&self) -> &crate::model_schema::ModelRegistry {
+        &self.models
+    }
+
     pub fn statements(&self) -> &[CheckedStmt] {
         &self.statements
     }
@@ -369,6 +379,7 @@ pub fn check_program_for_ai_simulation(
 
 fn simulation_program(analysis: CheckedAnalysis) -> CheckedProgram {
     CheckedProgram {
+        models: analysis.models,
         statements: analysis.statements,
         slot_types: analysis.slot_types,
         functions: analysis.functions,
@@ -459,6 +470,7 @@ pub fn analyze_program(program: ResolvedProgram) -> Result<CheckedAnalysis, Diag
     let first_ai_span = checker.first_ai_span;
     let slot_types = checker.slot_types;
     Ok(CheckedAnalysis {
+        models: program.models,
         statements,
         slot_types,
         functions,

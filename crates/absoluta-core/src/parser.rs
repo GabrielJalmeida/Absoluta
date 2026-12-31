@@ -1,9 +1,11 @@
 use crate::diag::{Diagnostic, DiagnosticCode};
 use crate::lexer::lex;
+use crate::model_schema::MAX_MODEL_FIELDS;
 use crate::source::{SourceFile, Span};
 use crate::syntax::{
-    BinaryOp, CallStyle, ColumnDecl, Expr, ExprKind, FunctionDecl, NamedArgument, Parameter,
-    Program, ScalarType, Stmt, StmtKind, TextPart, TypeAnnotation, UnaryOp,
+    BinaryOp, CallStyle, ColumnDecl, Expr, ExprKind, FunctionDecl, ModelDecl, ModelFieldDecl,
+    NamedArgument, Parameter, Program, ScalarType, Stmt, StmtKind, TextPart, TypeAnnotation,
+    UnaryOp,
 };
 use crate::token::{Token, TokenKind};
 
@@ -223,6 +225,57 @@ impl Parser<'_> {
                     )
                 })
         }
+    }
+
+    fn model_declaration(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
+        let first = self.advance()?;
+        if depth != 0 || self.function_mode.is_some() {
+            return Err(syntax_error(
+                "models must be declared at the top level",
+                first.span,
+            ));
+        }
+        let name_token = self.expect_token(TokenKind::Identifier, "expected model name")?;
+        let name = self.token_text(name_token)?;
+        self.expect_token(TokenKind::Colon, "expected ':' after model name")?;
+        self.expect_token(TokenKind::Newline, "expected newline after ':'")?;
+        self.skip_newlines()?;
+        self.expect_token(TokenKind::Indent, "expected indented model fields")?;
+        let mut fields = Vec::new();
+        self.skip_newlines()?;
+        while self.peek()?.kind != TokenKind::Dedent {
+            let first_type =
+                self.expect_token(TokenKind::Identifier, "expected model field type")?;
+            if fields.len() >= MAX_MODEL_FIELDS {
+                return Err(syntax_error("model field limit exceeded", first_type.span));
+            }
+            let annotation = self.signature_annotation(first_type)?;
+            let field = self.expect_token(TokenKind::Identifier, "expected model field name")?;
+            fields.push(ModelFieldDecl {
+                name: self.token_text(field)?,
+                name_span: field.span,
+                annotation,
+            });
+            if self.peek()?.kind != TokenKind::Dedent {
+                self.expect_token(TokenKind::Newline, "expected newline after model field")?;
+                self.skip_newlines()?;
+            }
+        }
+        let end = self.advance()?;
+        if fields.is_empty() {
+            return Err(syntax_error(
+                "model requires at least one field",
+                name_token.span,
+            ));
+        }
+        Ok(Stmt {
+            kind: StmtKind::Model(Box::new(ModelDecl {
+                name,
+                name_span: name_token.span,
+                fields,
+            })),
+            span: self.join_spans(first.span, end.span)?,
+        })
     }
 
     fn function_declaration(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
@@ -457,6 +510,7 @@ impl Parser<'_> {
             StmtKind::If { .. }
                 | StmtKind::For { .. }
                 | StmtKind::Function(_)
+                | StmtKind::Model(_)
                 | StmtKind::ReadTable { .. }
                 | StmtKind::ReadTableXlsx { .. }
         ) {
@@ -1085,6 +1139,18 @@ impl Parser<'_> {
                 });
             }
             return Err(syntax_error("expected statement", first.span));
+        }
+
+        if self.contextual_at(0, "model")
+            && self
+                .peek_next()
+                .is_some_and(|token| token.kind == TokenKind::Identifier)
+            && self
+                .tokens
+                .get(self.cursor + 2)
+                .is_some_and(|token| token.kind == TokenKind::Colon)
+        {
+            return self.model_declaration(depth);
         }
 
         if self.file_binding_start("read") {
