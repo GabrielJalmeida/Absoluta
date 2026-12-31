@@ -128,6 +128,34 @@ impl RuntimeModel {
         self.fields
     }
 
+    /// Copy the already checked, immutable fields without changing the
+    /// nominal ID. The evaluator callback charges every copied field.
+    pub(crate) fn copy_with(
+        &self,
+        mut copy: impl FnMut(&Value) -> Result<Value, Diagnostic>,
+        span: Span,
+    ) -> Result<Self, Diagnostic> {
+        let mut fields = Vec::new();
+        fields.try_reserve_exact(self.fields.len()).map_err(|_| {
+            Diagnostic::error(
+                DiagnosticCode::RuntimeLimit,
+                "model field copy allocation failed",
+                Some(span),
+            )
+        })?;
+        for field in &self.fields {
+            let value = copy(field)?;
+            if value.ty() != field.ty() {
+                return Err(invalid_operation(span));
+            }
+            fields.push(value);
+        }
+        Ok(Self {
+            schema: self.schema,
+            fields,
+        })
+    }
+
     pub(crate) fn field(&self, schema: ModelId, position: usize) -> Option<&Value> {
         if self.schema != schema {
             return None;

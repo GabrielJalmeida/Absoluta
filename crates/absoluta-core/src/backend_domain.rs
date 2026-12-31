@@ -4,14 +4,13 @@
 use std::fmt;
 
 use crate::backend_compound::{
-    CompoundContract, CompoundInvokeError, DataBudget, DataError, DataKind, DataReturnKind,
-    DataValue, checkpoint,
+    CompoundInvokeError, DataBudget, DataError, DataKind, DataValue, checkpoint,
 };
 use crate::backend_control::InvocationControl;
 use crate::backend_model::ModelValue;
 use crate::backend_usage::InvocationUsage;
 use crate::model_schema::ModelSchema;
-use crate::{CheckedFunction, CheckedProgram, RuntimeLimits};
+use crate::{CheckedFunction, CheckedProgram, RuntimeLimits, Type};
 
 /// Nominal identity is the actual checked schema, not its program-local index
 /// or a structurally equal field list.
@@ -196,6 +195,16 @@ pub enum DomainReturn<'a> {
     Value(DomainValue<'a>),
 }
 
+fn atom_from_checked(program: &CheckedProgram, ty: Type) -> Option<AtomKind<'_>> {
+    match ty {
+        Type::Model(id) => program
+            .models()
+            .get(id)
+            .map(|schema| AtomKind::Model(ModelKind::new(schema))),
+        other => DataKind::from_type(other).map(AtomKind::Data),
+    }
+}
+
 /// A domain signature, either proposed by the trusted host or derived from
 /// a checked function. Neither form grants entrypoint authority. Parameters
 /// and return are revalidated against a fresh aggregate logical budget.
@@ -210,25 +219,33 @@ impl<'a> DomainContract<'a> {
     }
 
     /// Derive the exact supported domain signature from a member of this
-    /// checked program. The current checker admits scalar and scalar-list
-    /// signatures only; future nominal types must be mapped explicitly.
+    /// checked program, including its nominal schema identities. This is
+    /// metadata, not permission to invoke a model-valued host entrypoint.
     pub fn from_checked(
         program: &'a CheckedProgram,
         function: &CheckedFunction,
     ) -> Result<Self, DataError> {
-        let checked = CompoundContract::from_checked(program, function)?;
+        let member = program
+            .functions()
+            .get(function.id().index())
+            .filter(|candidate| std::ptr::eq(*candidate, function))
+            .ok_or(DataError::ForeignFunction)?;
         let mut parameters = Vec::new();
         parameters
-            .try_reserve_exact(checked.parameters().len())
+            .try_reserve_exact(member.parameter_types().len())
             .map_err(|_| DataError::Allocation)?;
-        for kind in checked.parameters() {
-            parameters.push(DomainKind::Atom(AtomKind::Data(*kind)));
+        for (index, ty) in member.parameter_types().iter().copied().enumerate() {
+            let atom = atom_from_checked(program, ty)
+                .ok_or(DataError::UnsupportedParameter { index })?;
+            parameters.push(DomainKind::Atom(atom));
         }
-        let result = match checked.return_kind() {
-            DataReturnKind::Unit => DomainReturnKind::Unit,
-            DataReturnKind::Value(kind) => {
-                DomainReturnKind::Value(DomainKind::Atom(AtomKind::Data(kind)))
-            }
+        let result = if member.return_type() == Type::Unit {
+            DomainReturnKind::Unit
+        } else {
+            DomainReturnKind::Value(DomainKind::Atom(
+                atom_from_checked(program, member.return_type())
+                    .ok_or(DataError::UnsupportedReturn)?,
+            ))
         };
         Ok(Self { parameters, result })
     }

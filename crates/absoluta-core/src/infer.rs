@@ -34,8 +34,8 @@ const ALL: Domain = VALUE | UNIT;
 // function signatures. Exact schema identity is checked sequentially.
 const TABLE: Domain = 1 << 9;
 const DOCUMENT: Domain = 1 << 10;
-// Local nominal storage only; exact identity is checked sequentially.
-// Not a candidate for inferred signatures in this checkpoint.
+// Local and explicitly declared nominal signatures. Exact ModelId is
+// checked sequentially, and the bit is never a candidate for inference.
 const MODEL: Domain = 1 << 11;
 
 fn domain(ty: Type) -> Domain {
@@ -76,6 +76,16 @@ fn unique_type(mask: Domain) -> Option<Type> {
         LIST_BOOL => Some(Type::List(ScalarType::Bool)),
         LIST_FLOAT => Some(Type::List(ScalarType::Float)),
         _ => None,
+    }
+}
+
+// The finite solver establishes whether a nominal value is possible; the
+// explicit annotation provides its exact ID. All actual IDs are verified
+// by the checker before execution. Untyped nominal signatures stay rejected.
+fn signature_type(annotation: Option<Type>, mask: Domain) -> Option<Type> {
+    match annotation {
+        Some(ty @ Type::Model(_)) if mask == MODEL => Some(ty),
+        _ => unique_type(mask),
     }
 }
 
@@ -660,7 +670,7 @@ impl Graph {
                         let id = self.expression(value, frame, functions)?;
                         self.require(
                             id,
-                            VALUE,
+                            VALUE | MODEL,
                             value.span,
                             "return expression must produce a value",
                         )?;
@@ -702,7 +712,7 @@ pub(super) fn infer_signatures(program: &ResolvedProgram) -> Result<Vec<Signatur
         let result = graph.variable(
             function
                 .return_type
-                .map_or(ALL, |ty| domain(Type::from_annotation(ty))),
+                .map_or(ALL, domain),
         );
         let frame = graph.frame(function.slot_count, Some(result));
         let mut parameters = Vec::with_capacity(function.parameters.len());
@@ -711,7 +721,7 @@ pub(super) fn infer_signatures(program: &ResolvedProgram) -> Result<Vec<Signatur
             if let Some(ty) = parameter.annotation {
                 graph.require(
                     var,
-                    domain(Type::from_annotation(ty)),
+                    domain(ty),
                     parameter.name_span,
                     "invalid parameter annotation",
                 )?;
@@ -748,12 +758,12 @@ pub(super) fn infer_signatures(program: &ResolvedProgram) -> Result<Vec<Signatur
 
     program.functions.iter().zip(&functions).map(|(function, vars)| {
         let parameters = function.parameters.iter().zip(&vars.parameters).map(|(parameter, var)| {
-            unique_type(graph.domains[*var]).ok_or_else(|| type_error(
+            signature_type(parameter.annotation, graph.domains[*var]).ok_or_else(|| type_error(
                 format!("cannot infer type of parameter '{}' in '{}'; use a typed signature or a compatible call", parameter.name, function.name),
                 parameter.name_span,
             ))
         }).collect::<Result<Vec<_>, _>>()?;
-        let result = unique_type(graph.domains[vars.result]).ok_or_else(|| type_error(
+        let result = signature_type(function.return_type, graph.domains[vars.result]).ok_or_else(|| type_error(
             format!("cannot infer return type of '{}'; use a typed signature or a compatible call", function.name),
             function.name_span,
         ))?;

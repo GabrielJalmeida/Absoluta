@@ -9,7 +9,7 @@ use crate::lower::{
 use crate::source::Span;
 use crate::syntax::{
     BinaryOp, ColumnDecl, ModelBinding, ModelFieldAccess, NamedArgument, ScalarType, TextPart,
-    TypeAnnotation, UnaryOp, WrapperBinding, WrapperType,
+    SignatureAnnotation, TypeAnnotation, UnaryOp, WrapperBinding, WrapperType,
 };
 use crate::table::{MAX_SCHEMAS, Schema, SchemaId, Separator};
 use crate::types::Type;
@@ -67,7 +67,7 @@ pub struct ResolvedParameter {
     pub name: String,
     pub name_span: Span,
     pub slot: SlotId,
-    pub annotation: Option<TypeAnnotation>,
+    pub annotation: Option<Type>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -76,7 +76,7 @@ pub struct ResolvedFunction {
     pub name: String,
     pub name_span: Span,
     pub parameters: Vec<ResolvedParameter>,
-    pub return_type: Option<TypeAnnotation>,
+    pub return_type: Option<Type>,
     pub body: Vec<ResolvedStmt>,
     // Independent frame slot space: parameters occupy the first slots.
     pub slot_count: usize,
@@ -90,7 +90,7 @@ pub struct ResolvedStmt {
 }
 
 /// Local models occupy a single nominal slot, with checked declaration-order fields.
-/// No whole-model argument, copy or return is admitted in this checkpoint.
+/// Whole-model argument and return require an explicit nominal signature.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ResolvedModelBinding {
     pub model: ModelId,
@@ -509,9 +509,14 @@ fn resolve_function(
     let mut resolver = Resolver::new(names, models, true);
     resolver.model_names = model_names;
     let mut parameters = Vec::with_capacity(function.parameters.len());
+    let result = function
+        .return_type
+        .map(|annotation| resolver.signature_type(annotation))
+        .transpose()?;
 
     for parameter in function.parameters {
-        if resolver.lookup(&parameter.name).is_some() || resolver.is_callable_name(&parameter.name)
+        if resolver.lookup_binding(&parameter.name).is_some()
+            || resolver.is_callable_name(&parameter.name)
         {
             return Err(Diagnostic::error(
                 DiagnosticCode::NameConflict,
@@ -522,14 +527,31 @@ fn resolve_function(
                 Some(parameter.name_span),
             ));
         }
+        let annotation = parameter
+            .annotation
+            .map(|annotation| resolver.signature_type(annotation))
+            .transpose()?;
         let slot = SlotId(resolver.slot_count);
         resolver.slot_count += 1;
-        resolver.scopes[0].insert(parameter.name.clone(), LocalBinding::Value(slot));
+        let binding = match annotation {
+            Some(Type::Model(schema)) => {
+                if parameter.name == "ai" {
+                    return Err(Diagnostic::error(
+                        DiagnosticCode::NameConflict,
+                        "model parameter cannot use the AI command namespace",
+                        Some(parameter.name_span),
+                    ));
+                }
+                LocalBinding::Model { schema, slot }
+            }
+            _ => LocalBinding::Value(slot),
+        };
+        resolver.scopes[0].insert(parameter.name.clone(), binding);
         parameters.push(ResolvedParameter {
             name: parameter.name,
             name_span: parameter.name_span,
             slot,
-            annotation: parameter.annotation,
+            annotation,
         });
     }
 
@@ -545,7 +567,7 @@ fn resolve_function(
             name: function.name,
             name_span: function.name_span,
             parameters,
-            return_type: function.return_type,
+            return_type: result,
             body,
             slot_count: resolver.slot_count,
             span,
@@ -652,6 +674,22 @@ impl<'a> Resolver<'a> {
         match self.model_names {
             Some(names) => self.models.get(*names.get(name)?),
             None => self.models.find(name),
+        }
+    }
+
+    fn signature_type(&self, annotation: SignatureAnnotation) -> Result<Type, Diagnostic> {
+        match annotation {
+            SignatureAnnotation::Data(annotation) => Ok(Type::from_annotation(annotation)),
+            SignatureAnnotation::Model { name, span } => self
+                .find_model(&name)
+                .map(|schema| Type::Model(schema.id()))
+                .ok_or_else(|| {
+                    Diagnostic::error(
+                        DiagnosticCode::UndefinedName,
+                        format!("unknown model type '{name}'"),
+                        Some(span),
+                    )
+                }),
         }
     }
 
@@ -1514,12 +1552,11 @@ impl<'a> Resolver<'a> {
                             Some(span),
                         ));
                     }
-                    if matches!(self.lookup_binding(&name), Some(LocalBinding::Model { .. })) {
-                        return Err(Diagnostic::error(
-                            DiagnosticCode::UnsupportedFeature,
-                            "use a named field; whole-model values are not yet supported",
-                            Some(span),
-                        ));
+                    if let Some(LocalBinding::Model { slot, .. }) = self.lookup_binding(&name) {
+                        return Ok(ResolvedExpr {
+                            kind: ResolvedExprKind::Variable(*slot),
+                            span,
+                        });
                     }
                     if self.functions.contains_key(&name) {
                         return Err(Diagnostic::error(
@@ -1955,11 +1992,11 @@ mod tests {
         assert_eq!(program.functions[0].parameters[0].annotation, None);
         assert_eq!(
             program.functions[1].parameters[0].annotation,
-            Some(TypeAnnotation::Scalar(ScalarType::Int))
+            Some(Type::Int)
         );
         assert_eq!(
             program.functions[1].return_type,
-            Some(TypeAnnotation::Scalar(ScalarType::Int))
+            Some(Type::Int)
         );
 
         let ResolvedStmtKind::Assignment { value, .. } = &program.statements[1].kind else {

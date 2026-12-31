@@ -1461,7 +1461,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             self.prepare_function_frame(function, args.len(), span, depth)?;
 
         // Evaluate arguments exactly once, left to right, in the caller.
-        // Move their owned values into slots; reads of existing Text/List
+        // Move their owned values into slots; reads of existing Text/List/Model
         // values already charge their copies in expression()/read_slot().
         for (index, argument) in args.iter().enumerate() {
             let value = self.expression(argument, depth)?;
@@ -1542,7 +1542,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         // Restore the caller on success or failure. All budgets and the
         // output host remain shared; only variable slots are exchanged.
         self.active_calls -= 1;
-        self.slots = caller_slots;
+        let mut finished_slots = std::mem::replace(&mut self.slots, caller_slots);
 
         let value = match flow? {
             Flow::Continue => Value::Unit,
@@ -1550,6 +1550,19 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         };
         if value.ty() != function.return_type() {
             return Err(internal_error("invalid runtime function return type", span));
+        }
+        // Model parameters are now owned by the completed frame. Preserve
+        // cooperative cleanup between fields before publishing the return.
+        for (ty, slot) in function.parameter_types().iter().zip(&mut finished_slots) {
+            if matches!(ty, Type::Model(_)) {
+                let Some(Value::Model(model)) = slot.take() else {
+                    return Err(internal_error("invalid nominal parameter slot", span));
+                };
+                for field in (*model).into_fields() {
+                    self.control.checkpoint(span)?;
+                    drop(field);
+                }
+            }
         }
         Ok(value)
     }
@@ -1787,7 +1800,30 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                     .map_err(|e| table_error(e, span))?,
             )),
             Value::Unit => Err(internal_error("invalid Unit variable", span)),
-            Value::Model(_) => Err(internal_error("unsupported whole model read", span)),
+            Value::Model(model) => {
+                let model = model.copy_with(
+                    |field| {
+                        control.checkpoint(span)?;
+                        charge(
+                            &mut budget.steps,
+                            1,
+                            "runtime execution step limit exceeded while copying model",
+                            span,
+                        )?;
+                        // The current schema universe contains only scalar and
+                        // scalar-list fields. Do not recursively copy a model.
+                        if field.ty().as_scalar().is_none()
+                            && field.ty().list_element().is_none()
+                        {
+                            return Err(internal_error("invalid nested model field", span));
+                        }
+                        Self::copy_value(field, limits, budget, tables, control, span)
+                    },
+                    span,
+                )?;
+                control.checkpoint(span)?;
+                Ok(Value::Model(Box::new(model)))
+            }
         }
     }
 
