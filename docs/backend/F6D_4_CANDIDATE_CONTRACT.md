@@ -111,14 +111,15 @@ loopback, não contra mock: listar vazio, criar, duplicado como `fail`,
 atualizar, listar, excluir inexistente, excluir, JSON inválido como erro de
 transporte 400/`input` sem mutação e recusa de base URL externa.
 
-A CI fixa Node 24.22.1 via `actions/setup-node` pinado por SHA e executa
-`scripts/ci/test_candidate_client.py`, que sobe o exemplo `domain_http`,
-lê a porta efêmera de loopback e roda o teste TS. O cliente usa apenas
-sintaxe TypeScript apagável executável pelo Node 24; não há pacote npm,
-dependência de runtime nem promessa de API estável. Limitação explícita:
-ainda não há `tsc` pinado no repositório, portanto a CI prova execução real
-e validação runtime, mas não substitui uma futura checagem de tipos com
-TypeScript compiler versionado.
+O teste Rust `candidate_client`, na feature `local-http`, sobe a fixture
+real em loopback e executa o teste TS com Node; assim a validação existente
+da CI cobre o cliente sem mock. `scripts/ci/test_candidate_client.py` é o
+atalho manual equivalente a partir do exemplo `domain_http`. O cliente usa
+apenas sintaxe TypeScript apagável executável pelo Node 24; não há pacote
+npm, dependência de runtime nem promessa de API estável. Limitações
+explícitas: a versão do Node segue o ambiente de execução e ainda não há
+`tsc` pinado no repositório, portanto a prova atual é execução real +
+validação runtime, não uma checagem completa do TypeScript compiler.
 
 ## Comparação DX: manifesto × attributes × DSL
 
