@@ -211,6 +211,7 @@ pub struct ModelBinding<T> {
 /// This is not an alternative model constructor.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ModelValueBinding<T> {
+    pub list: bool,
     pub model: String,
     pub model_span: Span,
     pub name: String,

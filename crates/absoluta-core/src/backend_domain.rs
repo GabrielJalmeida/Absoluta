@@ -4,13 +4,18 @@
 use std::fmt;
 
 use crate::backend_compound::{
-    CompoundInvokeError, DataBudget, DataError, DataKind, DataValue, checkpoint,
+    CompoundInvokeError, DataBudget, DataError, DataKind, DataReturn, DataReturnKind, DataValue,
+    checkpoint, owned_return, runtime_argument,
 };
 use crate::backend_control::InvocationControl;
+use crate::backend_invoke::InvokeError;
 use crate::backend_model::ModelValue;
 use crate::backend_usage::InvocationUsage;
+use crate::effects::analyze_function_effects;
+use crate::interpreter::{ScalarExecutionError, execute_domain_function};
 use crate::model_schema::ModelSchema;
-use crate::{CheckedFunction, CheckedProgram, RuntimeLimits, Type};
+use crate::value::{RuntimeModel, RuntimeModelList};
+use crate::{CheckedFunction, CheckedProgram, RuntimeLimits, Span, Type, Value};
 
 /// Nominal identity is the actual checked schema, not its program-local index
 /// or a structurally equal field list.
@@ -224,7 +229,7 @@ impl<'a> DomainContract<'a> {
 
     /// Derive the exact supported domain signature from a member of this
     /// checked program, including its nominal schema identities. This is
-    /// metadata, not permission to invoke a model-valued host entrypoint.
+    /// metadata, not permission to invoke a host entrypoint.
     pub fn from_checked(
         program: &'a CheckedProgram,
         function: &CheckedFunction,
@@ -311,4 +316,217 @@ pub enum DomainInvokeError {
 pub struct DomainReport<'a> {
     pub outcome: Result<DomainReturn<'a>, DomainInvokeError>,
     pub usage: Option<InvocationUsage>,
+}
+
+/// A project can admit nominal exports only after the same no-table and
+/// transitive no-effects checks as the scalar/list bundle. Metadata alone
+/// never grants entrypoint permission.
+pub(crate) fn validate_exports(
+    program: &CheckedProgram,
+    allowed: &[&CheckedFunction],
+) -> Result<(), CompoundInvokeError> {
+    program
+        .require_non_table_execution()
+        .map_err(|error| InvokeError::UnsupportedProgram(error.code))?;
+    for (index, function) in allowed.iter().enumerate() {
+        DomainContract::from_checked(program, function)?;
+        if allowed[..index]
+            .iter()
+            .any(|previous| std::ptr::eq(*previous, *function))
+        {
+            return Err(InvokeError::DuplicateEntrypoint.into());
+        }
+        let effects = analyze_function_effects(program, function)
+            .map_err(|error| InvokeError::Analysis(error.code))?;
+        if let Some(requirement) = effects.first() {
+            return Err(InvokeError::PotentialEffect(requirement.effect).into());
+        }
+    }
+    Ok(())
+}
+
+fn to_runtime_model(
+    model: ModelValue<'_>,
+    span: Span,
+    control: &InvocationControl,
+) -> Result<Value, DataError> {
+    let schema = model.schema();
+    let fields = model.into_ordered();
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(fields.len())
+        .map_err(|_| DataError::Allocation)?;
+    for field in fields {
+        checkpoint(control)?;
+        values.push(runtime_argument(field, span, control)?);
+    }
+    let model =
+        RuntimeModel::new(schema, values, span).map_err(|_| DataError::InvalidRuntimeValue)?;
+    Ok(Value::Model(Box::new(model)))
+}
+
+fn to_runtime(
+    value: DomainValue<'_>,
+    span: Span,
+    control: &InvocationControl,
+) -> Result<Value, DataError> {
+    checkpoint(control)?;
+    match value {
+        DomainValue::Atom(AtomValue::Data(value)) => runtime_argument(value, span, control),
+        DomainValue::Atom(AtomValue::Model(model)) => to_runtime_model(model, span, control),
+        DomainValue::Atom(AtomValue::ModelList { element, items }) => {
+            let mut values = Vec::new();
+            values
+                .try_reserve_exact(items.len())
+                .map_err(|_| DataError::Allocation)?;
+            for item in items {
+                checkpoint(control)?;
+                values.push(to_runtime_model(item, span, control)?);
+            }
+            let list = RuntimeModelList::new(element.schema().id(), values, span)
+                .map_err(|_| DataError::InvalidRuntimeValue)?;
+            Ok(Value::ModelList(Box::new(list)))
+        }
+        _ => Err(DataError::InvalidRuntimeValue),
+    }
+}
+
+fn from_runtime_data(
+    value: Value,
+    kind: DataKind,
+    limits: RuntimeLimits,
+    control: &InvocationControl,
+) -> Result<DataValue, DataError> {
+    match owned_return(value, DataReturnKind::Value(kind), limits, control)? {
+        DataReturn::Value(value) => Ok(value),
+        DataReturn::Unit => Err(DataError::InvalidRuntimeValue),
+    }
+}
+
+fn from_runtime_model<'a>(
+    value: Value,
+    kind: ModelKind<'a>,
+    limits: RuntimeLimits,
+    control: &InvocationControl,
+) -> Result<ModelValue<'a>, DataError> {
+    checkpoint(control)?;
+    let schema = kind.schema();
+    if value.ty() != Type::Model(schema.id()) {
+        return Err(DataError::InvalidRuntimeValue);
+    }
+    let Value::Model(model) = value else {
+        return Err(DataError::InvalidRuntimeValue);
+    };
+    let fields = model.into_fields();
+    if fields.len() != schema.fields().len() {
+        return Err(DataError::InvalidRuntimeValue);
+    }
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(fields.len())
+        .map_err(|_| DataError::Allocation)?;
+    for (field, expected) in fields.into_iter().zip(schema.fields()) {
+        checkpoint(control)?;
+        let kind = DataKind::from_type(expected.ty()).ok_or(DataError::InvalidRuntimeValue)?;
+        values.push(from_runtime_data(field, kind, limits, control)?);
+    }
+    Ok(ModelValue::from_ordered(schema, values))
+}
+
+fn from_runtime<'a>(
+    value: Value,
+    expected: DomainReturnKind<'a>,
+    limits: RuntimeLimits,
+    control: &InvocationControl,
+) -> Result<DomainReturn<'a>, DomainError> {
+    checkpoint(control)?;
+    let atom = match expected {
+        DomainReturnKind::Unit if value.ty() == Type::Unit => return Ok(DomainReturn::Unit),
+        DomainReturnKind::Value(DomainKind::Atom(AtomKind::Data(kind))) => {
+            AtomValue::Data(from_runtime_data(value, kind, limits, control)?)
+        }
+        DomainReturnKind::Value(DomainKind::Atom(AtomKind::Model(kind))) => {
+            AtomValue::Model(from_runtime_model(value, kind, limits, control)?)
+        }
+        DomainReturnKind::Value(DomainKind::Atom(AtomKind::ModelList(element))) => {
+            let Value::ModelList(list) = value else {
+                return Err(DomainError::ReturnKind);
+            };
+            if list.schema() != element.schema().id() {
+                return Err(DomainError::ReturnKind);
+            }
+            DataBudget::new(limits).check_list_size(0, list.items().len())?;
+            let mut items = Vec::new();
+            items
+                .try_reserve_exact(list.items().len())
+                .map_err(|_| DataError::Allocation)?;
+            for item in list.into_items() {
+                checkpoint(control)?;
+                items.push(from_runtime_model(item, element, limits, control)?);
+            }
+            AtomValue::ModelList { element, items }
+        }
+        _ => return Err(DomainError::ReturnKind),
+    };
+    Ok(DomainReturn::Value(DomainValue::Atom(atom)))
+}
+
+/// Only called by the authorized local project after export admission.
+pub(crate) fn invoke_checked<'a>(
+    program: &'a CheckedProgram,
+    function: &CheckedFunction,
+    contract: &DomainContract<'a>,
+    arguments: Vec<DomainValue<'_>>,
+    limits: RuntimeLimits,
+    control: &InvocationControl,
+) -> DomainReport<'a> {
+    let prepare = || -> Result<Vec<Value>, DomainError> {
+        contract.validate_arguments(&arguments, limits, control)?;
+        let mut values = Vec::new();
+        values
+            .try_reserve_exact(arguments.len())
+            .map_err(|_| DataError::Allocation)?;
+        for argument in arguments {
+            checkpoint(control)?;
+            values.push(to_runtime(argument, function.span(), control)?);
+        }
+        checkpoint(control)?;
+        Ok(values)
+    };
+    let values = match prepare() {
+        Ok(values) => values,
+        Err(error) => {
+            return DomainReport {
+                outcome: Err(DomainInvokeError::Domain(error)),
+                usage: None,
+            };
+        }
+    };
+    let execution = execute_domain_function(
+        program,
+        function,
+        values,
+        limits,
+        Some(&|| control.reason()),
+    );
+    let outcome = execution
+        .outcome
+        .map_err(|error| {
+            DomainInvokeError::Compound(match error {
+                ScalarExecutionError::Runtime(error) => InvokeError::Runtime(error.code).into(),
+                ScalarExecutionError::Control(exit) => DataError::Control(exit).into(),
+            })
+        })
+        .and_then(|value| {
+            let result = from_runtime(value, contract.return_kind(), limits, control)
+                .map_err(DomainInvokeError::Domain)?;
+            contract
+                .validate_return(&result, limits, control)
+                .map_err(DomainInvokeError::Domain)?;
+            Ok(result)
+        });
+    DomainReport {
+        outcome,
+        usage: execution.usage,
+    }
 }

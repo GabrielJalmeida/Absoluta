@@ -112,6 +112,16 @@ impl<'schema> ModelValue<'schema> {
         checkpoint(control)
     }
 
+    /// Internal conversion of already checked, owned runtime fields. The
+    /// caller validates against the complete domain return budget.
+    pub(crate) fn from_ordered(schema: &'schema ModelSchema, values: Vec<DataValue>) -> Self {
+        Self { schema, values }
+    }
+
+    pub(crate) fn into_ordered(self) -> Vec<DataValue> {
+        self.values
+    }
+
     pub fn schema(&self) -> &'schema ModelSchema {
         self.schema
     }
