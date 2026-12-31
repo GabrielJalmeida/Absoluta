@@ -5,7 +5,9 @@ use std::time::{Duration, Instant};
 use absoluta_core::backend_compound::{CompoundContract, DataError, DataReturn, DataValue};
 use absoluta_core::backend_contract::ScalarValue;
 use absoluta_core::backend_control::{CancellationToken, InvocationControl};
-use absoluta_core::backend_domain::{AtomKind, DomainContract, DomainKind, DomainReturnKind, ModelKind};
+use absoluta_core::backend_domain::{
+    AtomKind, DomainContract, DomainKind, DomainReturnKind, ModelKind,
+};
 use absoluta_core::backend_project::{ModuleProject, ProjectError};
 use absoluta_core::{
     CheckedProgram, Diagnostic, DiagnosticCode, FileId, RuntimeHost, RuntimeLimits,
@@ -16,11 +18,18 @@ use absoluta_core::{
 const PRODUCT: &str = "model Produto:\n    int id\n    text nome\n";
 
 fn source(text: &str) -> SourceFile {
-    SourceFile::from_bytes(FileId::new(1), "model_fn.abs".into(), text.as_bytes().to_vec()).unwrap()
+    SourceFile::from_bytes(
+        FileId::new(1),
+        "model_fn.abs".into(),
+        text.as_bytes().to_vec(),
+    )
+    .unwrap()
 }
 
 fn checked(text: &str) -> Result<CheckedProgram, Diagnostic> {
-    check_program(resolve_program(lower_program(parse_program(&source(text))?))?)
+    check_program(resolve_program(lower_program(parse_program(&source(
+        text,
+    ))?))?)
 }
 
 #[derive(Default)]
@@ -49,9 +58,7 @@ fn control() -> InvocationControl {
 
 #[test]
 fn approved_source_syntax_resolves_nominal_parameter_and_return() {
-    let input = format!(
-        "{PRODUCT}fn consultar(Produto produto) -> Produto:\n    return produto"
-    );
+    let input = format!("{PRODUCT}fn consultar(Produto produto) -> Produto:\n    return produto");
     let ast = parse_program(&source(&input)).unwrap();
     let StmtKind::Function(function) = &ast.statements[1].kind else {
         panic!("expected function");
@@ -84,7 +91,10 @@ fn constructed_model_can_return_from_fresh_frames() {
     let input = format!(
         "{PRODUCT}fn criar(int n) -> Produto:\n    Produto p:\n        id: n\n        nome: \"Ficticio\"\n    return p\nfn ler(Produto p) -> int:\n    p.id\nfor n in [1, 2, 3]:\n    show ler(criar(n))"
     );
-    assert_eq!(output(&input, RuntimeLimits::default()).unwrap(), "1\n2\n3\n");
+    assert_eq!(
+        output(&input, RuntimeLimits::default()).unwrap(),
+        "1\n2\n3\n"
+    );
 }
 
 #[test]

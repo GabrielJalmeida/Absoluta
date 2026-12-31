@@ -1812,9 +1812,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                         )?;
                         // The current schema universe contains only scalar and
                         // scalar-list fields. Do not recursively copy a model.
-                        if field.ty().as_scalar().is_none()
-                            && field.ty().list_element().is_none()
-                        {
+                        if field.ty().as_scalar().is_none() && field.ty().list_element().is_none() {
                             return Err(internal_error("invalid nested model field", span));
                         }
                         Self::copy_value(field, limits, budget, tables, control, span)

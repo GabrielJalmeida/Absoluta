@@ -4,8 +4,9 @@ use crate::model_schema::MAX_MODEL_FIELDS;
 use crate::source::{SourceFile, Span};
 use crate::syntax::{
     BinaryOp, CallStyle, ColumnDecl, Expr, ExprKind, FunctionDecl, ModelBinding, ModelDecl,
-    ModelFieldAccess, ModelFieldDecl, NamedArgument, Parameter, Program, ScalarType, Stmt,
-    SignatureAnnotation, StmtKind, TextPart, TypeAnnotation, UnaryOp, WrapperBinding, WrapperType,
+    ModelFieldAccess, ModelFieldDecl, NamedArgument, Parameter, Program, ScalarType,
+    SignatureAnnotation, Stmt, StmtKind, TextPart, TypeAnnotation, UnaryOp, WrapperBinding,
+    WrapperType,
 };
 use crate::token::{Token, TokenKind};
 
@@ -3332,15 +3333,21 @@ mod tests {
         };
         assert_eq!(
             function.return_type,
-            Some(SignatureAnnotation::Data(TypeAnnotation::Scalar(ScalarType::Int)))
+            Some(SignatureAnnotation::Data(TypeAnnotation::Scalar(
+                ScalarType::Int
+            )))
         );
         assert_eq!(
             function.parameters[0].annotation,
-            Some(SignatureAnnotation::Data(TypeAnnotation::Scalar(ScalarType::Int)))
+            Some(SignatureAnnotation::Data(TypeAnnotation::Scalar(
+                ScalarType::Int
+            )))
         );
         assert_eq!(
             function.parameters[1].annotation,
-            Some(SignatureAnnotation::Data(TypeAnnotation::Scalar(ScalarType::Int)))
+            Some(SignatureAnnotation::Data(TypeAnnotation::Scalar(
+                ScalarType::Int
+            )))
         );
         assert_eq!(function.parameters[0].name, "a");
         let StmtKind::ImplicitReturn(value) = &function.body[0].kind else {
@@ -3404,15 +3411,21 @@ mod tests {
         };
         assert_eq!(
             function.parameters[0].annotation,
-            Some(SignatureAnnotation::Data(TypeAnnotation::Scalar(ScalarType::Text)))
+            Some(SignatureAnnotation::Data(TypeAnnotation::Scalar(
+                ScalarType::Text
+            )))
         );
         assert_eq!(
             function.parameters[1].annotation,
-            Some(SignatureAnnotation::Data(TypeAnnotation::Scalar(ScalarType::Bool)))
+            Some(SignatureAnnotation::Data(TypeAnnotation::Scalar(
+                ScalarType::Bool
+            )))
         );
         assert_eq!(
             function.return_type,
-            Some(SignatureAnnotation::Data(TypeAnnotation::Scalar(ScalarType::Text)))
+            Some(SignatureAnnotation::Data(TypeAnnotation::Scalar(
+                ScalarType::Text
+            )))
         );
         let StmtKind::Function(oi) = &program.statements[1].kind else {
             panic!("expected function");

@@ -235,8 +235,8 @@ impl<'a> DomainContract<'a> {
             .try_reserve_exact(member.parameter_types().len())
             .map_err(|_| DataError::Allocation)?;
         for (index, ty) in member.parameter_types().iter().copied().enumerate() {
-            let atom = atom_from_checked(program, ty)
-                .ok_or(DataError::UnsupportedParameter { index })?;
+            let atom =
+                atom_from_checked(program, ty).ok_or(DataError::UnsupportedParameter { index })?;
             parameters.push(DomainKind::Atom(atom));
         }
         let result = if member.return_type() == Type::Unit {

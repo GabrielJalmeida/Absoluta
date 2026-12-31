@@ -709,11 +709,7 @@ pub(super) fn infer_signatures(program: &ResolvedProgram) -> Result<Vec<Signatur
                 Some(function.name_span),
             ));
         }
-        let result = graph.variable(
-            function
-                .return_type
-                .map_or(ALL, domain),
-        );
+        let result = graph.variable(function.return_type.map_or(ALL, domain));
         let frame = graph.frame(function.slot_count, Some(result));
         let mut parameters = Vec::with_capacity(function.parameters.len());
         for parameter in &function.parameters {

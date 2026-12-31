@@ -8,8 +8,8 @@ use crate::lower::{
 };
 use crate::source::Span;
 use crate::syntax::{
-    BinaryOp, ColumnDecl, ModelBinding, ModelFieldAccess, NamedArgument, ScalarType, TextPart,
-    SignatureAnnotation, TypeAnnotation, UnaryOp, WrapperBinding, WrapperType,
+    BinaryOp, ColumnDecl, ModelBinding, ModelFieldAccess, NamedArgument, ScalarType,
+    SignatureAnnotation, TextPart, TypeAnnotation, UnaryOp, WrapperBinding, WrapperType,
 };
 use crate::table::{MAX_SCHEMAS, Schema, SchemaId, Separator};
 use crate::types::Type;
@@ -1994,10 +1994,7 @@ mod tests {
             program.functions[1].parameters[0].annotation,
             Some(Type::Int)
         );
-        assert_eq!(
-            program.functions[1].return_type,
-            Some(Type::Int)
-        );
+        assert_eq!(program.functions[1].return_type, Some(Type::Int));
 
         let ResolvedStmtKind::Assignment { value, .. } = &program.statements[1].kind else {
             panic!("expected assignment");
