@@ -5,7 +5,7 @@ use crate::source::{SourceFile, Span};
 use crate::syntax::{
     BinaryOp, CallStyle, ColumnDecl, Expr, ExprKind, FunctionDecl, ModelBinding, ModelDecl,
     ModelFieldAccess, ModelFieldDecl, NamedArgument, Parameter, Program, ScalarType, Stmt,
-    StmtKind, TextPart, TypeAnnotation, UnaryOp,
+    StmtKind, TextPart, TypeAnnotation, UnaryOp, WrapperBinding, WrapperType,
 };
 use crate::token::{Token, TokenKind};
 
@@ -563,6 +563,7 @@ impl Parser<'_> {
             StmtKind::If { .. }
                 | StmtKind::For { .. }
                 | StmtKind::Function(_)
+                | StmtKind::PublicFunction(_)
                 | StmtKind::Model(_)
                 | StmtKind::ModelBinding(_)
                 | StmtKind::ReadTable { .. }
@@ -633,7 +634,15 @@ impl Parser<'_> {
         nesting: usize,
     ) -> Result<ParsedExpr, Diagnostic> {
         let callee = self.token_text(callee_token)?;
+        self.regular_call_named(callee_token.span, callee, nesting)
+    }
 
+    fn regular_call_named(
+        &mut self,
+        callee_span: Span,
+        callee: String,
+        nesting: usize,
+    ) -> Result<ParsedExpr, Diagnostic> {
         self.advance()?;
         self.skip_newlines()?;
 
@@ -674,7 +683,7 @@ impl Parser<'_> {
 
         let closing = self.advance()?;
 
-        let span = self.join_spans(callee_token.span, closing.span)?;
+        let span = self.join_spans(callee_span, closing.span)?;
 
         make_expr(
             ExprKind::Call {
@@ -783,7 +792,7 @@ impl Parser<'_> {
                 if self.peek()?.kind == TokenKind::LeftParen {
                     self.regular_call(token, nesting)?
                 } else if self.peek()?.kind == TokenKind::Dot {
-                    self.model_field(token)?
+                    self.model_field(token, nesting)?
                 } else {
                     self.atom(token)?
                 }
@@ -934,7 +943,7 @@ impl Parser<'_> {
     }
 
     #[inline(never)]
-    fn model_field(&mut self, target: Token) -> Result<ParsedExpr, Diagnostic> {
+    fn model_field(&mut self, target: Token, nesting: usize) -> Result<ParsedExpr, Diagnostic> {
         let dot = self.expect_token(TokenKind::Dot, "expected '.'")?;
         let field = self.expect_token(TokenKind::Identifier, "expected model field name")?;
         if target.span.end_byte() != dot.span.start_byte()
@@ -946,9 +955,18 @@ impl Parser<'_> {
             ));
         }
         let span = self.join_spans(target.span, field.span)?;
+        let target_name = self.token_text(target)?;
+        let next = self.peek()?;
+        if target_name != "ai"
+            && next.kind == TokenKind::LeftParen
+            && field.span.end_byte() == next.span.start_byte()
+        {
+            let callee = format!("{}.{}", target_name, self.token_text(field)?);
+            return self.regular_call_named(span, callee, nesting);
+        }
         make_expr(
             ExprKind::ModelField(Box::new(ModelFieldAccess {
-                target: self.token_text(target)?,
+                target: target_name,
                 target_span: target.span,
                 field: self.token_text(field)?,
                 field_span: field.span,
@@ -1189,6 +1207,62 @@ impl Parser<'_> {
         })
     }
 
+    #[inline(never)]
+    fn wrapper_binding(&mut self, depth: usize, optional: bool) -> Result<Stmt, Diagnostic> {
+        let first = self.advance()?;
+        let kind_token = self.expect_token(TokenKind::Identifier, "expected payload type")?;
+        let success = ScalarType::from_keyword(&self.token_text(kind_token)?)
+            .ok_or_else(|| syntax_error("expected a scalar payload type", kind_token.span))?;
+        let kind = if optional {
+            WrapperType::Optional(success)
+        } else {
+            let token = self.expect_token(TokenKind::Identifier, "expected error type")?;
+            let failure = ScalarType::from_keyword(&self.token_text(token)?)
+                .ok_or_else(|| syntax_error("expected a scalar error type", token.span))?;
+            WrapperType::Result { success, failure }
+        };
+        let name = self.expect_token(TokenKind::Identifier, "expected binding name")?;
+        self.expect_token(TokenKind::Assign, "expected '='")?;
+        let value = self.rhs(false, depth)?.expr;
+        let span = self.join_spans(first.span, value.span)?;
+        let (active, payload) = if optional {
+            if matches!(&value.kind, ExprKind::Name(name) if name == "none") {
+                (false, None)
+            } else {
+                (true, Some(value))
+            }
+        } else {
+            let ExprKind::Call {
+                callee,
+                mut args,
+                style: CallStyle::Regular,
+            } = value.kind
+            else {
+                return Err(syntax_error(
+                    "result requires ok(value) or err(value)",
+                    value.span,
+                ));
+            };
+            if !matches!(callee.as_str(), "ok" | "err") || args.len() != 1 {
+                return Err(syntax_error(
+                    "result requires exactly one ok or err payload",
+                    value.span,
+                ));
+            }
+            (callee == "ok", args.pop())
+        };
+        Ok(Stmt {
+            kind: StmtKind::WrapperBinding(Box::new(WrapperBinding {
+                kind,
+                name: self.token_text(name)?,
+                name_span: name.span,
+                active,
+                payload,
+            })),
+            span,
+        })
+    }
+
     fn statement(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
         let first = self.peek()?;
 
@@ -1202,6 +1276,21 @@ impl Parser<'_> {
 
         if first.kind == TokenKind::Fn {
             return self.function_declaration(depth);
+        }
+        if self.contextual_at(0, "pub")
+            && self
+                .peek_next()
+                .is_some_and(|token| token.kind == TokenKind::Fn)
+        {
+            self.advance()?;
+            let statement = self.function_declaration(depth)?;
+            let StmtKind::Function(function) = statement.kind else {
+                return Err(syntax_error("expected function declaration", first.span));
+            };
+            return Ok(Stmt {
+                kind: StmtKind::PublicFunction(function),
+                span: self.join_spans(first.span, statement.span)?,
+            });
         }
         if first.kind == TokenKind::Return {
             return self.return_statement(depth);
@@ -1220,6 +1309,46 @@ impl Parser<'_> {
                 });
             }
             return Err(syntax_error("expected statement", first.span));
+        }
+
+        let wrapper_count = if self.contextual_at(0, "optional") {
+            2
+        } else if self.contextual_at(0, "result") {
+            3
+        } else {
+            0
+        };
+        if wrapper_count != 0
+            && (1..=wrapper_count).all(|offset| {
+                self.tokens
+                    .get(self.cursor + offset)
+                    .is_some_and(|token| token.kind == TokenKind::Identifier)
+            })
+            && self
+                .tokens
+                .get(self.cursor + wrapper_count + 1)
+                .is_some_and(|token| token.kind == TokenKind::Assign)
+        {
+            return self.wrapper_binding(depth, wrapper_count == 2);
+        }
+
+        if self.contextual_at(0, "use")
+            && self
+                .peek_next()
+                .is_some_and(|token| token.kind == TokenKind::Identifier)
+        {
+            if depth != 0 || self.function_mode.is_some() {
+                return Err(syntax_error(
+                    "use must be declared at the top level",
+                    first.span,
+                ));
+            }
+            self.advance()?;
+            let name = self.expect_token(TokenKind::Identifier, "expected module name")?;
+            return Ok(Stmt {
+                kind: StmtKind::Use(self.token_text(name)?),
+                span: self.join_spans(first.span, name.span)?,
+            });
         }
 
         if self.contextual_at(0, "model")
@@ -3322,7 +3451,7 @@ mod tests {
             "fn f(int a) -> int:\n    return a",
             "fn f(int a) -> int:\n    if true:\n        return a\n    a",
             "fn f(a):\n    a",
-            "pub fn f():\n    return 1",
+            "if true:\n    pub fn f():\n        return 1",
         ] {
             assert_eq!(
                 parse_program_text(source).unwrap_err().code,

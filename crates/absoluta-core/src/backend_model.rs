@@ -92,6 +92,26 @@ impl<'schema> ModelValue<'schema> {
         Ok(Self { schema, values })
     }
 
+    /// Revalidate a model against the invocation's shared budget. Construction
+    /// may have used a different budget, so its earlier validation is not a
+    /// substitute for charging all data at this boundary.
+    pub(crate) fn validate_in(
+        &self,
+        index: usize,
+        budget: &mut DataBudget,
+        control: &InvocationControl,
+    ) -> Result<(), DataError> {
+        checkpoint(control)?;
+        if self.values.len() != self.schema.fields().len() {
+            return Err(DataError::InvalidRuntimeValue);
+        }
+        for (field, value) in self.schema.fields().iter().zip(&self.values) {
+            let kind = DataKind::from_type(field.ty()).ok_or(DataError::InvalidRuntimeValue)?;
+            budget.value(index, value, kind, control)?;
+        }
+        checkpoint(control)
+    }
+
     pub fn schema(&self) -> &'schema ModelSchema {
         self.schema
     }

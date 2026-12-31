@@ -5,11 +5,11 @@
 | Tema | Decisão |
 |---|---|
 | Tipo de domínio | `model Produto:`, em vez de record; campos com tipo prefixado, como `int id` e `text nome`. |
-| Import | `use estoque`. Visibilidade interna por padrão e pub explícito já foram planejados no F4a; resolução de projetos ainda requer gate. |
+| Import | `use estoque`, arquivo local `estoque.abs`, `pub fn` para exportação, `estoque.consultar(...)` para chamada; autor aprovou explicitamente as três formas. Sem import remoto ou execução automática. |
 | Lista | `list int numeros = [10, 20, 30]`, `list text nomes = ["Ana", "Pedro"]`, futuramente `list Produto produtos = []`. |
 | Compatibilidade | Preservar `int numeros = []` e lista inferida `numeros = [1, 2]`. Novo prefixo `list int` também nas assinaturas. |
-| Ausência | Palavra-chave `optional`, não option. Representa valor que pode estar ausente, não operação de busca. |
-| Sucesso/falha | Palavra-chave `result`, não outcome, output ou reslt (grafia confirmada pelo autor). |
+| Ausência | `optional text telefone = none` ou `optional text telefone = "123"`; `has(telefone)` e `value(telefone)`; erro controlado ao extrair ausente. Autor aprovou. |
+| Sucesso/falha | `result int text resposta = ok(10)` ou `result int text resposta = err("Sem estoque")`; tipos sucesso, erro; `is_ok`, `value`, `error`. Autor aprovou. |
 | Construção de model | Opção C aprovada: `Produto produto:` seguido de campos nomeados indentados, um por linha (`id: 1`, `nome: "Notebook"`), sem igual, parênteses, chaves ou vírgulas delimitadoras do bloco. Acesso por ponto; campos inicialmente imutáveis. |
 
 Os conceitos discutidos são distintos: um model define o formato de um
@@ -55,11 +55,11 @@ A fronteira HTTP permanece escalar e não recebe nova autoridade.
   construção em posição de expressão, cópia e eventual reatribuição.
   [Construção local por indentação](F6D_1_MODEL_INSTANCES.md) tem recorte
   próprio; nenhuma forma alternativa de construção foi aprovada.
-- Forma de construção e inspeção de optional/result (valor ausente,
-  sucesso, erro, análise exaustiva), sua composição com listas/models,
-  anotações de result com dois tipos, sem tratamento implícito de falhas.
-- Regras precisas de módulo/import (manifesto, visibilidade e resolução
-  no projeto, ciclos, nomes e imports sem efeitos implícitos).
+- Optional/result: sintaxe local homologada acima; composição nativa com
+  listas/models, campos, parâmetros e retornos inteiros e demais formas de
+  construção/propagação ainda não implementadas.
+- Módulos: superfície homologada acima; integração de filesystem/CLI,
+  manifesto e gates de produção ainda abertos.
 - Contratos e JSON compostos públicos, política de estado em memória,
   bindings HTTP e gate de segurança.
 

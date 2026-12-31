@@ -277,6 +277,11 @@ where
                 }
                 return Ok(true);
             }
+            CheckedStmtKind::WrapperBinding(binding) => {
+                if let Some((_, value)) = &binding.payload {
+                    self.expression(value, condition)?;
+                }
+            }
             CheckedStmtKind::ModelBinding(binding) => {
                 for field in &binding.fields {
                     self.expression(&field.value, condition)?;
@@ -419,7 +424,8 @@ where
             | CheckedExprKind::Float(_)
             | CheckedExprKind::Text(_)
             | CheckedExprKind::Bool(_)
-            | CheckedExprKind::Variable(_) => {}
+            | CheckedExprKind::Variable(_)
+            | CheckedExprKind::GuardedSlot(_) => {}
             CheckedExprKind::Interpolated(parts) => {
                 for part in parts {
                     if let TextPart::Value(value) = part {

@@ -161,6 +161,25 @@ pub struct Parameter {
     pub annotation: Option<TypeAnnotation>,
 }
 
+/// Explicit local optional/result scalar payloads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WrapperType {
+    Optional(ScalarType),
+    Result {
+        success: ScalarType,
+        failure: ScalarType,
+    },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct WrapperBinding<T> {
+    pub kind: WrapperType,
+    pub name: String,
+    pub name_span: Span,
+    pub active: bool,
+    pub payload: Option<T>,
+}
+
 /// A named, top-level data schema; declaring it does not create a value.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ModelDecl {
@@ -256,9 +275,12 @@ pub enum StmtKind {
         name_span: Span,
         prompt: Option<Box<Expr>>,
     },
+    WrapperBinding(Box<WrapperBinding<Expr>>),
+    Use(String),
     Model(Box<ModelDecl>),
     ModelBinding(Box<ModelBinding<Expr>>),
     Function(Box<FunctionDecl>),
+    PublicFunction(Box<FunctionDecl>),
     Return(Option<Box<Expr>>),
     ImplicitReturn(Box<Expr>),
 

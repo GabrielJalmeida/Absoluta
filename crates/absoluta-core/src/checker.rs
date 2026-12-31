@@ -244,7 +244,15 @@ pub struct CheckedModelField {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub struct CheckedWrapperBinding {
+    pub flag: SlotId,
+    pub active: bool,
+    pub payload: Option<(SlotId, CheckedExpr)>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub enum CheckedStmtKind {
+    WrapperBinding(Box<CheckedWrapperBinding>),
     ModelBinding(Box<CheckedModelBinding>),
     Ask {
         slot: SlotId,
@@ -327,6 +335,7 @@ pub enum CheckedExprKind {
         index: Box<CheckedExpr>,
     },
     Variable(SlotId),
+    GuardedSlot(Box<crate::resolve::GuardedSlot>),
 
     Unary {
         op: UnaryOp,
@@ -575,6 +584,42 @@ impl TypeChecker<'_> {
                     ));
                 }
                 CheckedStmtKind::Return(value)
+            }
+            ResolvedStmtKind::WrapperBinding(binding) => {
+                let payload = binding
+                    .payload
+                    .map(|payload| {
+                        let value = self.expression(payload.value)?;
+                        if value.ty != payload.ty || payload.ty.as_scalar().is_none() {
+                            return Err(type_error(
+                                "optional/result payload has incompatible type",
+                                value.span,
+                            ));
+                        }
+                        Ok((payload.slot, value))
+                    })
+                    .transpose()?;
+                if binding.flag.index() != self.slot_types.len() {
+                    return Err(internal_error(
+                        "invalid wrapper flag slot",
+                        Some(statement.span),
+                    ));
+                }
+                self.slot_types.push(Type::Bool);
+                if let Some((slot, value)) = &payload {
+                    if slot.index() != self.slot_types.len() {
+                        return Err(internal_error(
+                            "invalid wrapper payload slot",
+                            Some(statement.span),
+                        ));
+                    }
+                    self.slot_types.push(value.ty);
+                }
+                CheckedStmtKind::WrapperBinding(Box::new(CheckedWrapperBinding {
+                    flag: binding.flag,
+                    active: binding.active,
+                    payload,
+                }))
             }
             ResolvedStmtKind::ModelBinding(binding) => self.check_model_binding(*binding)?,
             ResolvedStmtKind::Assignment {
@@ -1306,6 +1351,19 @@ impl TypeChecker<'_> {
                 return self.check_operator_chain(ResolvedExpr { kind, span });
             }
 
+            ResolvedExprKind::GuardedSlot(guard) => {
+                if guard.ty.as_scalar().is_none() || self.slot_type(guard.flag, span)? != Type::Bool
+                {
+                    return Err(internal_error("invalid wrapper inspection", Some(span)));
+                }
+                if let Some(slot) = guard.payload
+                    && self.slot_type(slot, span)? != guard.ty
+                {
+                    return Err(internal_error("invalid wrapper payload", Some(span)));
+                }
+                let ty = guard.ty;
+                (CheckedExprKind::GuardedSlot(guard), ty)
+            }
             ResolvedExprKind::Variable(slot) => {
                 let ty = self.slot_type(slot, span)?;
 
