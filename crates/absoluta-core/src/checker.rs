@@ -336,7 +336,10 @@ pub enum CheckedExprKind {
     },
     Variable(SlotId),
     GuardedSlot(Box<crate::resolve::GuardedSlot>),
-    ModelField { slot: SlotId, position: usize },
+    ModelField {
+        slot: SlotId,
+        position: usize,
+    },
 
     Unary {
         op: UnaryOp,
@@ -833,7 +836,8 @@ impl TypeChecker<'_> {
                 ));
             }
             seen[field.position] = true;
-            let value = self.expression_with_list_context(field.value, field.ty.list_element_type())?;
+            let value =
+                self.expression_with_list_context(field.value, field.ty.list_element_type())?;
             if value.ty != field.ty {
                 return Err(type_error(
                     format!(
@@ -844,7 +848,11 @@ impl TypeChecker<'_> {
                     value.span,
                 ));
             }
-            fields.push(CheckedModelField { position: field.position, name_span: field.name_span, value });
+            fields.push(CheckedModelField {
+                position: field.position,
+                name_span: field.name_span,
+                value,
+            });
         }
         if binding.slot.index() != self.slot_types.len() {
             return Err(internal_error("invalid model slot", None));
@@ -1095,7 +1103,8 @@ impl TypeChecker<'_> {
                 let context = spec
                     .parameters
                     .get(index)
-                    .and_then(|parameter| parameter.types.list_context()).map(Type::from_scalar);
+                    .and_then(|parameter| parameter.types.list_context())
+                    .map(Type::from_scalar);
                 self.expression_with_list_context(argument, context)
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -1315,7 +1324,10 @@ impl TypeChecker<'_> {
                     let item = self.expression(item)?;
                     let element = item.ty;
                     if Type::list_of(element).is_none() {
-                        return Err(type_error("list elements must be scalar or model values", item.span));
+                        return Err(type_error(
+                            "list elements must be scalar or model values",
+                            item.span,
+                        ));
                     }
                     if let Some(expected) = element_type
                         && element != expected
@@ -1338,7 +1350,8 @@ impl TypeChecker<'_> {
 
                 (
                     CheckedExprKind::List(checked_items),
-                    Type::list_of(element_type).ok_or_else(|| type_error("invalid list element type", span))?,
+                    Type::list_of(element_type)
+                        .ok_or_else(|| type_error("invalid list element type", span))?,
                 )
             }
 
@@ -1350,11 +1363,32 @@ impl TypeChecker<'_> {
                 let Type::Model(id) = self.slot_type(access.slot, span)? else {
                     return Err(type_error("field access requires a model", span));
                 };
-                let schema = self.models.get(id).ok_or_else(|| internal_error("missing model schema", Some(span)))?;
-                let position = schema.fields().iter().position(|field| field.name() == access.field)
-                    .ok_or_else(|| Diagnostic::error(DiagnosticCode::UndefinedName,
-                        format!("unknown field '{}' in model '{}'", access.field, schema.name()), Some(access.field_span)))?;
-                (CheckedExprKind::ModelField { slot: access.slot, position }, schema.fields()[position].ty())
+                let schema = self
+                    .models
+                    .get(id)
+                    .ok_or_else(|| internal_error("missing model schema", Some(span)))?;
+                let position = schema
+                    .fields()
+                    .iter()
+                    .position(|field| field.name() == access.field)
+                    .ok_or_else(|| {
+                        Diagnostic::error(
+                            DiagnosticCode::UndefinedName,
+                            format!(
+                                "unknown field '{}' in model '{}'",
+                                access.field,
+                                schema.name()
+                            ),
+                            Some(access.field_span),
+                        )
+                    })?;
+                (
+                    CheckedExprKind::ModelField {
+                        slot: access.slot,
+                        position,
+                    },
+                    schema.fields()[position].ty(),
+                )
             }
             ResolvedExprKind::GuardedSlot(guard) => {
                 if guard.ty.as_scalar().is_none() || self.slot_type(guard.flag, span)? != Type::Bool

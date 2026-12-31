@@ -242,7 +242,10 @@ impl Parser<'_> {
             }
             let annotation = self.signature_annotation(first_type)?;
             if matches!(&annotation, TypeAnnotation::Named { .. }) {
-                return Err(syntax_error("model fields currently require scalar or scalar-list types", first_type.span));
+                return Err(syntax_error(
+                    "model fields currently require scalar or scalar-list types",
+                    first_type.span,
+                ));
             }
             let field = self.expect_token(TokenKind::Identifier, "expected model field name")?;
             fields.push(ModelFieldDecl {

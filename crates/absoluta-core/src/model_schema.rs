@@ -6,11 +6,11 @@ pub const MAX_MODELS: usize = 256;
 pub const MAX_MODEL_FIELDS: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ModelId(usize);
+pub struct ModelId(u16);
 
 impl ModelId {
     pub fn index(self) -> usize {
-        self.0
+        usize::from(self.0)
     }
 }
 
@@ -129,13 +129,23 @@ impl ModelRegistry {
                 ty: match &field.annotation {
                     crate::syntax::TypeAnnotation::Scalar(ty) => Type::from_scalar(*ty),
                     crate::syntax::TypeAnnotation::List(ty) => Type::List(*ty),
-                    crate::syntax::TypeAnnotation::Named { .. } => return Err(Diagnostic::error(
-                        DiagnosticCode::UnsupportedFeature, "nested model fields are not yet supported", Some(field.name_span),
-                    )),
+                    crate::syntax::TypeAnnotation::Named { .. } => {
+                        return Err(Diagnostic::error(
+                            DiagnosticCode::UnsupportedFeature,
+                            "nested model fields are not yet supported",
+                            Some(field.name_span),
+                        ));
+                    }
                 },
             });
         }
-        let id = ModelId(self.schemas.len());
+        let id = ModelId(u16::try_from(self.schemas.len()).map_err(|_| {
+            Diagnostic::error(
+                DiagnosticCode::UnexpectedSyntax,
+                "model declaration limit exceeded",
+                Some(model.name_span),
+            )
+        })?);
         self.schemas.push(ModelSchema {
             id,
             name: name.into(),

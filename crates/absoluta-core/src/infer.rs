@@ -60,7 +60,11 @@ fn domain(ty: Type) -> Domain {
 fn argument_domain(types: ArgumentTypes) -> Domain {
     Type::ALL.into_iter().filter(|ty| types.accepts(*ty)).fold(
         (if types.accepts_table() { TABLE } else { 0 })
-            | (if matches!(types, ArgumentTypes::List | ArgumentTypes::ListOrTable) { MODEL_LIST } else { 0 })
+            | (if matches!(types, ArgumentTypes::List | ArgumentTypes::ListOrTable) {
+                MODEL_LIST
+            } else {
+                0
+            })
             | (if types.accepts(Type::Document) {
                 DOCUMENT
             } else {
@@ -245,7 +249,8 @@ impl Graph {
             let (allowed_left, allowed_right) = match edge.relation {
                 Relation::Equal => (right, left),
                 Relation::Element => (
-                    ((right & SCALAR) << LIST_SHIFT) | if right & MODEL != 0 { MODEL_LIST } else { 0 },
+                    ((right & SCALAR) << LIST_SHIFT)
+                        | if right & MODEL != 0 { MODEL_LIST } else { 0 },
                     ((left & LIST) >> LIST_SHIFT) | if left & MODEL_LIST != 0 { MODEL } else { 0 },
                 ),
             };
@@ -412,8 +417,13 @@ impl Graph {
             ResolvedExprKind::ModelField(access) => {
                 let target = frame.slot(access.slot, span)?;
                 self.require(target, MODEL, span, "field access requires a model")?;
-                let kinds = access.candidates.iter().fold(0, |mask, ty| mask | domain(*ty));
-                if kinds == 0 { return Err(type_error("unknown model field", access.field_span)); }
+                let kinds = access
+                    .candidates
+                    .iter()
+                    .fold(0, |mask, ty| mask | domain(*ty));
+                if kinds == 0 {
+                    return Err(type_error("unknown model field", access.field_span));
+                }
                 self.variable(kinds)
             }
             ResolvedExprKind::GuardedSlot(guard) => {
@@ -571,7 +581,12 @@ impl Graph {
                     self.require(target, MODEL, stmt.span, "model binding requires a model")?;
                     for field in &binding.fields {
                         let value = self.expression(&field.value, frame, functions)?;
-                        self.require(value, domain(field.ty), field.name_span, "model initializer type mismatch")?;
+                        self.require(
+                            value,
+                            domain(field.ty),
+                            field.name_span,
+                            "model initializer type mismatch",
+                        )?;
                     }
                     false
                 }

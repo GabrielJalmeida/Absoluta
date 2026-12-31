@@ -108,8 +108,12 @@ impl ModelListValue {
         Ok(Self { schema, items })
     }
 
-    pub fn schema(&self) -> ModelId { self.schema }
-    pub fn items(&self) -> &[Value] { &self.items }
+    pub fn schema(&self) -> ModelId {
+        self.schema
+    }
+    pub fn items(&self) -> &[Value] {
+        &self.items
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -151,20 +155,38 @@ impl Value {
     }
 
     pub(crate) fn list_position(&self, index: i64, span: Span) -> Result<usize, Diagnostic> {
-        if let Self::List(list) = self { return list.checked_position(index, span); }
+        if let Self::List(list) = self {
+            return list.checked_position(index, span);
+        }
         let items = self.list_items().ok_or_else(|| invalid_operation(span))?;
-        usize::try_from(index).ok().filter(|position| *position < items.len()).ok_or_else(|| Diagnostic::error(
-            DiagnosticCode::IndexOutOfBounds,
-            format!("list index {index} out of bounds for length {}", items.len()),
-            Some(span),
-        ))
+        usize::try_from(index)
+            .ok()
+            .filter(|position| *position < items.len())
+            .ok_or_else(|| {
+                Diagnostic::error(
+                    DiagnosticCode::IndexOutOfBounds,
+                    format!(
+                        "list index {index} out of bounds for length {}",
+                        items.len()
+                    ),
+                    Some(span),
+                )
+            })
     }
 
-    pub(crate) fn list_replace(&mut self, position: usize, value: Self, span: Span) -> Result<(), Diagnostic> {
+    pub(crate) fn list_replace(
+        &mut self,
+        position: usize,
+        value: Self,
+        span: Span,
+    ) -> Result<(), Diagnostic> {
         match self {
             Self::List(list) => list.replace(position, value, span),
             Self::ModelList(list) if value.ty() == Type::Model(list.schema) => {
-                *list.items.get_mut(position).ok_or_else(|| invalid_operation(span))? = value;
+                *list
+                    .items
+                    .get_mut(position)
+                    .ok_or_else(|| invalid_operation(span))? = value;
                 Ok(())
             }
             _ => Err(invalid_operation(span)),
