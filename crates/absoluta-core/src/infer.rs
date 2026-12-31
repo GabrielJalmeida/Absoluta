@@ -4,7 +4,7 @@
 use std::collections::VecDeque;
 
 use crate::diag::{Diagnostic, DiagnosticCode};
-use crate::intent::ArgumentTypes;
+use crate::intent::{ArgumentTypes, Builtin, BuiltinResult};
 use crate::resolve::{
     AssignmentKind, ResolvedExpr, ResolvedExprKind, ResolvedProgram, ResolvedStmt,
     ResolvedStmtKind, SlotId,
@@ -62,6 +62,11 @@ fn domain(ty: Type) -> Domain {
 fn argument_domain(types: ArgumentTypes) -> Domain {
     Type::ALL.into_iter().filter(|ty| types.accepts(*ty)).fold(
         (if types.accepts_table() { TABLE } else { 0 })
+            | (if types.accepts_model_list() {
+                MODEL_LIST
+            } else {
+                0
+            })
             | (if types.accepts(Type::Document) {
                 DOCUMENT
             } else {
@@ -482,16 +487,53 @@ impl Graph {
                 if args.len() != spec.parameters.len() {
                     return Err(signature_error(spec.arity_error(), span));
                 }
-                for (argument, parameter) in args.iter().zip(spec.parameters) {
-                    let arg = self.expression(argument, frame, functions)?;
+                if callee.is_list_transition() {
+                    let list = self.expression(&args[0], frame, functions)?;
                     self.require(
-                        arg,
-                        argument_domain(parameter.types),
-                        argument.span,
-                        parameter.diagnostic,
+                        list,
+                        LIST | MODEL_LIST,
+                        args[0].span,
+                        spec.parameters[0].diagnostic,
                     )?;
+                    match callee {
+                        Builtin::Append => {
+                            let item = self.expression(&args[1], frame, functions)?;
+                            self.element(list, item, args[1].span);
+                        }
+                        Builtin::Replace => {
+                            let index = self.expression(&args[1], frame, functions)?;
+                            self.require(index, INT, args[1].span, spec.parameters[1].diagnostic)?;
+                            let item = self.expression(&args[2], frame, functions)?;
+                            self.element(list, item, args[2].span);
+                        }
+                        Builtin::Remove => {
+                            let index = self.expression(&args[1], frame, functions)?;
+                            self.require(index, INT, args[1].span, spec.parameters[1].diagnostic)?;
+                        }
+                        _ => unreachable!(),
+                    }
+                    list
+                } else {
+                    for (argument, parameter) in args.iter().zip(spec.parameters) {
+                        let arg = self.expression(argument, frame, functions)?;
+                        self.require(
+                            arg,
+                            argument_domain(parameter.types),
+                            argument.span,
+                            parameter.diagnostic,
+                        )?;
+                    }
+                    match spec.result {
+                        BuiltinResult::Exact(result) => self.variable(domain(result)),
+                        BuiltinResult::FirstArgument => {
+                            return Err(Diagnostic::error(
+                                DiagnosticCode::InternalError,
+                                "invalid polymorphic builtin inference",
+                                Some(span),
+                            ));
+                        }
+                    }
                 }
-                self.variable(domain(spec.result))
             }
             ResolvedExprKind::FunctionCall { callee, args } => {
                 let function = functions.get(callee.index()).ok_or_else(|| {

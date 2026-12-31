@@ -1,7 +1,7 @@
 use crate::diag::{Diagnostic, DiagnosticCode};
 use crate::float::FiniteFloat;
 use crate::infer::{Signature, infer_signatures};
-use crate::intent::Builtin;
+use crate::intent::{ArgumentTypes, Builtin, BuiltinResult};
 use crate::lower::{LoweredExpr, LoweredExprKind};
 use crate::resolve::{
     AssignmentKind, FunctionId, ResolvedClassify, ResolvedExpr, ResolvedExprKind, ResolvedProgram,
@@ -963,11 +963,15 @@ impl TypeChecker<'_> {
         } else {
             Type::Model(binding.model)
         };
-        if !matches!(
+        let supported = matches!(
             &value.kind,
             CheckedExprKind::FunctionCall { .. } | CheckedExprKind::WrapperAccess(_)
-        ) || value.ty != ty
-        {
+        ) || (binding.list
+            && matches!(
+                &value.kind,
+                CheckedExprKind::Call { callee, .. } if callee.is_list_transition()
+            ));
+        if !supported || value.ty != ty {
             return Err(type_error(
                 "model binding requires a function returning the exact model type",
                 value.span,
@@ -1328,7 +1332,40 @@ impl TypeChecker<'_> {
             }
         }
 
-        Ok((CheckedExprKind::Call { callee, args }, spec.result))
+        let result = match spec.result {
+            BuiltinResult::Exact(result) => result,
+            BuiltinResult::FirstArgument => {
+                let first = args.first().ok_or_else(|| {
+                    internal_error("missing list transition argument", Some(span))
+                })?;
+                let element = first.ty.element_type().ok_or_else(|| {
+                    Diagnostic::error(
+                        DiagnosticCode::InvalidSignature,
+                        spec.parameters[0].diagnostic,
+                        Some(first.span),
+                    )
+                })?;
+                for (argument, parameter) in args.iter().zip(spec.parameters) {
+                    if parameter.types == ArgumentTypes::ElementOfFirstList
+                        && argument.ty != element
+                    {
+                        return Err(Diagnostic::error(
+                            DiagnosticCode::InvalidSignature,
+                            format!(
+                                "{} expects item {}, got {}",
+                                spec.name,
+                                element.as_str(),
+                                argument.ty.as_str()
+                            ),
+                            Some(argument.span),
+                        ));
+                    }
+                }
+                first.ty
+            }
+        };
+
+        Ok((CheckedExprKind::Call { callee, args }, result))
     }
 
     // Pratt parsing can create a long left-associative spine without

@@ -29,6 +29,11 @@ pub enum ArgumentTypes {
     Printable,
     List,
     ListOrTable,
+    /// Scalar or nominal list; tables are not lists for transitions.
+    AnyList,
+    AnyListOrTable,
+    /// Exact element of the first list argument, checked relationally.
+    ElementOfFirstList,
     TextOrTable,
     Exact(Type),
 }
@@ -39,6 +44,9 @@ impl ArgumentTypes {
             Self::Printable => ty.is_printable(),
             Self::List => ty.list_element().is_some(),
             Self::ListOrTable => ty.list_element().is_some() || ty.table_schema().is_some(),
+            Self::AnyList => ty.element_type().is_some(),
+            Self::AnyListOrTable => ty.element_type().is_some() || ty.table_schema().is_some(),
+            Self::ElementOfFirstList => ty.as_scalar().is_some() || matches!(ty, Type::Model(_)),
             Self::TextOrTable => ty == Type::Text || ty.table_schema().is_some(),
             Self::Exact(expected) => ty == expected,
         }
@@ -47,8 +55,16 @@ impl ArgumentTypes {
     pub(crate) fn accepts_table(self) -> bool {
         matches!(
             self,
-            Self::Printable | Self::ListOrTable | Self::TextOrTable | Self::Exact(Type::Table(_))
+            Self::Printable
+                | Self::ListOrTable
+                | Self::AnyListOrTable
+                | Self::TextOrTable
+                | Self::Exact(Type::Table(_))
         )
+    }
+
+    pub(crate) fn accepts_model_list(self) -> bool {
+        matches!(self, Self::AnyList | Self::AnyListOrTable)
     }
 
     /// Only a concrete expected list type can determine the element
@@ -68,10 +84,17 @@ pub struct ParameterSpec {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuiltinResult {
+    Exact(Type),
+    /// Immutable list transitions preserve the first argument's exact type.
+    FirstArgument,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BuiltinSpec {
     pub name: &'static str,
     pub parameters: &'static [ParameterSpec],
-    pub result: Type,
+    pub result: BuiltinResult,
     pub effects: &'static [Effect],
     /// Ordered labels after the first positional argument of a command.
     pub command_options: &'static [&'static str],
@@ -91,11 +114,33 @@ impl BuiltinSpec {
         arguments: impl ExactSizeIterator<Item = Type>,
         result: Type,
     ) -> bool {
-        self.result == result
-            && arguments.len() == self.parameters.len()
-            && arguments
+        let arguments: Vec<Type> = arguments.collect();
+        if arguments.len() != self.parameters.len()
+            || !arguments
+                .iter()
                 .zip(self.parameters)
-                .all(|(argument, parameter)| parameter.types.accepts(argument))
+                .all(|(argument, parameter)| parameter.types.accepts(*argument))
+        {
+            return false;
+        }
+        match self.result {
+            BuiltinResult::Exact(expected) => expected == result,
+            BuiltinResult::FirstArgument => {
+                let Some(first) = arguments.first().copied() else {
+                    return false;
+                };
+                if first != result || first.element_type().is_none() {
+                    return false;
+                }
+                self.parameters
+                    .iter()
+                    .enumerate()
+                    .all(|(index, parameter)| {
+                        parameter.types != ArgumentTypes::ElementOfFirstList
+                            || arguments.get(index).copied() == first.element_type()
+                    })
+            }
+        }
     }
 }
 
@@ -103,6 +148,9 @@ impl BuiltinSpec {
 pub enum Builtin {
     Show,
     Len,
+    Append,
+    Replace,
+    Remove,
     Read,
     Save,
     // A simulated catalog extension, compiled only into Core unit tests.
@@ -116,7 +164,7 @@ static SHOW: BuiltinSpec = BuiltinSpec {
         types: ArgumentTypes::Printable,
         diagnostic: "show expects Int, Float, Text, Bool, a list, a table or an inspected document",
     }],
-    result: Type::Unit,
+    result: BuiltinResult::Exact(Type::Unit),
     effects: &[Effect::ConsoleWrite],
     command_options: &[],
 };
@@ -124,10 +172,65 @@ static SHOW: BuiltinSpec = BuiltinSpec {
 static LEN: BuiltinSpec = BuiltinSpec {
     name: "len",
     parameters: &[ParameterSpec {
-        types: ArgumentTypes::ListOrTable,
+        types: ArgumentTypes::AnyListOrTable,
         diagnostic: "len expects a list or a table",
     }],
-    result: Type::Int,
+    result: BuiltinResult::Exact(Type::Int),
+    effects: &[],
+    command_options: &[],
+};
+
+static APPEND: BuiltinSpec = BuiltinSpec {
+    name: "append",
+    parameters: &[
+        ParameterSpec {
+            types: ArgumentTypes::AnyList,
+            diagnostic: "append expects a list as its first argument",
+        },
+        ParameterSpec {
+            types: ArgumentTypes::ElementOfFirstList,
+            diagnostic: "append expects an item with the exact list element type",
+        },
+    ],
+    result: BuiltinResult::FirstArgument,
+    effects: &[],
+    command_options: &[],
+};
+
+static REPLACE: BuiltinSpec = BuiltinSpec {
+    name: "replace",
+    parameters: &[
+        ParameterSpec {
+            types: ArgumentTypes::AnyList,
+            diagnostic: "replace expects a list as its first argument",
+        },
+        ParameterSpec {
+            types: ArgumentTypes::Exact(Type::Int),
+            diagnostic: "replace expects an Int index",
+        },
+        ParameterSpec {
+            types: ArgumentTypes::ElementOfFirstList,
+            diagnostic: "replace expects an item with the exact list element type",
+        },
+    ],
+    result: BuiltinResult::FirstArgument,
+    effects: &[],
+    command_options: &[],
+};
+
+static REMOVE: BuiltinSpec = BuiltinSpec {
+    name: "remove",
+    parameters: &[
+        ParameterSpec {
+            types: ArgumentTypes::AnyList,
+            diagnostic: "remove expects a list as its first argument",
+        },
+        ParameterSpec {
+            types: ArgumentTypes::Exact(Type::Int),
+            diagnostic: "remove expects an Int index",
+        },
+    ],
+    result: BuiltinResult::FirstArgument,
     effects: &[],
     command_options: &[],
 };
@@ -140,7 +243,7 @@ static READ: BuiltinSpec = BuiltinSpec {
         types: ArgumentTypes::Exact(Type::Text),
         diagnostic: "read expects a Text path",
     }],
-    result: Type::Text,
+    result: BuiltinResult::Exact(Type::Text),
     effects: &[Effect::FileRead],
     command_options: &[],
 };
@@ -157,7 +260,7 @@ static SAVE: BuiltinSpec = BuiltinSpec {
             diagnostic: "save expects a Text destination",
         },
     ],
-    result: Type::Unit,
+    result: BuiltinResult::Exact(Type::Unit),
     effects: &[Effect::FileWriteNew],
     command_options: &["to"],
 };
@@ -175,7 +278,7 @@ static RF06_PROBE: BuiltinSpec = BuiltinSpec {
             diagnostic: "rf06_probe expects Bool as its second argument",
         },
     ],
-    result: Type::Int,
+    result: BuiltinResult::Exact(Type::Int),
     effects: &[],
     command_options: &[],
 };
@@ -185,6 +288,9 @@ static RF06_PROBE: BuiltinSpec = BuiltinSpec {
 pub const BUILTINS: &[Builtin] = &[
     Builtin::Show,
     Builtin::Len,
+    Builtin::Append,
+    Builtin::Replace,
+    Builtin::Remove,
     Builtin::Read,
     Builtin::Save,
     #[cfg(test)]
@@ -203,6 +309,9 @@ impl Builtin {
         match self {
             Self::Show => &SHOW,
             Self::Len => &LEN,
+            Self::Append => &APPEND,
+            Self::Replace => &REPLACE,
+            Self::Remove => &REMOVE,
             Self::Read => &READ,
             Self::Save => &SAVE,
             #[cfg(test)]
@@ -212,6 +321,10 @@ impl Builtin {
 
     pub fn name(self) -> &'static str {
         self.spec().name
+    }
+
+    pub fn is_list_transition(self) -> bool {
+        matches!(self, Self::Append | Self::Replace | Self::Remove)
     }
 }
 

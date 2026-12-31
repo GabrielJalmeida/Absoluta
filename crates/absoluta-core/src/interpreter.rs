@@ -1376,27 +1376,51 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 Value::Unit
             }
 
+            Builtin::Append | Builtin::Replace | Builtin::Remove => {
+                self.list_transition(callee, args, span, depth)?
+            }
             Builtin::Len => {
                 let [argument] = args else {
                     return Err(internal_error("invalid checked len signature", span));
                 };
-                match self.expression(argument, depth)? {
-                    Value::List(list) => {
-                        let length = i64::try_from(list.items().len()).map_err(|_| {
-                            Diagnostic::error(
-                                DiagnosticCode::ArithmeticOverflow,
-                                "list length exceeds Int range",
-                                Some(span),
-                            )
-                        })?;
-                        Value::Int(length)
+                if let Some(length) = self.direct_list_length(argument)? {
+                    let length = i64::try_from(length).map_err(|_| {
+                        Diagnostic::error(
+                            DiagnosticCode::ArithmeticOverflow,
+                            "list length exceeds Int range",
+                            Some(span),
+                        )
+                    })?;
+                    Value::Int(length)
+                } else {
+                    match self.expression(argument, depth)? {
+                        Value::List(list) => {
+                            let length = i64::try_from(list.items().len()).map_err(|_| {
+                                Diagnostic::error(
+                                    DiagnosticCode::ArithmeticOverflow,
+                                    "list length exceeds Int range",
+                                    Some(span),
+                                )
+                            })?;
+                            Value::Int(length)
+                        }
+                        Value::ModelList(list) => {
+                            let length = i64::try_from(list.items().len()).map_err(|_| {
+                                Diagnostic::error(
+                                    DiagnosticCode::ArithmeticOverflow,
+                                    "list length exceeds Int range",
+                                    Some(span),
+                                )
+                            })?;
+                            Value::Int(length)
+                        }
+                        Value::Table(table) => Value::Int(
+                            self.tables
+                                .len(&table.value)
+                                .map_err(|e| table_error(e, span))?,
+                        ),
+                        _ => return Err(internal_error("invalid checked len argument", span)),
                     }
-                    Value::Table(table) => Value::Int(
-                        self.tables
-                            .len(&table.value)
-                            .map_err(|e| table_error(e, span))?,
-                    ),
-                    _ => return Err(internal_error("invalid checked len argument", span)),
                 }
             }
             #[cfg(test)]
@@ -1412,6 +1436,155 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 Value::Int(if enabled { number } else { 0 })
             }
         })
+    }
+
+    fn direct_list_length(&mut self, argument: &CheckedExpr) -> Result<Option<usize>, Diagnostic> {
+        let value = match &argument.kind {
+            CheckedExprKind::Variable(slot) => self
+                .slots
+                .get(slot.index())
+                .and_then(Option::as_ref)
+                .ok_or_else(|| {
+                    internal_error("uninitialized or invalid runtime slot", argument.span)
+                })?,
+            CheckedExprKind::ModelField(projection) => {
+                Self::model_field_ref(&self.slots, projection, argument.span)?
+            }
+            _ => return Ok(None),
+        };
+        let length = match value {
+            Value::List(list) => list.items().len(),
+            Value::ModelList(list) => list.items().len(),
+            _ => return Ok(None),
+        };
+        if value.ty() != argument.ty {
+            return Err(internal_error(
+                "invalid checked len argument type",
+                argument.span,
+            ));
+        }
+        // Preserve the argument node's step without copying the whole list
+        // merely to count it. This is essential for nominal snapshots.
+        self.step(argument.span)?;
+        Ok(Some(length))
+    }
+
+    #[inline(never)]
+    fn list_transition(
+        &mut self,
+        callee: Builtin,
+        args: &[CheckedExpr],
+        span: Span,
+        depth: usize,
+    ) -> Result<Value, Diagnostic> {
+        let Some(list_argument) = args.first() else {
+            return Err(internal_error("invalid checked list transition", span));
+        };
+        // Evaluating a variable materializes an owned copy through the
+        // existing ledger. Transforming that owned value therefore cannot
+        // mutate or alias the caller's list.
+        let list = self.expression(list_argument, depth)?;
+        let (element_type, mut items, nominal_schema) = match list {
+            Value::List(list) => {
+                let element = Type::from_scalar(list.element_type());
+                (element, list.into_items(), None)
+            }
+            Value::ModelList(list) => {
+                let schema = list.schema();
+                (Type::Model(schema), (*list).into_items(), Some(schema))
+            }
+            _ => {
+                return Err(internal_error(
+                    "invalid checked list transition target",
+                    span,
+                ));
+            }
+        };
+
+        match callee {
+            Builtin::Append => {
+                let [_, item_argument] = args else {
+                    return Err(internal_error("invalid checked append signature", span));
+                };
+                if items.len() >= self.limits.max_list_items {
+                    return Err(limit_error("runtime list size limit exceeded", Some(span)));
+                }
+                let item = self.expression(item_argument, depth)?;
+                if item.ty() != element_type {
+                    return Err(internal_error("invalid checked append item", span));
+                }
+                charge(
+                    &mut self.budget.list_items,
+                    1,
+                    "runtime cumulative list budget exceeded",
+                    span,
+                )?;
+                self.step(span)?;
+                items
+                    .try_reserve_exact(1)
+                    .map_err(|_| limit_error("unable to allocate list", Some(span)))?;
+                items.push(item);
+            }
+            Builtin::Replace => {
+                let [_, index_argument, item_argument] = args else {
+                    return Err(internal_error("invalid checked replace signature", span));
+                };
+                let index = self.index_value(index_argument, depth)?;
+                let position = checked_list_position(index, items.len(), index_argument.span)?;
+                let item = self.expression(item_argument, depth)?;
+                if item.ty() != element_type {
+                    return Err(internal_error("invalid checked replace item", span));
+                }
+                self.step(span)?;
+                let old = std::mem::replace(
+                    items
+                        .get_mut(position)
+                        .ok_or_else(|| internal_error("invalid checked replace position", span))?,
+                    item,
+                );
+                self.release_transition_item(old, span)?;
+            }
+            Builtin::Remove => {
+                let [_, index_argument] = args else {
+                    return Err(internal_error("invalid checked remove signature", span));
+                };
+                let index = self.index_value(index_argument, depth)?;
+                let position = checked_list_position(index, items.len(), index_argument.span)?;
+                let shifted = items.len() - position - 1;
+                charge(
+                    &mut self.budget.steps,
+                    shifted,
+                    "runtime execution step limit exceeded",
+                    span,
+                )?;
+                self.control.checkpoint(span)?;
+                let old = items.remove(position);
+                self.release_transition_item(old, span)?;
+            }
+            _ => return Err(internal_error("invalid list transition", span)),
+        }
+
+        self.control.checkpoint(span)?;
+        match nominal_schema {
+            Some(schema) => Ok(Value::ModelList(Box::new(RuntimeModelList::new(
+                schema, items, span,
+            )?))),
+            None => {
+                let scalar = element_type.as_scalar().ok_or_else(|| {
+                    internal_error("invalid scalar list transition element", span)
+                })?;
+                Ok(Value::List(ListValue::new(scalar, items, span)?))
+            }
+        }
+    }
+
+    fn release_transition_item(&mut self, value: Value, span: Span) -> Result<(), Diagnostic> {
+        match value {
+            Value::Model(_) | Value::ModelList(_) | Value::Wrapper(_) => {
+                self.release_nominal(value, span)
+            }
+            _ => Ok(()),
+        }
     }
 
     fn file_call(
@@ -2565,6 +2738,19 @@ fn render_list(list: &ListValue, max_bytes: usize, span: Span) -> Result<String,
 
     append_output(&mut output, "]", max_bytes, span)?;
     Ok(output)
+}
+
+fn checked_list_position(index: i64, length: usize, span: Span) -> Result<usize, Diagnostic> {
+    usize::try_from(index)
+        .ok()
+        .filter(|position| *position < length)
+        .ok_or_else(|| {
+            Diagnostic::error(
+                DiagnosticCode::IndexOutOfBounds,
+                format!("list index {index} out of bounds for length {length}"),
+                Some(span),
+            )
+        })
 }
 
 fn allocate_list(

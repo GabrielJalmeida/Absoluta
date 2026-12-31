@@ -62,7 +62,8 @@ pub use float::FiniteFloat;
 pub use host::CapabilitySet;
 pub use input::InputError;
 pub use intent::{
-    ArgumentTypes, BUILTINS, Builtin, BuiltinSpec, Effect, ParameterSpec, ask_effects,
+    ArgumentTypes, BUILTINS, Builtin, BuiltinResult, BuiltinSpec, Effect, ParameterSpec,
+    ask_effects,
 };
 pub use interpreter::{RuntimeHost, RuntimeLimits, run_program, run_program_with_capabilities};
 pub use lexer::lex;

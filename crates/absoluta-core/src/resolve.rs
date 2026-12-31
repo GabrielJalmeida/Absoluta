@@ -1313,10 +1313,15 @@ impl<'a> Resolver<'a> {
             })?
             .id();
         let value = self.expression(binding.value)?;
-        if !matches!(
+        let supported = matches!(
             &value.kind,
             ResolvedExprKind::FunctionCall { .. } | ResolvedExprKind::WrapperAccess(_)
-        ) {
+        ) || (binding.list
+            && matches!(
+                &value.kind,
+                ResolvedExprKind::Call { callee, .. } if callee.is_list_transition()
+            ));
+        if !supported {
             return Err(Diagnostic::error(
                 DiagnosticCode::UnsupportedFeature,
                 "model binding with '=' requires a function returning an existing model",
