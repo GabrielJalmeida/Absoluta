@@ -1,4 +1,4 @@
-//! Opt-in host-only readiness bridge. It owns the checked domain gateway
+//! Opt-in host-only readiness and snapshot bridge. It owns the checked domain gateway
 //! and the same supervised worker port as the isolated PostgreSQL proof.
 //! No HTTP listener, business dispatch, persisted state or database driver
 //! is exposed by this bridge.
@@ -8,9 +8,11 @@ pub use product_mapping::{MappingError, ProductMapper};
 
 use std::time::Instant;
 
+use absoluta_core::RuntimeLimits;
 use absoluta_core::backend_control::{CancellationToken, ControlExit};
+use absoluta_core::backend_domain::DomainValue;
 use absoluta_postgres_port::{
-    CheckOutcome, ConnectionPort, FixtureConfig, FixtureScope, PortCounters,
+    CheckOutcome, ConnectionPort, FixtureConfig, FixtureScope, PortCounters, ReadError,
 };
 
 use crate::domain::DomainGateway;
@@ -23,6 +25,30 @@ pub enum ProbeOutcome {
     Control(ControlExit),
     Connection(CheckOutcome),
     Gateway(DispatchError),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProductReadError {
+    NotReady,
+    Control(ControlExit),
+    Connection(ReadError),
+    Mapping(MappingError),
+    Gateway(DispatchError),
+}
+
+fn read_connection_error(error: ReadError) -> ProductReadError {
+    match error {
+        ReadError::Connection(CheckOutcome::Cancelled) => ProductReadError::Control(ControlExit::Cancelled),
+        ReadError::Connection(CheckOutcome::DeadlineExceeded) => ProductReadError::Control(ControlExit::DeadlineExceeded),
+        _ => ProductReadError::Connection(error),
+    }
+}
+
+fn read_mapping_error(error: MappingError) -> ProductReadError {
+    match error {
+        MappingError::Control(exit) => ProductReadError::Control(exit),
+        _ => ProductReadError::Mapping(error),
+    }
 }
 
 /// Owns a single fixed scope and configuration for its entire lifetime.
@@ -58,6 +84,36 @@ impl<'a> PostgresProbeGateway<'a> {
                 .snapshot_kind()
                 .ok_or(MappingError::IncompatibleSchema)?,
         )
+    }
+
+    /// Read-only fixture snapshot from the real worker, revalidated against
+    /// the exact checked Produto schema. The same deadline and cancellation
+    /// token govern worker and mapping. No cached success or state publication.
+    pub fn read_product_snapshot(
+        &mut self,
+        runtime: RuntimeLimits,
+        token: &CancellationToken,
+        deadline: Instant,
+    ) -> Result<DomainValue<'a>, ProductReadError> {
+        if self.gateway.lifecycle() != Lifecycle::Ready {
+            return Err(ProductReadError::NotReady);
+        }
+        if self.port.occupied() {
+            return Err(ProductReadError::Connection(ReadError::Connection(CheckOutcome::CleanupUnconfirmed)));
+        }
+        checkpoint(token, deadline).map_err(|error| match error {
+            DispatchError::Control(exit) => ProductReadError::Control(exit),
+            _ => ProductReadError::Gateway(error),
+        })?;
+        let mapper = self.product_mapper().map_err(read_mapping_error)?;
+        let rows = self.port.read_with_cancel(
+            &self.config,
+            self.scope,
+            ProductMapper::limits(runtime),
+            deadline,
+            || token.is_cancelled(),
+        ).map_err(read_connection_error)?;
+        mapper.decode_rows(rows, runtime, token, deadline).map_err(read_mapping_error)
     }
 
     pub fn lifecycle(&self) -> Lifecycle {
@@ -116,7 +172,7 @@ impl<'a> PostgresProbeGateway<'a> {
         self.port.recover()
     }
 
-    /// Draining forbids all subsequent readiness checks.
+    /// Draining forbids all subsequent readiness checks and snapshot reads.
     pub fn begin_drain(&mut self) {
         self.gateway.begin_drain();
     }
