@@ -1,5 +1,7 @@
 # ABSOLUTA — Estado de desenvolvimento
 
+**Checkpoint F6d.6c1 (31/12/2026):** [campos compostos finitos](backend/F6D_6C1_COMPOSITE_FIELDS.md): autor aprovou campo model, `list` de model, optional de escalar/model/lista e leitura encadeada somente leitura, sem recursão, sem `optional optional`, sem `list list`, sem `result` em campo e sem construção parentizada. Cópia profunda sem aliasing e ledger preservados. Backend/codec/contrato composto e erro nominal em `result` seguem em subfatias da decisão C. F6d continua aberta; site da documentação intocado.
+
 **Checkpoint F6d.6b (31/12/2026):** [cópia e reatribuição por valor](backend/F6D_6B_VALUE_COPY_REASSIGNMENT.md): autor aprovou `Produto copia = caderno`, `list Produto outra_lista = produtos` e reatribuição do valor inteiro sem aliasing e sem `.copy()`. Tipo nominal exato, campos imutáveis, parâmetro local, variável de iteração somente leitura, igualdade estrutural fora e custo no ledger. F6d continua aberta; site da documentação intocado.
 
 **Checkpoint F6d.6a (31/12/2026):** [construção de model em bloco indentado](backend/F6D_6A_MODEL_BLOCK_CONSTRUCTION.md): autor aprovou somente `return Produto:` e `produtos.add Produto:`, mantendo a construção indentada com nome como forma principal e rejeitando construção parentizada ou escondida em outros contextos. Campos, identidade nominal, ordem/efeitos dos inicializadores, limites/ledger e capacidade do `add` reutilizam a semântica existente. F6d continua aberta; site da documentação intocado.

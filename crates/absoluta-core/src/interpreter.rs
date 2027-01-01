@@ -3,12 +3,13 @@ use crate::backend_usage::{BudgetCounter, BudgetLedger, InvocationUsage};
 use crate::checker::{
     CheckedExpr, CheckedExprKind, CheckedFunction, CheckedProgram, CheckedStmt, CheckedStmtKind,
 };
+use crate::checker::{CheckedModelProjection, CheckedWrapperAccess};
 use crate::diag::{Diagnostic, DiagnosticCode};
 pub use crate::host::RuntimeHost;
 use crate::host::{AuthorizedHost, CapabilitySet};
 use crate::input::parse_input;
 use crate::intent::Builtin;
-use crate::resolve::{AssignmentKind, FunctionId, ModelProjection, SlotId};
+use crate::resolve::{AssignmentKind, FunctionId, SlotId};
 use crate::source::Span;
 use crate::syntax::{BinaryOp, DocumentView, ListActionKind, ScalarType, TextPart};
 use crate::table::{
@@ -825,72 +826,89 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         depth: usize,
     ) -> Result<Flow, Diagnostic> {
         self.step(iterable.span)?;
-        let CheckedExprKind::Variable(source) = &iterable.kind else {
-            return Err(internal_error(
-                "model list iteration requires a binding",
-                iterable.span,
-            ));
-        };
-        let length = match self.slots.get(source.index()).and_then(Option::as_ref) {
-            Some(Value::ModelList(list)) if iterable.ty == Type::ModelList(list.schema()) => {
-                list.items().len()
+        // Borrowed path for a binding/field: copy each visited item only.
+        if let Some(Value::ModelList(list)) = Self::expr_ref(&self.slots, iterable) {
+            if iterable.ty != Type::ModelList(list.schema()) {
+                return Err(internal_error("invalid model list iterable", iterable.span));
             }
-            _ => return Err(internal_error("invalid model list iterable", iterable.span)),
-        };
-        for position in 0..length {
-            self.step(span)?;
-            let item = {
-                let Some(Value::ModelList(list)) =
-                    self.slots.get(source.index()).and_then(Option::as_ref)
-                else {
-                    return Err(internal_error("missing model list iterable", iterable.span));
+            let length = list.items().len();
+            for position in 0..length {
+                self.step(span)?;
+                let item = {
+                    let Some(Value::ModelList(list)) = Self::expr_ref(&self.slots, iterable) else {
+                        return Err(internal_error("missing model list iterable", iterable.span));
+                    };
+                    let item = list.items().get(position).ok_or_else(|| {
+                        internal_error("invalid model list position", iterable.span)
+                    })?;
+                    Self::copy_value(
+                        item,
+                        self.limits,
+                        &mut self.budget,
+                        &mut self.tables,
+                        &mut self.control,
+                        iterable.span,
+                    )?
                 };
-                let item = list
-                    .items()
-                    .get(position)
-                    .ok_or_else(|| internal_error("invalid model list position", iterable.span))?;
-                if iterable.ty != Type::ModelList(list.schema())
-                    || item.ty() != Type::Model(list.schema())
-                {
-                    return Err(internal_error("invalid model list item", iterable.span));
+                let flow = self.iterate_model_item(slot, name_span, item, body, span, depth)?;
+                if matches!(&flow, Flow::Return(_)) {
+                    return Ok(flow);
                 }
-                Self::copy_value(
-                    item,
-                    self.limits,
-                    &mut self.budget,
-                    &mut self.tables,
-                    &mut self.control,
-                    iterable.span,
-                )?
-            };
-            let current = self
-                .slots
-                .get_mut(slot.index())
-                .ok_or_else(|| internal_error("invalid iteration slot", name_span))?;
-            if current.is_some() {
-                return Err(internal_error(
-                    "iteration slot already initialized",
-                    name_span,
-                ));
             }
-            *current = Some(item);
-            let flow = self.block(body, depth)?;
-            let current = self
-                .slots
-                .get_mut(slot.index())
-                .ok_or_else(|| internal_error("invalid iteration slot", name_span))?;
-            let Some(Value::Model(model)) = current.take() else {
-                return Err(internal_error("missing model iteration item", name_span));
-            };
-            for field in (*model).into_fields() {
-                self.control.checkpoint(span)?;
-                drop(field);
-            }
+            return Ok(Flow::Continue);
+        }
+        let value = self.expression(iterable, depth)?;
+        let Value::ModelList(list) = value else {
+            return Err(internal_error("invalid model list iterable", iterable.span));
+        };
+        if iterable.ty != Type::ModelList(list.schema()) {
+            return Err(internal_error("invalid model list iterable", iterable.span));
+        }
+        let mut items = (*list).into_items().into_iter();
+        while let Some(item) = items.next() {
+            self.step(span)?;
+            let flow = self.iterate_model_item(slot, name_span, item, body, span, depth)?;
             if matches!(&flow, Flow::Return(_)) {
+                for other in items {
+                    self.control.checkpoint(span)?;
+                    self.release_nominal(other, span)?;
+                }
                 return Ok(flow);
             }
         }
         Ok(Flow::Continue)
+    }
+
+    fn iterate_model_item(
+        &mut self,
+        slot: SlotId,
+        name_span: Span,
+        item: Value,
+        body: &[CheckedStmt],
+        span: Span,
+        depth: usize,
+    ) -> Result<Flow, Diagnostic> {
+        let current = self
+            .slots
+            .get_mut(slot.index())
+            .ok_or_else(|| internal_error("invalid iteration slot", name_span))?;
+        if current.is_some() {
+            return Err(internal_error(
+                "iteration slot already initialized",
+                name_span,
+            ));
+        }
+        *current = Some(item);
+        let flow = self.block(body, depth)?;
+        let current = self
+            .slots
+            .get_mut(slot.index())
+            .ok_or_else(|| internal_error("invalid iteration slot", name_span))?;
+        let Some(value) = current.take() else {
+            return Err(internal_error("missing model iteration item", name_span));
+        };
+        self.release_nominal(value, span)?;
+        Ok(flow)
     }
 
     /// Evaluate once in source order under the same ledger as scalar/list assignments.
@@ -1218,11 +1236,37 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
 
             CheckedExprKind::Index { target, index } => self.read_index(target, index, depth)?,
 
-            CheckedExprKind::ModelField(projection) => self.read_model_field(projection, span)?,
+            CheckedExprKind::ModelField(projection) => {
+                self.read_model_field(projection, span, depth)?
+            }
             CheckedExprKind::ModelConstruction(construction) => {
                 self.construct_model(construction.model, &construction.fields, span, depth)?
             }
-            CheckedExprKind::WrapperAccess(access) => self.read_wrapper(access, span)?,
+            CheckedExprKind::WrapperAccess(access) => self.read_wrapper(access, span, depth)?,
+            CheckedExprKind::OptionalValue { kind, value } => {
+                let payload = value
+                    .as_ref()
+                    .map(|value| self.expression(value, depth))
+                    .transpose()?;
+                Value::Wrapper(Box::new(RuntimeWrapper::new(
+                    *kind,
+                    payload.is_some(),
+                    payload,
+                    span,
+                )?))
+            }
+            CheckedExprKind::ModelListLiteral { model, items } => {
+                let mut values = allocate_list(
+                    items.len(),
+                    self.limits.max_list_items,
+                    &mut self.budget.list_items,
+                    span,
+                )?;
+                for item in items {
+                    values.push(self.expression(item, depth)?);
+                }
+                Value::ModelList(Box::new(RuntimeModelList::new(*model, values, span)?))
+            }
             CheckedExprKind::GuardedSlot(guard) => {
                 let Value::Bool(active) = self.read_slot(guard.flag, span)? else {
                     return Err(internal_error("invalid wrapper flag", span));
@@ -1456,18 +1500,8 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
     }
 
     fn direct_list_length(&mut self, argument: &CheckedExpr) -> Result<Option<usize>, Diagnostic> {
-        let value = match &argument.kind {
-            CheckedExprKind::Variable(slot) => self
-                .slots
-                .get(slot.index())
-                .and_then(Option::as_ref)
-                .ok_or_else(|| {
-                    internal_error("uninitialized or invalid runtime slot", argument.span)
-                })?,
-            CheckedExprKind::ModelField(projection) => {
-                Self::model_field_ref(&self.slots, projection, argument.span)?
-            }
-            _ => return Ok(None),
+        let Some(value) = Self::expr_ref(&self.slots, argument) else {
+            return Ok(None);
         };
         let length = match value {
             Value::List(list) => list.items().len(),
@@ -1480,8 +1514,6 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 argument.span,
             ));
         }
-        // Preserve the argument node's step without copying the whole list
-        // merely to count it. This is essential for nominal snapshots.
         self.step(argument.span)?;
         Ok(Some(length))
     }
@@ -2017,6 +2049,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 ty,
                 Type::Model(_)
                     | Type::ModelList(_)
+                    | Type::OptionalScalar(_)
                     | Type::OptionalModel(_)
                     | Type::OptionalModelList(_)
                     | Type::ResultModel(_)
@@ -2040,30 +2073,28 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             Value::Model(model) => {
                 for field in (*model).into_fields() {
                     self.control.checkpoint(span)?;
-                    drop(field);
+                    match field {
+                        Value::Model(_) | Value::ModelList(_) | Value::Wrapper(_) => {
+                            self.release_nominal(field, span)?
+                        }
+                        _ => drop(field),
+                    }
                 }
             }
             Value::ModelList(list) => {
                 for item in (*list).into_items() {
                     self.control.checkpoint(span)?;
-                    let Value::Model(model) = item else {
-                        return Err(internal_error("invalid model list item", span));
-                    };
-                    for field in (*model).into_fields() {
-                        self.control.checkpoint(span)?;
-                        drop(field);
-                    }
+                    self.release_nominal(item, span)?;
                 }
             }
             Value::Wrapper(wrapper) => {
                 if let Some(payload) = wrapper.into_payload() {
                     self.control.checkpoint(span)?;
                     match payload {
-                        Value::Model(_) | Value::ModelList(_) => {
+                        Value::Model(_) | Value::ModelList(_) | Value::Wrapper(_) => {
                             self.release_nominal(payload, span)?
                         }
-                        Value::Text(_) => drop(payload),
-                        _ => return Err(internal_error("invalid wrapper cleanup payload", span)),
+                        _ => drop(payload),
                     }
                 }
             }
@@ -2093,15 +2124,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             // copy of the list, including a list held inside an immutable model.
             self.step(target.span)?;
             let numeric = self.index_value(index, depth)?;
-            let value = match &target.kind {
-                CheckedExprKind::Variable(slot) => {
-                    self.slots.get(slot.index()).and_then(Option::as_ref)
-                }
-                CheckedExprKind::ModelField(projection) => {
-                    Some(Self::model_field_ref(&self.slots, projection, target.span)?)
-                }
-                _ => None,
-            };
+            let value = Self::expr_ref(&self.slots, target);
             if let Some(Value::ModelList(list)) = value {
                 let position = list.checked_position(numeric, index.span)?;
                 let item = list
@@ -2216,50 +2239,129 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         Ok(Value::Text(text))
     }
 
+    fn expr_ref<'slot>(
+        slots: &'slot [Option<Value>],
+        expression: &CheckedExpr,
+    ) -> Option<&'slot Value> {
+        match &expression.kind {
+            CheckedExprKind::Variable(slot) => slots.get(slot.index()).and_then(Option::as_ref),
+            CheckedExprKind::ModelField(projection) => {
+                let Value::Model(model) = Self::expr_ref(slots, &projection.target)? else {
+                    return None;
+                };
+                let value = model.field(projection.model, projection.position)?;
+                (value.ty() == projection.ty).then_some(value)
+            }
+            CheckedExprKind::Index { target, index } => {
+                let CheckedExprKind::Integer(position) = index.kind else {
+                    return None;
+                };
+                let position = usize::try_from(position).ok()?;
+                match Self::expr_ref(slots, target)? {
+                    Value::List(list) => list.items().get(position),
+                    Value::ModelList(list) => list.items().get(position),
+                    _ => None,
+                }
+            }
+            CheckedExprKind::WrapperAccess(access)
+                if access.inspection == crate::resolve::WrapperInspection::Success =>
+            {
+                let Value::Wrapper(wrapper) = Self::expr_ref(slots, &access.target)? else {
+                    return None;
+                };
+                if wrapper.kind() != access.kind || !wrapper.active() {
+                    return None;
+                }
+                wrapper.payload()
+            }
+            _ => None,
+        }
+    }
+
     fn model_field_ref<'slot>(
         slots: &'slot [Option<Value>],
-        projection: &ModelProjection,
-        span: Span,
-    ) -> Result<&'slot Value, Diagnostic> {
-        let Some(Value::Model(model)) = slots.get(projection.slot.index()).and_then(Option::as_ref)
-        else {
-            return Err(internal_error("invalid model projection slot", span));
+        projection: &CheckedModelProjection,
+    ) -> Option<&'slot Value> {
+        let Value::Model(model) = Self::expr_ref(slots, &projection.target)? else {
+            return None;
         };
-        let value = model
-            .field(projection.model, projection.position)
-            .ok_or_else(|| internal_error("invalid model projection field", span))?;
+        let value = model.field(projection.model, projection.position)?;
+        (value.ty() == projection.ty).then_some(value)
+    }
+
+    fn read_model_field(
+        &mut self,
+        projection: &CheckedModelProjection,
+        span: Span,
+        depth: usize,
+    ) -> Result<Value, Diagnostic> {
+        if let Some(value) = Self::model_field_ref(&self.slots, projection) {
+            return Self::copy_value(
+                value,
+                self.limits,
+                &mut self.budget,
+                &mut self.tables,
+                &mut self.control,
+                span,
+            );
+        }
+        // Target is a temporary (call/index/construction): evaluate once and
+        // move the field out. The target evaluation already charged its copy.
+        let target = self.expression(&projection.target, depth)?;
+        let Value::Model(model) = target else {
+            return Err(internal_error("invalid model projection target", span));
+        };
+        if model.field(projection.model, projection.position).is_none() {
+            return Err(internal_error("invalid model projection field", span));
+        }
+        let mut fields = (*model).into_fields();
+        let value = fields.swap_remove(projection.position);
+        for other in fields {
+            self.control.checkpoint(span)?;
+            drop(other);
+        }
         if value.ty() != projection.ty {
             return Err(internal_error("invalid model projection type", span));
         }
         Ok(value)
     }
 
-    fn read_model_field(
-        &mut self,
-        projection: &ModelProjection,
-        span: Span,
-    ) -> Result<Value, Diagnostic> {
-        let value = Self::model_field_ref(&self.slots, projection, span)?;
-        Self::copy_value(
-            value,
-            self.limits,
-            &mut self.budget,
-            &mut self.tables,
-            &mut self.control,
-            span,
-        )
-    }
-
     fn read_wrapper(
         &mut self,
-        access: &crate::resolve::WrapperAccess,
+        access: &CheckedWrapperAccess,
         span: Span,
+        depth: usize,
     ) -> Result<Value, Diagnostic> {
         use crate::resolve::WrapperInspection;
-        let Some(Value::Wrapper(wrapper)) =
-            self.slots.get(access.slot.index()).and_then(Option::as_ref)
-        else {
-            return Err(internal_error("invalid wrapper slot", span));
+        if let Some(Value::Wrapper(wrapper)) = Self::expr_ref(&self.slots, &access.target) {
+            if wrapper.kind() != access.kind {
+                return Err(internal_error("invalid wrapper kind", span));
+            }
+            if access.inspection == WrapperInspection::Active {
+                return Ok(Value::Bool(wrapper.active()));
+            }
+            if wrapper.active() != (access.inspection == WrapperInspection::Success) {
+                return Err(Diagnostic::error(
+                    DiagnosticCode::InvalidInput,
+                    "optional/result payload is not available",
+                    Some(span),
+                ));
+            }
+            let payload = wrapper
+                .payload()
+                .ok_or_else(|| internal_error("missing active wrapper payload", span))?;
+            return Self::copy_value(
+                payload,
+                self.limits,
+                &mut self.budget,
+                &mut self.tables,
+                &mut self.control,
+                span,
+            );
+        }
+        let target = self.expression(&access.target, depth)?;
+        let Value::Wrapper(wrapper) = target else {
+            return Err(internal_error("invalid wrapper target", span));
         };
         if wrapper.kind() != access.kind {
             return Err(internal_error("invalid wrapper kind", span));
@@ -2274,17 +2376,9 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 Some(span),
             ));
         }
-        let payload = wrapper
-            .payload()
-            .ok_or_else(|| internal_error("missing active wrapper payload", span))?;
-        Self::copy_value(
-            payload,
-            self.limits,
-            &mut self.budget,
-            &mut self.tables,
-            &mut self.control,
-            span,
-        )
+        wrapper
+            .into_payload()
+            .ok_or_else(|| internal_error("missing active wrapper payload", span))
     }
 
     fn read_slot(&mut self, slot: SlotId, span: Span) -> Result<Value, Diagnostic> {
@@ -2431,11 +2525,6 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                             "runtime execution step limit exceeded while copying model",
                             span,
                         )?;
-                        // The current schema universe contains only scalar and
-                        // scalar-list fields. Do not recursively copy a model.
-                        if field.ty().as_scalar().is_none() && field.ty().list_element().is_none() {
-                            return Err(internal_error("invalid nested model field", span));
-                        }
                         Self::copy_value(field, limits, budget, tables, control, span)
                     },
                     span,

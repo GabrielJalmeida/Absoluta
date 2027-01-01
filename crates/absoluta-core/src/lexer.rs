@@ -118,7 +118,10 @@ pub fn lex(source: &SourceFile) -> Result<Vec<Token>, Diagnostic> {
             // A dot outside a decimal is currently lexical punctuation only
             // between contiguous identifiers. The parser restricts its use.
             '.' if tokens.last().is_some_and(|token| {
-                token.kind == TokenKind::Identifier && token.span.end_byte() == start
+                matches!(
+                    token.kind,
+                    TokenKind::Identifier | TokenKind::RightBracket | TokenKind::RightParen
+                ) && token.span.end_byte() == start
             }) && text
                 .as_bytes()
                 .get(cursor)

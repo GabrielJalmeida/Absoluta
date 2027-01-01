@@ -4,12 +4,14 @@ use crate::table::SchemaId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NominalPayload {
+    Scalar(ScalarType),
     Model(ModelId),
     List(ModelId),
 }
 impl NominalPayload {
     pub fn ty(self) -> Type {
         match self {
+            Self::Scalar(scalar) => Type::from_scalar(scalar),
             Self::Model(id) => Type::Model(id),
             Self::List(id) => Type::ModelList(id),
         }
@@ -25,8 +27,10 @@ pub enum NominalWrapper {
 impl NominalWrapper {
     pub fn ty(self) -> Type {
         match self {
+            Self::Optional(NominalPayload::Scalar(scalar)) => Type::OptionalScalar(scalar),
             Self::Optional(NominalPayload::Model(id)) => Type::OptionalModel(id),
             Self::Optional(NominalPayload::List(id)) => Type::OptionalModelList(id),
+            Self::Result(NominalPayload::Scalar(_)) => Type::Unit,
             Self::Result(NominalPayload::Model(id)) => Type::ResultModel(id),
             Self::Result(NominalPayload::List(id)) => Type::ResultModelList(id),
         }
@@ -51,6 +55,7 @@ pub enum Type {
     Document,
     Model(ModelId),
     ModelList(ModelId),
+    OptionalScalar(ScalarType),
     OptionalModel(ModelId),
     OptionalModelList(ModelId),
     ResultModel(ModelId),
@@ -87,7 +92,9 @@ impl Type {
             Self::Document => "Document",
             Self::Model(_) => "Model",
             Self::ModelList(_) => "List<Model>",
-            Self::OptionalModel(_) | Self::OptionalModelList(_) => "Optional",
+            Self::OptionalScalar(_) | Self::OptionalModel(_) | Self::OptionalModelList(_) => {
+                "Optional"
+            }
             Self::ResultModel(_) | Self::ResultModelList(_) => "Result",
         }
     }
@@ -95,6 +102,9 @@ impl Type {
     /// Keep the checked type tag compact: no nested discriminants in Type.
     pub fn nominal_wrapper(self) -> Option<NominalWrapper> {
         match self {
+            Self::OptionalScalar(scalar) => {
+                Some(NominalWrapper::Optional(NominalPayload::Scalar(scalar)))
+            }
             Self::OptionalModel(id) => Some(NominalWrapper::Optional(NominalPayload::Model(id))),
             Self::OptionalModelList(id) => Some(NominalWrapper::Optional(NominalPayload::List(id))),
             Self::ResultModel(id) => Some(NominalWrapper::Result(NominalPayload::Model(id))),

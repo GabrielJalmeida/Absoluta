@@ -80,13 +80,25 @@ pub struct NamedArgument<T> {
     pub value: T,
 }
 
-/// A local model field read. The target and field are named, not arbitrary expressions.
+/// A read-only model field projection. The target is an expression so
+/// approved composition can be read as `pedido.cliente.nome`.
 #[derive(Debug, PartialEq, Eq)]
-pub struct ModelFieldAccess {
-    pub target: String,
-    pub target_span: Span,
+pub struct ModelFieldAccess<T> {
+    pub target: Box<T>,
     pub field: String,
     pub field_span: Span,
+}
+
+/// Finite field composition approved for domain models. There is no nested
+/// wrapper, list-of-list, result field or recursive type in this surface.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FieldAnnotation {
+    Data(TypeAnnotation),
+    Model { name: String, span: Span },
+    ModelList { name: String, span: Span },
+    OptionalScalar(ScalarType),
+    OptionalModel { name: String, span: Span },
+    OptionalModelList { name: String, span: Span },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -94,7 +106,7 @@ pub enum ExprKind {
     Integer(String),
     Float(String),
     Name(String),
-    ModelField(Box<ModelFieldAccess>),
+    ModelField(Box<ModelFieldAccess<Expr>>),
     /// Indented model construction. The parser creates this only in the two
     /// approved statement positions: `return Produto:` and
     /// `produtos.add Produto:`.
@@ -284,7 +296,7 @@ pub struct ModelListBinding<T> {
 pub struct ModelFieldDecl {
     pub name: String,
     pub name_span: Span,
-    pub annotation: TypeAnnotation,
+    pub annotation: FieldAnnotation,
 }
 
 #[derive(Debug, PartialEq, Eq)]

@@ -1,9 +1,11 @@
 //! Program-local model declarations and nominal identities. Schemas grant no effects.
 
-use crate::{Diagnostic, DiagnosticCode, ModelDecl, ScalarType, Type};
+use crate::syntax::FieldAnnotation;
+use crate::{Diagnostic, DiagnosticCode, ModelDecl, ScalarType, Span, Type};
 
 pub const MAX_MODELS: usize = 256;
 pub const MAX_MODEL_FIELDS: usize = 64;
+pub const MAX_MODEL_DEPTH: usize = 32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModelId(u16);
@@ -17,12 +19,17 @@ impl ModelId {
 #[derive(Debug, PartialEq, Eq)]
 pub struct ModelField {
     name: String,
+    name_span: Span,
     ty: Type,
 }
 
 impl ModelField {
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    pub fn name_span(&self) -> Span {
+        self.name_span
     }
 
     pub fn ty(&self) -> Type {
@@ -75,11 +82,7 @@ impl ModelRegistry {
         self.schemas.iter().find(|schema| schema.name == name)
     }
 
-    pub(crate) fn register(&mut self, model: &ModelDecl) -> Result<(), Diagnostic> {
-        self.register_named(model, &model.name).map(|_| ())
-    }
-
-    pub(crate) fn register_named(
+    pub(crate) fn reserve_named(
         &mut self,
         model: &ModelDecl,
         name: &str,
@@ -114,22 +117,17 @@ impl ModelRegistry {
                 Some(model.name_span),
             ));
         }
-        let mut fields: Vec<ModelField> = Vec::with_capacity(model.fields.len());
+        let mut names: Vec<&str> = Vec::with_capacity(model.fields.len());
         for field in &model.fields {
-            if fields.iter().any(|existing| existing.name == field.name) {
+            if names.contains(&field.name.as_str()) {
                 return Err(Diagnostic::error(
                     DiagnosticCode::NameConflict,
                     format!("duplicate field '{}'", field.name),
                     Some(field.name_span),
                 ));
             }
-            fields.push(ModelField {
-                name: field.name.clone(),
-                // Unlike a legacy variable binding, a model field has exactly one type.
-                ty: Type::from_annotation(field.annotation),
-            });
+            names.push(&field.name);
         }
-        // The bounded registry fits in u16. Do not inflate every scalar Type.
         let id = ModelId(u16::try_from(self.schemas.len()).map_err(|_| {
             Diagnostic::error(
                 DiagnosticCode::InternalError,
@@ -140,8 +138,110 @@ impl ModelRegistry {
         self.schemas.push(ModelSchema {
             id,
             name: name.into(),
-            fields,
+            fields: Vec::new(),
         });
         Ok(id)
+    }
+
+    pub(crate) fn set_fields(
+        &mut self,
+        id: ModelId,
+        model: &ModelDecl,
+        mut resolve: impl FnMut(&FieldAnnotation) -> Result<Type, Diagnostic>,
+    ) -> Result<(), Diagnostic> {
+        let mut fields = Vec::with_capacity(model.fields.len());
+        for field in &model.fields {
+            fields.push(ModelField {
+                name: field.name.clone(),
+                name_span: field.name_span,
+                ty: resolve(&field.annotation)?,
+            });
+        }
+        let schema = self.schemas.get_mut(id.index()).ok_or_else(|| {
+            Diagnostic::error(
+                DiagnosticCode::InternalError,
+                "missing reserved model schema",
+                Some(model.name_span),
+            )
+        })?;
+        schema.fields = fields;
+        Ok(())
+    }
+
+    pub(crate) fn validate_composition(&self) -> Result<(), Diagnostic> {
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum State {
+            Visiting,
+            Done(usize),
+        }
+        fn referenced(ty: Type) -> Option<ModelId> {
+            match ty {
+                Type::Model(id)
+                | Type::ModelList(id)
+                | Type::OptionalModel(id)
+                | Type::OptionalModelList(id) => Some(id),
+                _ => None,
+            }
+        }
+        fn visit(
+            registry: &ModelRegistry,
+            id: ModelId,
+            states: &mut [Option<State>],
+            depth: usize,
+        ) -> Result<usize, Diagnostic> {
+            if depth > MAX_MODEL_DEPTH {
+                return Err(Diagnostic::error(
+                    DiagnosticCode::UnexpectedSyntax,
+                    "model composition depth limit exceeded",
+                    registry
+                        .get(id)
+                        .and_then(|schema| schema.fields.first())
+                        .map(|field| field.name_span),
+                ));
+            }
+            match states[id.index()] {
+                Some(State::Visiting) => {
+                    return Err(Diagnostic::error(
+                        DiagnosticCode::UnexpectedSyntax,
+                        "recursive model composition is not supported",
+                        registry
+                            .get(id)
+                            .and_then(|schema| schema.fields.first())
+                            .map(|field| field.name_span),
+                    ));
+                }
+                Some(State::Done(height)) => {
+                    if depth + height - 1 > MAX_MODEL_DEPTH {
+                        return Err(Diagnostic::error(
+                            DiagnosticCode::UnexpectedSyntax,
+                            "model composition depth limit exceeded",
+                            registry
+                                .get(id)
+                                .and_then(|schema| schema.fields.first())
+                                .map(|field| field.name_span),
+                        ));
+                    }
+                    return Ok(depth + height - 1);
+                }
+                None => {}
+            }
+            states[id.index()] = Some(State::Visiting);
+            let schema = registry.get(id).ok_or_else(|| {
+                Diagnostic::error(DiagnosticCode::InternalError, "missing model schema", None)
+            })?;
+            let mut deepest = depth;
+            for field in &schema.fields {
+                if let Some(child) = referenced(field.ty) {
+                    deepest = deepest.max(visit(registry, child, states, depth + 1)?);
+                }
+            }
+            states[id.index()] = Some(State::Done(deepest - depth + 1));
+            Ok(deepest)
+        }
+        let mut states = vec![None; self.schemas.len()];
+        for schema in &self.schemas {
+            visit(self, schema.id, &mut states, 1)?;
+        }
+        Ok(())
     }
 }

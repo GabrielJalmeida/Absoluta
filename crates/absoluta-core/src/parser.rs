@@ -3,8 +3,8 @@ use crate::lexer::lex;
 use crate::model_schema::MAX_MODEL_FIELDS;
 use crate::source::{SourceFile, Span};
 use crate::syntax::{
-    BinaryOp, CallStyle, ColumnDecl, Expr, ExprKind, FunctionDecl, ListActionKind, ModelBinding,
-    ModelConstruction, ModelDecl, ModelFieldAccess, ModelFieldDecl, ModelListBinding,
+    BinaryOp, CallStyle, ColumnDecl, Expr, ExprKind, FieldAnnotation, FunctionDecl, ListActionKind,
+    ModelBinding, ModelConstruction, ModelDecl, ModelFieldAccess, ModelFieldDecl, ModelListBinding,
     ModelValueBinding, NamedArgument, NominalWrapperAnnotation, NominalWrapperBinding,
     NominalWrapperInit, Parameter, Program, ScalarType, SignatureAnnotation, Stmt, StmtKind,
     TextPart, TypeAnnotation, UnaryOp, WrapperBinding, WrapperType,
@@ -303,6 +303,73 @@ impl Parser<'_> {
         })
     }
 
+    fn field_annotation(&mut self, first: Token) -> Result<FieldAnnotation, Diagnostic> {
+        let name = self.token_text(first)?;
+        if name == "optional" {
+            let token = self.expect_token(TokenKind::Identifier, "expected optional field type")?;
+            let inner = self.token_text(token)?;
+            if let Some(scalar) = ScalarType::from_keyword(&inner) {
+                return Ok(FieldAnnotation::OptionalScalar(scalar));
+            }
+            if inner == "list" {
+                let model = self.expect_token(TokenKind::Identifier, "expected model type")?;
+                let model_name = self.token_text(model)?;
+                if ScalarType::from_keyword(&model_name).is_some()
+                    || matches!(model_name.as_str(), "optional" | "result" | "list")
+                {
+                    return Err(syntax_error(
+                        "optional list field requires a model type",
+                        model.span,
+                    ));
+                }
+                return Ok(FieldAnnotation::OptionalModelList {
+                    name: model_name,
+                    span: model.span,
+                });
+            }
+            if matches!(inner.as_str(), "optional" | "result") {
+                return Err(syntax_error(
+                    "nested optional/result fields are not supported",
+                    token.span,
+                ));
+            }
+            return Ok(FieldAnnotation::OptionalModel {
+                name: inner,
+                span: token.span,
+            });
+        }
+        if name == "result" {
+            return Err(syntax_error("result cannot be a model field", first.span));
+        }
+        if name == "list" {
+            let element = self.peek()?;
+            if element.kind == TokenKind::Identifier {
+                let element_name = self.token_text(element)?;
+                if ScalarType::from_keyword(&element_name).is_none() {
+                    if matches!(element_name.as_str(), "optional" | "result" | "list") {
+                        return Err(syntax_error(
+                            "nested list/wrapper fields are not supported",
+                            element.span,
+                        ));
+                    }
+                    self.advance()?;
+                    return Ok(FieldAnnotation::ModelList {
+                        name: element_name,
+                        span: element.span,
+                    });
+                }
+            }
+            return self.signature_annotation(first).map(FieldAnnotation::Data);
+        }
+        if ScalarType::from_keyword(&name).is_some() {
+            return self.signature_annotation(first).map(FieldAnnotation::Data);
+        }
+        Ok(FieldAnnotation::Model {
+            name,
+            span: first.span,
+        })
+    }
+
     fn model_declaration(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
         let first = self.advance()?;
         if depth != 0 || self.function_mode.is_some() {
@@ -325,7 +392,7 @@ impl Parser<'_> {
             if fields.len() >= MAX_MODEL_FIELDS {
                 return Err(syntax_error("model field limit exceeded", first_type.span));
             }
-            let annotation = self.signature_annotation(first_type)?;
+            let annotation = self.field_annotation(first_type)?;
             let field = self.expect_token(TokenKind::Identifier, "expected model field name")?;
             fields.push(ModelFieldDecl {
                 name: self.token_text(field)?,
@@ -1043,6 +1110,36 @@ impl Parser<'_> {
                 continue;
             }
 
+            if next.kind == TokenKind::Dot
+                && left.expr.span.end_byte() == next.span.start_byte()
+                && matches!(
+                    left.expr.kind,
+                    ExprKind::ModelField(_) | ExprKind::Index { .. } | ExprKind::Call { .. }
+                )
+            {
+                self.advance()?;
+                let field =
+                    self.expect_token(TokenKind::Identifier, "expected model field name")?;
+                if next.span.end_byte() != field.span.start_byte() {
+                    return Err(syntax_error(
+                        "model field access requires contiguous names",
+                        next.span,
+                    ));
+                }
+                let span = self.join_spans(left.expr.span, field.span)?;
+                let depth = left.depth + 1;
+                left = make_expr(
+                    ExprKind::ModelField(Box::new(ModelFieldAccess {
+                        target: Box::new(left.expr),
+                        field: self.token_text(field)?,
+                        field_span: field.span,
+                    })),
+                    span,
+                    depth,
+                )?;
+                continue;
+            }
+
             let Some((op, left_power, right_power)) = binding_power(next.kind) else {
                 break;
             };
@@ -1116,8 +1213,10 @@ impl Parser<'_> {
         }
         make_expr(
             ExprKind::ModelField(Box::new(ModelFieldAccess {
-                target: target_name,
-                target_span: target.span,
+                target: Box::new(Expr {
+                    kind: ExprKind::Name(target_name),
+                    span: target.span,
+                }),
                 field: self.token_text(field)?,
                 field_span: field.span,
             })),
@@ -1784,6 +1883,8 @@ impl Parser<'_> {
                         style: CallStyle::Regular,
                         ..
                     } | ExprKind::Name(_)
+                        | ExprKind::ModelField(_)
+                        | ExprKind::Index { .. }
                 ) {
                     return Ok(Stmt {
                         kind: StmtKind::ModelValueBinding(Box::new(ModelValueBinding {
@@ -1841,6 +1942,8 @@ impl Parser<'_> {
                         style: CallStyle::Regular,
                         ..
                     } | ExprKind::Name(_)
+                        | ExprKind::ModelField(_)
+                        | ExprKind::Index { .. }
                 ) {
                     return Err(syntax_error(
                         "expected a model-returning function call or an existing model",
