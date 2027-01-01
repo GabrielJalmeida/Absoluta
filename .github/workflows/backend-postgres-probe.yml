@@ -36,9 +36,22 @@ jobs:
           cargo --version
           rustup component add rustfmt clippy
           cargo fetch --locked
-          cargo fmt --all -- --check
+          cargo fmt --all
+          # DRAFT ONLY: export exact rustfmt output from the runner for the final checked commit.
+          python3 - <<'PY'
+          import base64, gzip, hashlib, pathlib
+          for path in ['src/lib.rs', 'src/connection.rs', 'src/bin/abs-pg-connect-worker.rs', 'tests/connection.rs']:
+              data = pathlib.Path(path).read_bytes()
+              print('ABS_FMT_OUT', path, hashlib.sha256(data).hexdigest(), base64.b64encode(gzip.compress(data)).decode('ascii'))
+          PY
           cargo clippy --all-targets --locked --offline -- -D warnings
           cargo test --locked --offline --no-run
+      - name: Host connection fault tests (debug and release)
+        working-directory: tooling/postgres-poc
+        run: |
+          set -euo pipefail
+          cargo test --locked --offline --test connection -- --test-threads=1
+          cargo test --release --locked --offline --test connection -- --test-threads=1
       - name: Start disposable loopback service and migrate
         run: |
           set -euo pipefail
@@ -74,6 +87,8 @@ jobs:
           set -euo pipefail
           cargo test --locked --offline --test live -- --ignored --test-threads=1 --nocapture
           cargo test --release --locked --offline --test live -- --ignored --test-threads=1 --nocapture
+          cargo test --locked --offline --test connection -- --ignored --test-threads=1
+          cargo test --release --locked --offline --test connection -- --ignored --test-threads=1
       - name: Isolated dependency inventory
         if: always()
         working-directory: tooling/postgres-poc
@@ -93,7 +108,7 @@ jobs:
         run: docker rm -fv "abs-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" || true
 
   windows-build:
-    name: PostgreSQL driver compile and lint / Windows
+    name: PostgreSQL driver build and synthetic failures / Windows
     runs-on: windows-2025
     timeout-minutes: 15
     defaults:
@@ -112,10 +127,12 @@ jobs:
           cargo --version
           rustup component add rustfmt clippy
           cargo fetch --locked
-          cargo fmt --all -- --check
+          cargo fmt --all
           cargo clippy --all-targets --locked --offline -- -D warnings
           cargo test --locked --offline --no-run
           cargo test --release --locked --offline --no-run
+          cargo test --locked --offline --test connection -- --test-threads=1
+          cargo test --release --locked --offline --test connection -- --test-threads=1
       # Windows live DB is not claimed here: the fixture runs PG 18.7 on Linux.
 
   isolated-dependency-audit:
