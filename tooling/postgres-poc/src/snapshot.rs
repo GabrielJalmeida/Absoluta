@@ -2,39 +2,11 @@
 //! checked Absoluta model or a business dispatch endpoint.
 use crate::schema::{SchemaError, begin_application_read, verify_application_transaction};
 use absoluta_postgres_port::FixtureScope;
+pub use absoluta_postgres_port::snapshot::{ProductRow, SnapshotLimits};
 use postgres::{Client, Row, Transaction};
 use std::collections::BTreeSet;
 
 const READ_PRODUCT_SNAPSHOT: &str = include_str!("../queries/read_product_snapshot.sql");
-const MAX_ROWS: usize = 1000;
-const MAX_NAME_BYTES: usize = 1024 * 1024;
-const MAX_TOTAL_BYTES: usize = 8 * 1024 * 1024;
-
-/// Conservative fixture ceilings (domain capacity and default Core text
-/// budgets). A trusted caller can only tighten these ceilings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SnapshotLimits {
-    rows: i64,
-    name_bytes: i64,
-    total_bytes: i64,
-}
-
-impl SnapshotLimits {
-    pub fn new(rows: usize, name_bytes: usize, total_bytes: usize) -> Self {
-        Self {
-            rows: rows.min(MAX_ROWS) as i64,
-            name_bytes: name_bytes.min(MAX_NAME_BYTES) as i64,
-            total_bytes: total_bytes.min(MAX_TOTAL_BYTES) as i64,
-        }
-    }
-}
-
-impl Default for SnapshotLimits {
-    fn default() -> Self {
-        Self::new(MAX_ROWS, MAX_NAME_BYTES, MAX_TOTAL_BYTES)
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SnapshotError {
     Schema(SchemaError),
@@ -43,15 +15,6 @@ pub enum SnapshotError {
     NameLimit,
     TotalTextLimit,
     InvalidData,
-}
-
-/// Exact storage DTO. The ordinal is storage metadata, not a model field.
-#[derive(Debug, PartialEq, Eq)]
-pub struct ProductRow {
-    pub id: i64,
-    pub ordinal: i64,
-    pub name: String,
-    pub quantity: i64,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -81,11 +44,11 @@ impl Header {
         {
             return Err(SnapshotError::InvalidData);
         }
-        Ok(if self.count > limits.rows {
+        Ok(if self.count > limits.rows() {
             Some(SnapshotError::RowLimit)
-        } else if self.max > limits.name_bytes {
+        } else if self.max > limits.name_bytes() {
             Some(SnapshotError::NameLimit)
-        } else if self.total > limits.total_bytes {
+        } else if self.total > limits.total_bytes() {
             Some(SnapshotError::TotalTextLimit)
         } else {
             None
@@ -123,7 +86,7 @@ impl Decoder {
         quantity: i64,
         bytes: Vec<u8>,
     ) -> Result<(), SnapshotError> {
-        if self.rows.len() as i64 >= self.limits.rows {
+        if self.rows.len() as i64 >= self.limits.rows() {
             return Err(SnapshotError::RowLimit);
         }
         if id <= 0
@@ -136,14 +99,14 @@ impl Decoder {
             return Err(SnapshotError::InvalidData);
         }
         let size = i64::try_from(bytes.len()).map_err(|_| SnapshotError::NameLimit)?;
-        if size > self.limits.name_bytes {
+        if size > self.limits.name_bytes() {
             return Err(SnapshotError::NameLimit);
         }
         let total = self
             .total
             .checked_add(size)
             .ok_or(SnapshotError::TotalTextLimit)?;
-        if total > self.limits.total_bytes {
+        if total > self.limits.total_bytes() {
             return Err(SnapshotError::TotalTextLimit);
         }
         let name = String::from_utf8(bytes).map_err(|_| SnapshotError::InvalidData)?;
@@ -180,9 +143,9 @@ fn query_snapshot(
             READ_PRODUCT_SNAPSHOT,
             &[
                 &scope.id(),
-                &limits.rows,
-                &limits.name_bytes,
-                &limits.total_bytes,
+                &limits.rows(),
+                &limits.name_bytes(),
+                &limits.total_bytes(),
             ],
         )
         .map_err(|_| SnapshotError::Unavailable)?;
@@ -258,7 +221,7 @@ mod tests {
             SnapshotLimits::new(usize::MAX, usize::MAX, usize::MAX),
             SnapshotLimits::default()
         );
-        assert_eq!(SnapshotLimits::new(0, 0, 0).rows, 0);
+        assert_eq!(SnapshotLimits::new(0, 0, 0).rows(), 0);
     }
 
     #[test]
