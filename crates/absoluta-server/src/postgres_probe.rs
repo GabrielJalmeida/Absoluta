@@ -3,8 +3,10 @@
 //! No HTTP listener, public persistence contract or database driver is exposed.
 
 mod product_mapping;
+mod reservation_bridge;
 mod reservation_mapping;
 pub use product_mapping::{MappingError, ProductMapper};
+pub use reservation_bridge::{ReservationBridgeError, ReservationProbe};
 pub use reservation_mapping::{
     ReservationCommand, ReservationEvaluation, ReservationEvaluationError, ReservationEvaluator,
     ReservationRejection,

@@ -1,14 +1,16 @@
 //! Isolated driver worker; the supervisor and closed protocols are shared
 //! with the experimental host without moving the PostgreSQL driver into it.
 
+use crate::reservation_transaction::{ReservationOutcome, ReservationTransaction};
 use crate::schema::{SchemaError, verify_application};
 use crate::snapshot::{SnapshotError, SnapshotLimits, read_snapshot};
 use crate::transaction::{ProductTransaction, TransactionOutcome};
+use absoluta_postgres_port::reservation_wire as rw;
 use absoluta_postgres_port::snapshot_wire::write_snapshot;
 use absoluta_postgres_port::transaction_wire::{self as wire, Candidate, Decision, Resolution};
 use absoluta_postgres_port::{
     INVALID, NAME_LIMIT, REJECTED, ROW_LIMIT, TOTAL_TEXT_LIMIT, UNAVAILABLE,
-    worker_snapshot_limits, worker_transaction_requested,
+    worker_reservation_requested, worker_snapshot_limits, worker_transaction_requested,
 };
 use postgres::{Client, Config, NoTls};
 use std::io::{Read, Write};
@@ -31,11 +33,17 @@ pub fn worker_exit_code() -> u8 {
     let Ok(scope) = FixtureScope::from_wire() else {
         return INVALID;
     };
-    let result = match worker_snapshot_limits() {
-        Ok(None) => readiness(&config, scope),
-        Ok(Some(limits)) if worker_transaction_requested() => transaction(&config, scope, limits),
-        Ok(Some(limits)) => snapshot(&config, scope, limits),
-        Err(_) => return INVALID,
+    let result = if worker_reservation_requested() {
+        reservation_transaction(&config, scope)
+    } else {
+        match worker_snapshot_limits() {
+            Ok(None) => readiness(&config, scope),
+            Ok(Some(limits)) if worker_transaction_requested() => {
+                transaction(&config, scope, limits)
+            }
+            Ok(Some(limits)) => snapshot(&config, scope, limits),
+            Err(_) => return INVALID,
+        }
     };
     match result {
         Ok(()) => 0,
@@ -143,6 +151,58 @@ pub fn fixture_transaction_session(
     Ok(match outcome {
         TransactionOutcome::CommitConfirmed => Resolution::Committed,
         TransactionOutcome::RollbackConfirmed(_) => Resolution::RolledBack,
+        _ => Resolution::Uncertain,
+    })
+}
+
+fn reservation_transaction(config: &FixtureConfig, scope: FixtureScope) -> Result<(), u8> {
+    let mut input = std::io::stdin().lock();
+    let mut output = std::io::stdout().lock();
+    let resolution = fixture_reservation_session(config, scope, &mut input, &mut output)?;
+    rw::write_resolution(&mut output, resolution).map_err(|_| 1)
+}
+
+/// Closed reservation session; only the fixed stock lock and one candidate.
+/// The successful DB acknowledgement and close precede the terminal frame.
+#[doc(hidden)]
+pub fn fixture_reservation_session(
+    config: &FixtureConfig,
+    scope: FixtureScope,
+    input: &mut impl Read,
+    output: &mut impl Write,
+) -> Result<Resolution, u8> {
+    let mut db = connect(config)?;
+    let tx = ReservationTransaction::begin(&mut db, scope).map_err(|_| UNAVAILABLE)?;
+    if rw::write_initial(output, scope, tx.snapshot()).is_err() {
+        let _ = tx.rollback();
+        return Err(1);
+    }
+    let outcome = match rw::read_candidate(input, scope) {
+        Ok(rw::Candidate::Rollback) => tx.rollback(),
+        Ok(rw::Candidate::Stage(candidate)) => {
+            let staged = tx.stage(&candidate).map_err(|_| REJECTED)?;
+            if rw::write_staged(output, scope, staged.snapshot()).is_err() {
+                let _ = staged.rollback();
+                return Err(1);
+            }
+            match rw::read_decision(input) {
+                Ok(Decision::Commit) => staged.commit(),
+                Ok(Decision::Rollback) => staged.rollback(),
+                Err(_) => {
+                    let _ = staged.rollback();
+                    return Err(INVALID);
+                }
+            }
+        }
+        Err(_) => {
+            let _ = tx.rollback();
+            return Err(INVALID);
+        }
+    };
+    db.close().map_err(|_| UNAVAILABLE)?;
+    Ok(match outcome {
+        ReservationOutcome::CommitConfirmed => Resolution::Committed,
+        ReservationOutcome::RollbackConfirmed(_) => Resolution::RolledBack,
         _ => Resolution::Uncertain,
     })
 }
