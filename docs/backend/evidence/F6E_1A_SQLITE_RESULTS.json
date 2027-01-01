@@ -1,0 +1,21 @@
+{
+  "engine": "SQLite (Python stdlib)",
+  "sqlite_version": "3.55.0",
+  "python": "3.12.16",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "tests": [
+    "test_commit_and_reopen",
+    "test_constraints_and_foreign_key",
+    "test_explicit_rollback",
+    "test_failed_statement_requires_explicit_rollback",
+    "test_parameter_binding_and_utf8_bytes",
+    "test_scope_and_order_explicit",
+    "test_strict_integer_coercion_still_exists",
+    "test_wal_reader_and_contending_writer"
+  ],
+  "run": 8,
+  "failures": 0,
+  "errors": 0,
+  "skips": 0,
+  "passed": true
+}
