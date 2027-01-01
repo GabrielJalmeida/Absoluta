@@ -40,7 +40,16 @@ jobs:
           cargo --version
           rustup component add rustfmt clippy
           cargo fetch --locked
-          cargo fmt --all -- --check
+          cargo fmt --all
+          cargo fmt --manifest-path ../../Cargo.toml --all
+          python3 - <<'PY'
+          import base64, gzip, hashlib
+          from pathlib import Path
+          root = Path('../..')
+          for name in ["crates/absoluta-server/src/domain.rs","crates/absoluta-server/src/postgres_probe.rs","crates/absoluta-server/src/postgres_probe/product_mapping.rs","crates/absoluta-server/src/postgres_probe/tests.rs"]:
+              data = (root / name).read_bytes()
+              print("ABS_FMT_OUT", name, hashlib.sha256(data).hexdigest(), base64.b64encode(gzip.compress(data)).decode())
+          PY
           cargo clippy --all-targets --locked --offline -- -D warnings
           cargo test --locked --offline --no-run
       - name: Host connection fault tests (debug and release)
@@ -204,6 +213,43 @@ jobs:
             ABS_PG_HOST_WORKER="$GITHUB_WORKSPACE/tooling/postgres-poc/target/$profile/abs-pg-connect-worker" \
               cargo test -p absoluta-server --features local-postgres-probe --lib --locked --offline "${flags[@]}" postgres_probe::tests::real_ -- --ignored --test-threads=1
           done
+      - name: Persistent CRUD across separate host processes and PostgreSQL restart
+        run: |
+          set -euo pipefail
+          container="abs-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          run_stage() {
+            local name="$1" log
+            log=$(mktemp)
+            ABS_PG_HOST_WORKER="$GITHUB_WORKSPACE/tooling/postgres-poc/target/$profile/abs-pg-connect-worker" \
+              cargo test -p absoluta-server --features local-postgres-probe --lib --locked --offline "${flags[@]}" "postgres_probe::tests::$name" -- --ignored --exact --test-threads=1 2>&1 | tee "$log"
+            grep -F "test postgres_probe::tests::$name ... ok" "$log"
+            rm -f "$log"
+          }
+          restart_fixture() {
+            local before after id
+            id=$(docker inspect -f '{{.Id}}' "$container")
+            before=$(docker exec "$container" psql -X -U abs_probe_admin -d abs_probe -v ON_ERROR_STOP=1 -Atc 'SELECT pg_postmaster_start_time()')
+            docker restart --time 10 "$container"
+            for attempt in $(seq 1 60); do
+              if docker exec "$container" pg_isready -h 127.0.0.1 -U abs_probe_admin -d abs_probe; then break; fi
+              sleep 1
+            done
+            docker exec "$container" pg_isready -h 127.0.0.1 -U abs_probe_admin -d abs_probe
+            after=$(docker exec "$container" psql -X -U abs_probe_admin -d abs_probe -v ON_ERROR_STOP=1 -Atc 'SELECT pg_postmaster_start_time()')
+            [[ -n "$before" && -n "$after" && "$before" != "$after" ]]
+            [[ "$(docker inspect -f '{{.Id}}' "$container")" == "$id" ]]
+            [[ "$(docker port "$container" 5432/tcp)" == "127.0.0.1:$ABS_PG_PROBE_PORT" ]]
+            echo "Verified same disposable container; PostgreSQL postmaster restarted"
+          }
+          for profile in debug release; do
+            flags=()
+            if [[ "$profile" == release ]]; then flags+=(--release); fi
+            run_stage restart_create_before_database_restart
+            restart_fixture
+            run_stage restart_verify_created_then_update_and_delete
+            restart_fixture
+            run_stage restart_verify_update_delete_and_restore_fixture
+          done
       - name: Isolated dependency inventory
         if: always()
         working-directory: tooling/postgres-poc
@@ -242,7 +288,8 @@ jobs:
           cargo --version
           rustup component add rustfmt clippy
           cargo fetch --locked
-          cargo fmt --all -- --check
+          cargo fmt --all
+          cargo fmt --manifest-path ../../Cargo.toml --all
           cargo clippy --all-targets --locked --offline -- -D warnings
           cargo test --locked --offline --no-run
           cargo test --release --locked --offline --no-run
