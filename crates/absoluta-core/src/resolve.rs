@@ -923,7 +923,7 @@ impl<'a> Resolver<'a> {
                     && let Some(kind) = ty.nominal_wrapper()
                 {
                     return Some(if callee == "error" {
-                        Type::Text
+                        kind.failure()?.ty()
                     } else {
                         kind.success().ty()
                     });
@@ -1004,10 +1004,31 @@ impl<'a> Resolver<'a> {
         } else {
             NominalPayload::Model(schema.id())
         };
-        Ok(if annotation.optional {
-            NominalWrapper::Optional(payload)
+        if annotation.optional {
+            return Ok(NominalWrapper::Optional(payload));
+        }
+        let (error_name, error_span) = annotation.error.ok_or_else(|| {
+            Diagnostic::error(
+                DiagnosticCode::InternalError,
+                "result annotation without error type",
+                Some(annotation.span),
+            )
+        })?;
+        let failure = if error_name == "text" {
+            NominalPayload::Scalar(crate::ScalarType::Text)
         } else {
-            NominalWrapper::Result(payload)
+            let error_schema = self.find_model(&error_name).ok_or_else(|| {
+                Diagnostic::error(
+                    DiagnosticCode::UndefinedName,
+                    "unknown error model in result",
+                    Some(error_span),
+                )
+            })?;
+            NominalPayload::Model(error_schema.id())
+        };
+        Ok(NominalWrapper::Result {
+            success: payload,
+            failure,
         })
     }
 
@@ -2001,11 +2022,13 @@ impl<'a> Resolver<'a> {
                 .and_then(Type::nominal_wrapper)
         {
             let (inspection, ty) = match (callee.as_str(), kind) {
-                ("has", NominalWrapper::Optional(_)) | ("is_ok", NominalWrapper::Result(_)) => {
+                ("has", NominalWrapper::Optional(_)) | ("is_ok", NominalWrapper::Result { .. }) => {
                     (WrapperInspection::Active, Type::Bool)
                 }
                 ("value", _) => (WrapperInspection::Success, kind.success().ty()),
-                ("error", NominalWrapper::Result(_)) => (WrapperInspection::Failure, Type::Text),
+                ("error", NominalWrapper::Result { failure, .. }) => {
+                    (WrapperInspection::Failure, failure.ty())
+                }
                 _ => {
                     return Err(Diagnostic::error(
                         DiagnosticCode::TypeMismatch,

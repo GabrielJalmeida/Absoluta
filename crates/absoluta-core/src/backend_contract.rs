@@ -31,7 +31,9 @@ impl ScalarKind {
             | Type::OptionalModel(_)
             | Type::OptionalModelList(_)
             | Type::ResultModel(_)
-            | Type::ResultModelList(_) => None,
+            | Type::ResultModelList(_)
+            | Type::ResultModelError(_)
+            | Type::ResultModelListError(_) => None,
         }
     }
 }

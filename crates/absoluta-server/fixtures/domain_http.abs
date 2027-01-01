@@ -16,6 +16,13 @@ model Pedido:
 pub fn pedido(Pedido item) -> Pedido:
     return item
 
+model ErroProduto:
+    text codigo
+    text mensagem
+
+pub fn resultado_erro(result list Produto ErroProduto resposta) -> result list Produto ErroProduto:
+    return resposta
+
 pub fn produto(Produto item) -> Produto:
     return item
 

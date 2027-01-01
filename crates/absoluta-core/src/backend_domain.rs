@@ -241,9 +241,9 @@ fn domain_from_checked(program: &CheckedProgram, ty: Type) -> Option<DomainKind<
         Some(NominalWrapper::Optional(kind)) => {
             Some(DomainKind::Optional(atom_from_checked(program, kind.ty())?))
         }
-        Some(NominalWrapper::Result(kind)) => Some(DomainKind::Result {
-            success: atom_from_checked(program, kind.ty())?,
-            failure: AtomKind::Data(DataKind::Scalar(ScalarKind::Text)),
+        Some(NominalWrapper::Result { success, failure }) => Some(DomainKind::Result {
+            success: atom_from_checked(program, success.ty())?,
+            failure: atom_from_checked(program, failure.ty())?,
         }),
         None => atom_from_checked(program, ty).map(DomainKind::Atom),
     }
@@ -509,15 +509,15 @@ fn to_runtime(
             failure,
             outcome,
         } => {
-            if failure != AtomKind::Data(DataKind::Scalar(ScalarKind::Text)) {
-                return Err(DataError::InvalidRuntimeValue);
-            }
             let (active, payload) = match outcome {
                 Ok(value) => (true, value),
                 Err(value) => (false, value),
             };
             (
-                NominalWrapper::Result(nominal_payload(success)?),
+                NominalWrapper::Result {
+                    success: nominal_payload(success)?,
+                    failure: nominal_payload(failure)?,
+                },
                 active,
                 Some(to_runtime_atom(payload, span, control)?),
             )
@@ -724,8 +724,11 @@ fn from_runtime<'a>(
             let Value::Wrapper(wrapper) = value else {
                 return Err(DomainError::ReturnKind);
             };
-            if wrapper.kind() != NominalWrapper::Result(nominal_payload(success)?)
-                || failure != AtomKind::Data(DataKind::Scalar(ScalarKind::Text))
+            if wrapper.kind()
+                != (NominalWrapper::Result {
+                    success: nominal_payload(success)?,
+                    failure: nominal_payload(failure)?,
+                })
             {
                 return Err(DomainError::ReturnKind);
             }

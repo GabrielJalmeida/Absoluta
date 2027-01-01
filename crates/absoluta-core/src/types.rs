@@ -18,27 +18,69 @@ impl NominalPayload {
     }
 }
 
-/// Only the approved non-recursive compound wrappers; failure is text.
+/// Only the approved non-recursive compound wrappers. A nominal result
+/// failure is either the legacy `text` payload or one exact error model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NominalWrapper {
     Optional(NominalPayload),
-    Result(NominalPayload),
+    Result {
+        success: NominalPayload,
+        failure: NominalPayload,
+    },
 }
+
+fn pack_model_pair(success: ModelId, error: ModelId) -> u16 {
+    // MAX_MODELS is 256, so each identity fits in one byte and Type stays
+    // within its compact four-byte budget.
+    ((error.index() as u16) << 8) | (success.index() as u16)
+}
+
+fn unpack_model_pair(packed: u16) -> (ModelId, ModelId) {
+    (
+        ModelId::from_index(usize::from(packed & 0xff)),
+        ModelId::from_index(usize::from(packed >> 8)),
+    )
+}
+
 impl NominalWrapper {
     pub fn ty(self) -> Type {
         match self {
             Self::Optional(NominalPayload::Scalar(scalar)) => Type::OptionalScalar(scalar),
             Self::Optional(NominalPayload::Model(id)) => Type::OptionalModel(id),
             Self::Optional(NominalPayload::List(id)) => Type::OptionalModelList(id),
-            Self::Result(NominalPayload::Scalar(_)) => Type::Unit,
-            Self::Result(NominalPayload::Model(id)) => Type::ResultModel(id),
-            Self::Result(NominalPayload::List(id)) => Type::ResultModelList(id),
+            Self::Result {
+                success: NominalPayload::Model(id),
+                failure: NominalPayload::Scalar(ScalarType::Text),
+            } => Type::ResultModel(id),
+            Self::Result {
+                success: NominalPayload::List(id),
+                failure: NominalPayload::Scalar(ScalarType::Text),
+            } => Type::ResultModelList(id),
+            Self::Result {
+                success: NominalPayload::Model(success),
+                failure: NominalPayload::Model(error),
+            } => Type::ResultModelError(pack_model_pair(success, error)),
+            Self::Result {
+                success: NominalPayload::List(success),
+                failure: NominalPayload::Model(error),
+            } => Type::ResultModelListError(pack_model_pair(success, error)),
+            // Scalar-success nominal results are not an approved surface;
+            // local scalar results use WrapperType instead.
+            Self::Result { .. } => Type::Unit,
         }
     }
 
     pub fn success(self) -> NominalPayload {
         match self {
-            Self::Optional(payload) | Self::Result(payload) => payload,
+            Self::Optional(payload) => payload,
+            Self::Result { success, .. } => success,
+        }
+    }
+
+    pub fn failure(self) -> Option<NominalPayload> {
+        match self {
+            Self::Optional(_) => None,
+            Self::Result { failure, .. } => Some(failure),
         }
     }
 }
@@ -60,6 +102,9 @@ pub enum Type {
     OptionalModelList(ModelId),
     ResultModel(ModelId),
     ResultModelList(ModelId),
+    /// Packed success/error model identities; see `pack_model_pair`.
+    ResultModelError(u16),
+    ResultModelListError(u16),
 }
 
 impl Type {
@@ -95,7 +140,10 @@ impl Type {
             Self::OptionalScalar(_) | Self::OptionalModel(_) | Self::OptionalModelList(_) => {
                 "Optional"
             }
-            Self::ResultModel(_) | Self::ResultModelList(_) => "Result",
+            Self::ResultModel(_)
+            | Self::ResultModelList(_)
+            | Self::ResultModelError(_)
+            | Self::ResultModelListError(_) => "Result",
         }
     }
 
@@ -107,8 +155,28 @@ impl Type {
             }
             Self::OptionalModel(id) => Some(NominalWrapper::Optional(NominalPayload::Model(id))),
             Self::OptionalModelList(id) => Some(NominalWrapper::Optional(NominalPayload::List(id))),
-            Self::ResultModel(id) => Some(NominalWrapper::Result(NominalPayload::Model(id))),
-            Self::ResultModelList(id) => Some(NominalWrapper::Result(NominalPayload::List(id))),
+            Self::ResultModel(id) => Some(NominalWrapper::Result {
+                success: NominalPayload::Model(id),
+                failure: NominalPayload::Scalar(ScalarType::Text),
+            }),
+            Self::ResultModelList(id) => Some(NominalWrapper::Result {
+                success: NominalPayload::List(id),
+                failure: NominalPayload::Scalar(ScalarType::Text),
+            }),
+            Self::ResultModelError(packed) => {
+                let (success, error) = unpack_model_pair(packed);
+                Some(NominalWrapper::Result {
+                    success: NominalPayload::Model(success),
+                    failure: NominalPayload::Model(error),
+                })
+            }
+            Self::ResultModelListError(packed) => {
+                let (success, error) = unpack_model_pair(packed);
+                Some(NominalWrapper::Result {
+                    success: NominalPayload::List(success),
+                    failure: NominalPayload::Model(error),
+                })
+            }
             _ => None,
         }
     }
@@ -229,6 +297,8 @@ impl Type {
                             | Self::OptionalModelList(_)
                             | Self::ResultModel(_)
                             | Self::ResultModelList(_)
+                            | Self::ResultModelError(_)
+                            | Self::ResultModelListError(_)
                     ) =>
             {
                 Some(Self::Bool)

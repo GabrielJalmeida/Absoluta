@@ -297,10 +297,8 @@ impl RuntimeWrapper {
     ) -> Result<Self, Diagnostic> {
         let expected = if active {
             Some(kind.success().ty())
-        } else if matches!(kind, NominalWrapper::Result(_)) {
-            Some(Type::Text)
         } else {
-            None
+            kind.failure().map(|failure| failure.ty())
         };
         if payload.as_ref().map(Value::ty) != expected {
             return Err(invalid_operation(span));

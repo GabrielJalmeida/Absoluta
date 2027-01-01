@@ -186,6 +186,8 @@ pub struct NominalWrapperAnnotation {
     pub list: bool,
     pub model: String,
     pub span: Span,
+    /// Result failure type name: `text` or one exact error model.
+    pub error: Option<(String, Span)>,
 }
 
 #[derive(Debug, PartialEq, Eq)]

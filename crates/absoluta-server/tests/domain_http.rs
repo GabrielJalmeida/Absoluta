@@ -123,6 +123,11 @@ async fn domain_http_round_trips_models_lists_optional_and_result() {
             r#"{"fail":"Sem estoque"}"#,
         ),
         (
+            "/resultado-erro",
+            r#"[{"fail":{"codigo":"sem_estoque","mensagem":"Sem estoque"}}]"#,
+            r#"{"fail":{"codigo":"sem_estoque","mensagem":"Sem estoque"}}"#,
+        ),
+        (
             "/pedido",
             r#"[{"cliente":{"nome":"Ana"},"itens":[{"id":1,"nome":"caderno","quantidade":2}],"observacao":null,"principal":null,"brindes":[]}]"#,
             r#"{"cliente":{"nome":"Ana"},"itens":[{"id":1,"nome":"caderno","quantidade":2}],"observacao":null,"principal":null,"brindes":[]}"#,
@@ -158,6 +163,7 @@ async fn invalid_models_variants_and_untrusted_source_fail_closed_then_recover()
             "/pedido",
             r#"[{"cliente":{"nome":"private","extra":1},"itens":[],"observacao":null,"principal":null,"brindes":null}]"#,
         ),
+        ("/resultado-erro", r#"[{"fail":"private"}]"#),
     ] {
         let response = server.request("POST", path, body, "application/json").await;
         assert_status(&response, 400);

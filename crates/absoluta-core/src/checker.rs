@@ -755,6 +755,8 @@ impl TypeChecker<'_> {
                         | Type::OptionalModelList(_)
                         | Type::ResultModel(_)
                         | Type::ResultModelList(_)
+                        | Type::ResultModelError(_)
+                        | Type::ResultModelListError(_)
                 ) || (action == AssignmentKind::Create
                     && matches!(value.ty, Type::Model(_) | Type::ModelList(_)))
                 {
@@ -1002,7 +1004,7 @@ impl TypeChecker<'_> {
             }
             NominalWrapperInit::Failure(value) if !optional => {
                 let value = self.expression(value)?;
-                if value.ty != Type::Text {
+                if Some(value.ty) != binding.kind.failure().map(|failure| failure.ty()) {
                     return Err(mismatch(value.span));
                 }
                 NominalWrapperInit::Failure(value)
@@ -1694,33 +1696,23 @@ impl TypeChecker<'_> {
                     inspection,
                     ty: access_ty,
                 } = *access;
-                let access = crate::resolve::WrapperAccess {
-                    target: Box::new(ResolvedExpr {
-                        kind: ResolvedExprKind::Bool(false),
-                        span,
-                    }),
-                    kind,
-                    inspection,
-                    ty: access_ty,
-                };
                 let target = self.expression(*target)?;
-                if target.ty != access.kind.ty() {
+                if target.ty != kind.ty() {
                     return Err(type_error(
                         "inspection requires an optional/result value",
                         target.span,
                     ));
                 }
-                let expected = match access.inspection {
+                let expected = match inspection {
                     crate::resolve::WrapperInspection::Active => Type::Bool,
-                    crate::resolve::WrapperInspection::Success => access.kind.success().ty(),
-                    crate::resolve::WrapperInspection::Failure
-                        if matches!(access.kind, crate::types::NominalWrapper::Result(_)) =>
-                    {
-                        Type::Text
+                    crate::resolve::WrapperInspection::Success => kind.success().ty(),
+                    crate::resolve::WrapperInspection::Failure => {
+                        kind.failure().map(|failure| failure.ty()).ok_or_else(|| {
+                            internal_error("invalid nominal wrapper branch", Some(span))
+                        })?
                     }
-                    _ => return Err(internal_error("invalid nominal wrapper branch", Some(span))),
                 };
-                if access.ty != expected {
+                if access_ty != expected {
                     return Err(internal_error(
                         "invalid nominal wrapper payload type",
                         Some(span),
@@ -1729,8 +1721,8 @@ impl TypeChecker<'_> {
                 (
                     CheckedExprKind::WrapperAccess(Box::new(CheckedWrapperAccess {
                         target: Box::new(target),
-                        kind: access.kind,
-                        inspection: access.inspection,
+                        kind,
+                        inspection,
                         ty: expected,
                     })),
                     expected,
