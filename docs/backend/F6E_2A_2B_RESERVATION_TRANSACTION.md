@@ -1,6 +1,6 @@
 # F6e.2a.2b — transação isolada de reserva e cancelamento
 
-Data: 01/01/2027. **Preparação dependente do PR #90**. Nenhuma aprovação de CI ou merge desta fatia ainda. Base candidata `ea84a404ff877ebd74a043caebe56470f1bf8ff6` do schema de reserva isolado. Depois do merge de #90, verificar base/ancestralidade, atualizar checkpoint e abrir PR draft pequeno para main.
+Data: 01/01/2027. **Draft após PR #90 mergeado**. Schema aprovado em `2265e97` (21/21 gates, 340/340 dirigidos); o ancestral da branch `ea84a404ff877ebd74a043caebe56470f1bf8ff6` tem árvore idêntica ao merge em main. Nenhuma aprovação de CI ou merge desta fatia ainda.
 
 ## Escopo
 Uma porta Rust-only mantém o agregado fictício `(escopo A/B, produto 1)` com total físico e ledger ordenado até 32 holds, dentro do PostgreSQL descartável. O operador confiável usa a transação; o cliente não fornece snapshot, SQL ou identidade de escopo. Sem acesso em .abs, listener, protocolo, novo contrato, sintaxe, dependência, usuário real ou mudança de policy de estoque. Sem integração com catálogo CRUD; os dois probes permanecem separados.
