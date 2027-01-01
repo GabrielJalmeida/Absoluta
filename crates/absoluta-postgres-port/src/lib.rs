@@ -165,7 +165,9 @@ impl ConnectionPort {
         deadline: Instant,
         cancelled: &AtomicBool,
     ) -> CheckOutcome {
-        self.check_with_cancel(config, scope, deadline, || cancelled.load(Ordering::Acquire))
+        self.check_with_cancel(config, scope, deadline, || {
+            cancelled.load(Ordering::Acquire)
+        })
     }
 
     /// Same supervisor using the trusted host's monotonic cancellation token.
@@ -205,7 +207,9 @@ impl ConnectionPort {
                 self.child = Some(child);
                 self.counters.started += 1;
             }
-            Err(_) => return stop_reason(deadline, &cancelled).unwrap_or(CheckOutcome::SpawnFailed),
+            Err(_) => {
+                return stop_reason(deadline, &cancelled).unwrap_or(CheckOutcome::SpawnFailed);
+            }
         }
         loop {
             if let Some(reason) = stop_reason(deadline, &cancelled) {
@@ -296,4 +300,3 @@ fn decode(status: ExitStatus) -> CheckOutcome {
         _ => CheckOutcome::WorkerFailed,
     }
 }
-
