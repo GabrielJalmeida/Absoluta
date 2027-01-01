@@ -44,7 +44,7 @@ fn reserve(id: i64, quantity: i64) -> ReservationCommand {
 }
 fn reset() {
     let mut db = connect_from_fixture_env().expect("disposable migrator required");
-    db.batch_execute("BEGIN; DELETE FROM abs_probe_idem.receipt WHERE scope_id IN (1,2); DELETE FROM abs_probe_reservation.hold WHERE scope_id IN (1,2); COMMIT;").unwrap_or_else(|_|panic!("disposable cleanup failed"));
+    db.batch_execute("BEGIN; DELETE FROM abs_probe_outbox.intent WHERE scope_id IN (1,2); DELETE FROM abs_probe_idem.receipt WHERE scope_id IN (1,2); DELETE FROM abs_probe_reservation.hold WHERE scope_id IN (1,2); COMMIT;").unwrap_or_else(|_|panic!("disposable cleanup failed"));
 }
 
 fn commit_reserve(
@@ -101,6 +101,22 @@ fn exact_replay_after_cancel_and_fresh_connection_with_scope_and_conflict() {
         reconcile(&mut reopened, A, 2, ReservationCommand::Cancel { id: 9 }),
         Ok(Lookup::Replay(cancelled))
     );
+    // Simulate operator corruption in this disposable fixture only. A valid
+    // receipt without its exact intent is not considered a successful replay.
+    let mut operator = connect_from_fixture_env().unwrap();
+    operator
+        .execute(
+            "DELETE FROM abs_probe_outbox.intent WHERE scope_id=1 AND request_key=1",
+            &[],
+        )
+        .unwrap();
+    assert_eq!(
+        reconcile(&mut reopened, A, 1, reserve(9, 7)),
+        Err(ReservationOutcome::RollbackConfirmed(
+            ReservationAbort::ReadbackMismatch
+        ))
+    );
+    drop(operator);
     reset();
 }
 
@@ -127,7 +143,14 @@ fn rollback_of_stock_and_receipt_and_rejection_replay() {
         )
         .unwrap()
         .get(0);
-    assert_eq!((stock, count), (0, 0));
+    let intents: i64 = observer
+        .query_one(
+            "SELECT count(*) FROM abs_probe_outbox.intent WHERE scope_id=1",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!((stock, count, intents), (0, 0, 0));
     assert_eq!(
         reconcile(&mut observer, A, 1, reserve(1, 7)),
         Err(ReservationOutcome::RollbackConfirmed(
@@ -167,6 +190,13 @@ fn rollback_of_stock_and_receipt_and_rejection_replay() {
     assert_eq!(
         reconcile(&mut app(), A, 1, reserve(1, 7)),
         Ok(Lookup::Replay(committed))
+    );
+    let events:Vec<(i64,i64)>=observer.query("SELECT request_key,kind FROM abs_probe_outbox.intent WHERE scope_id=1 ORDER BY ordinal",&[]).unwrap().iter().map(|row|(row.get(0),row.get(1))).collect();
+    assert_eq!(events, vec![(1, 1), (3, 2)]);
+    assert!(
+        observer
+            .execute("DELETE FROM abs_probe_outbox.intent WHERE scope_id=1", &[])
+            .is_err()
     );
     reset();
 }
@@ -245,4 +275,6 @@ fn recovery_observe() {
         reconcile(&mut db, B, 101, reserve(42, 7)),
         Ok(Lookup::Missing)
     );
+    let intent:Vec<(i64,i64,i64)>=db.query("SELECT scope_id,request_key,kind FROM abs_probe_outbox.intent ORDER BY scope_id,ordinal",&[]).unwrap().iter().map(|row|(row.get(0),row.get(1),row.get(2))).collect();
+    assert_eq!(intent, vec![(1, 101, 1)]);
 }

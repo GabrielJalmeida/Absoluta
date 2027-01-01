@@ -217,6 +217,15 @@ jobs:
           [[ "$(timeout 20s "$idem_debug")" == Applied ]]
           [[ "$(timeout 20s "$idem_debug")" == AlreadyCurrent ]]
           [[ "$(timeout 20s "$idem_release")" == AlreadyCurrent ]]
+          cargo build --manifest-path tooling/postgres-poc/Cargo.toml --locked --offline --bin abs-pg-outbox-migrate
+          cargo build --manifest-path tooling/postgres-poc/Cargo.toml --release --locked --offline --bin abs-pg-outbox-migrate
+          outbox_debug="$GITHUB_WORKSPACE/tooling/postgres-poc/target/debug/abs-pg-outbox-migrate"
+          outbox_release="$GITHUB_WORKSPACE/tooling/postgres-poc/target/release/abs-pg-outbox-migrate"
+          [[ "$(timeout 20s "$outbox_debug")" == Applied ]]
+          [[ "$(timeout 20s "$outbox_debug")" == AlreadyCurrent ]]
+          [[ "$(timeout 20s "$outbox_release")" == AlreadyCurrent ]]
+          # Cross-schema FK must not invalidate the earlier receipt marker.
+          [[ "$(timeout 20s "$idem_debug")" == AlreadyCurrent ]]
           run_receipt() {
             local name="$1" log
             shift
@@ -251,12 +260,12 @@ jobs:
           run_receipt recovery_observe
           run_receipt recovery_observe --release
 
-          # A consistent snapshot of three fixture namespaces, restored to a
+          # A consistent snapshot of four fixture namespaces, restored to a
           # newly provisioned disposable instance. Never restore over original.
           restored="$container-restored"
           backup=$(mktemp)
           trap 'rm -f "$backup"; docker rm -fv "$restored" >/dev/null 2>&1 || true' EXIT
-          docker exec "$container" pg_dump -U abs_probe_admin -d abs_probe -Fc -n abs_probe -n abs_probe_reservation -n abs_probe_idem > "$backup"
+          docker exec "$container" pg_dump -U abs_probe_admin -d abs_probe -Fc -n abs_probe -n abs_probe_reservation -n abs_probe_idem -n abs_probe_outbox > "$backup"
           test -s "$backup"
           docker run -d --name "$restored" --publish 127.0.0.1::5432 --env POSTGRES_PASSWORD --env POSTGRES_USER=abs_probe_admin --env POSTGRES_DB=abs_probe "$image"
           for attempt in $(seq 1 60); do
@@ -280,7 +289,7 @@ jobs:
           rm -f "$backup"
           trap - EXIT
           # The operator alone cleans the original disposable stock and ledger.
-          docker exec "$container" psql -X -U abs_probe_admin -d abs_probe -v ON_ERROR_STOP=1 -c 'SET ROLE abs_probe_migrator; BEGIN; DELETE FROM abs_probe_idem.receipt; DELETE FROM abs_probe_reservation.hold; COMMIT;'
+          docker exec "$container" psql -X -U abs_probe_admin -d abs_probe -v ON_ERROR_STOP=1 -c 'SET ROLE abs_probe_migrator; BEGIN; DELETE FROM abs_probe_outbox.intent; DELETE FROM abs_probe_idem.receipt; DELETE FROM abs_probe_reservation.hold; COMMIT;'
           echo "Durable receipt observed after restart and isolated backup/restore"
 
           # Migration credentials remain scoped to this step. Only the ordinary
@@ -329,12 +338,12 @@ jobs:
             docker exec "$container" psql -X -U abs_probe_admin -d abs_probe -v ON_ERROR_STOP=1 -c 'SET ROLE abs_probe_migrator; DELETE FROM abs_probe_reservation.hold WHERE scope_id IN (1,2);'
             ABS_PG_HOST_WORKER="$GITHUB_WORKSPACE/tooling/postgres-poc/target/$profile/abs-pg-connect-worker" \
               cargo test -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline "${flags[@]}" postgres_probe::reservation_bridge::tests::real_ -- --ignored --test-threads=1
-            docker exec "$container" psql -X -U abs_probe_admin -d abs_probe -v ON_ERROR_STOP=1 -c 'SET ROLE abs_probe_migrator; BEGIN; DELETE FROM abs_probe_idem.receipt; DELETE FROM abs_probe_reservation.hold; COMMIT;'
+            docker exec "$container" psql -X -U abs_probe_admin -d abs_probe -v ON_ERROR_STOP=1 -c 'SET ROLE abs_probe_migrator; BEGIN; DELETE FROM abs_probe_outbox.intent; DELETE FROM abs_probe_idem.receipt; DELETE FROM abs_probe_reservation.hold; COMMIT;'
             cargo build --manifest-path tooling/postgres-poc/Cargo.toml --locked --offline "${flags[@]}" --bin abs-pg-idem-loss-test-worker
             ABS_PG_HOST_IDEM_LOSS_WORKER="$GITHUB_WORKSPACE/tooling/postgres-poc/target/$profile/abs-pg-idem-loss-test-worker" \
             ABS_PG_HOST_WORKER="$GITHUB_WORKSPACE/tooling/postgres-poc/target/$profile/abs-pg-connect-worker" \
               cargo test -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline "${flags[@]}" postgres_probe::idempotency_bridge::tests::real_ -- --ignored --test-threads=1
-            docker exec "$container" psql -X -U abs_probe_admin -d abs_probe -v ON_ERROR_STOP=1 -c 'SET ROLE abs_probe_migrator; BEGIN; DELETE FROM abs_probe_idem.receipt; DELETE FROM abs_probe_reservation.hold; COMMIT;'
+            docker exec "$container" psql -X -U abs_probe_admin -d abs_probe -v ON_ERROR_STOP=1 -c 'SET ROLE abs_probe_migrator; BEGIN; DELETE FROM abs_probe_outbox.intent; DELETE FROM abs_probe_idem.receipt; DELETE FROM abs_probe_reservation.hold; COMMIT;'
           done
       - name: Persistent CRUD across separate host processes and PostgreSQL restart
         run: |
