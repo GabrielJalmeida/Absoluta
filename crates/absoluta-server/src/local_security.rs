@@ -5,6 +5,8 @@
 //! Coarse operations are probe labels chosen by the host, not route bindings,
 //! capabilities, resource authorization or a stable product policy.
 
+pub mod scoped;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FixtureIdentity {
     A,

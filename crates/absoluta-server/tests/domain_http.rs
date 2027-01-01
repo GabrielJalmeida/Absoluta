@@ -515,3 +515,34 @@ async fn legacy_fixture_rejects_scope_and_root_injection_without_state_change() 
     }
     server.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn local_security_headers_cover_success_and_application_refusals() {
+    let server = Server::start().await;
+    for (path, body, media, extra, status) in [
+        ("/produtos/listar", "[]", "application/json", "", 200),
+        ("/unknown", "[]", "application/json", "", 404),
+        ("/produtos/listar", "[1]", "application/json", "", 400),
+        ("/produtos/listar", "[]", "text/plain", "", 415),
+        (
+            "/produtos/listar",
+            "[]",
+            "application/json",
+            "Origin: http://example.invalid\r\n",
+            400,
+        ),
+    ] {
+        let response = request_with_headers(server.addr, "POST", path, body, media, extra).await;
+        assert_status(&response, status);
+        let (head, _) = response.split_once("\r\n\r\n").unwrap();
+        let head = head.to_ascii_lowercase();
+        for expected in [
+            "cache-control: no-store",
+            "x-content-type-options: nosniff",
+            "referrer-policy: no-referrer",
+        ] {
+            assert!(head.lines().any(|line| line == expected), "{head}");
+        }
+    }
+    server.stop().await;
+}

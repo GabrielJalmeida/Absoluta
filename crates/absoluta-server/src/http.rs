@@ -466,6 +466,15 @@ async fn boundaries(
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    // These apply only to responses that reach the application boundary;
+    // Hyper may reject malformed HTTP before it invokes our middleware.
+    response.headers_mut().insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
+    response
+        .headers_mut()
+        .insert("referrer-policy", HeaderValue::from_static("no-referrer"));
     response
         .headers_mut()
         .insert(header::CONNECTION, HeaderValue::from_static("close"));
