@@ -16,3 +16,5 @@ Próximo F6e.2a.2b: porta transacional do agregado bounded, revalidação, está
 
 ## Evidência preliminar e gate final
 No head draft `b927289` (run 53162938369), Linux PostgreSQL 18.7: 216/216 execuções dirigidas, incluindo os cinco casos novos em debug/release. O step de migração confirmou rejeição do schema legado, apply e no-op; o CRUD e restarts anteriores continuam passando. O audit da lock isolada passou. Formatação capturada do runner e conferida (somente whitespace/layout nos dois arquivos modificados por rustfmt; três idênticos). O gate estrito foi restaurado, e o workflow de distribuição agora inclui alterações `tooling/postgres-poc/**` em PR/push de main para garantir a auditoria de histórico e isolamento dos pacotes, mesmo em mudanças somente no probe. Nenhum conteúdo de pacote foi alterado. Validação Windows e todos os três workflows no head estrito são obrigatórios; ainda não é aprovação de merge.
+
+A validação preliminar Windows também terminou com sucesso: 124/124 executados, total **340/340 dirigidos**, probe 3/3. O commit estrito continua exigindo novos runs independentes; a evidência preliminar não autoriza merge.
