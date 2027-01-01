@@ -40,14 +40,7 @@ jobs:
           cargo --version
           rustup component add rustfmt clippy
           cargo fetch --locked
-          cargo fmt --all
-          # DRAFT ONLY: capture rustfmt output for the final strict gate.
-          python3 - <<'PY'
-          import base64, gzip, hashlib, pathlib
-          for path in ["src/lib.rs","src/connection.rs","src/schema.rs","src/migration.rs","src/bin/abs-pg-migrate.rs","tests/live.rs","tests/migrations.rs"]:
-              data = pathlib.Path(path).read_bytes()
-              print('ABS_FMT_OUT', path, hashlib.sha256(data).hexdigest(), base64.b64encode(gzip.compress(data)).decode('ascii'))
-          PY
+          cargo fmt --all -- --check
           cargo clippy --all-targets --locked --offline -- -D warnings
           cargo test --locked --offline --no-run
       - name: Host connection fault tests (debug and release)
@@ -60,7 +53,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo fetch --locked
-          cargo fmt --all
+          cargo fmt --all -- --check
           cargo clippy -p absoluta-server --features local-postgres-probe --all-targets --locked --offline -- -D warnings
           cargo clippy -p absoluta-postgres-port --all-targets --locked --offline -- -D warnings
           if grep -Eq '^name = "(postgres|tokio-postgres)"$' Cargo.lock; then
@@ -224,7 +217,7 @@ jobs:
           cargo --version
           rustup component add rustfmt clippy
           cargo fetch --locked
-          cargo fmt --all
+          cargo fmt --all -- --check
           cargo clippy --all-targets --locked --offline -- -D warnings
           cargo test --locked --offline --no-run
           cargo test --release --locked --offline --no-run
@@ -235,7 +228,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo fetch --locked
-          cargo fmt --all
+          cargo fmt --all -- --check
           cargo clippy -p absoluta-server --features local-postgres-probe --all-targets --locked --offline -- -D warnings
           cargo clippy -p absoluta-postgres-port --all-targets --locked --offline -- -D warnings
           if grep -Eq '^name = "(postgres|tokio-postgres)"$' Cargo.lock; then
