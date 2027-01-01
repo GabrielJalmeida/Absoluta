@@ -2,6 +2,7 @@
 //! read-only snapshot and closed experimental transaction. No raw SQL transport.
 
 pub mod reservation;
+pub mod reservation_receipt;
 pub mod reservation_wire;
 pub mod snapshot;
 pub mod snapshot_wire;
