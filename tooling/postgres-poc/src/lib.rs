@@ -4,3 +4,4 @@
 pub mod connection;
 pub mod migration;
 pub mod schema;
+pub mod snapshot;
