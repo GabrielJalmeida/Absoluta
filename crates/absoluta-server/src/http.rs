@@ -100,7 +100,10 @@ impl Fixture {
             Self::Scalar => ROUTES.iter().map(|route| route.path).collect(),
             Self::Domain => DOMAIN_ROUTES.iter().map(|route| route.path).collect(),
             #[cfg(feature = "local-postgres-probe")]
-            Self::Persistent => crate::contract::candidate_routes().into_iter().map(|route| route.path).collect(),
+            Self::Persistent => crate::contract::candidate_routes()
+                .into_iter()
+                .map(|route| route.path)
+                .collect(),
         }
     }
 
@@ -115,7 +118,10 @@ impl Fixture {
                 .map(|route| route.path)
                 .find(|&name| Some(name) == path),
             #[cfg(feature = "local-postgres-probe")]
-            Self::Persistent => crate::contract::candidate_routes().into_iter().map(|route| route.path).find(|&name| Some(name) == path),
+            Self::Persistent => crate::contract::candidate_routes()
+                .into_iter()
+                .map(|route| route.path)
+                .find(|&name| Some(name) == path),
         }
     }
 }
