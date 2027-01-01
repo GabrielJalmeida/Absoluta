@@ -768,19 +768,21 @@ fn inspect_syntax_with_format(
         );
     };
 
-    if matches!(mode, SyntaxMode::Check)
-        && program
-            .statements
-            .iter()
-            .any(|statement| matches!(statement.kind, StmtKind::Use(_)))
+    if matches!(
+        mode,
+        SyntaxMode::Check | SyntaxMode::Run | SyntaxMode::DryRun
+    ) && program
+        .statements
+        .iter()
+        .any(|statement| matches!(statement.kind, StmtKind::Use(_)))
     {
-        if policy_path.is_some() {
+        if matches!(mode, SyntaxMode::DryRun) {
             return report_analysis(
                 &path,
                 Some(&source),
                 vec![Diagnostic::error(
                     DiagnosticCode::UnsupportedFeature,
-                    "project check with an explicit policy is not supported yet",
+                    "local module project simulation is not supported yet",
                     None,
                 )],
                 false,
@@ -792,8 +794,67 @@ fn inspect_syntax_with_format(
         #[cfg(any(windows, unix))]
         {
             return match absoluta_cli::module_adapter::load_module_project(&path, &[]) {
-                Ok(_) => {
-                    report_analysis(&path, Some(&source), Vec::new(), false, format, mode, &[])
+                Ok(loaded) => {
+                    let checked = loaded.project.program();
+                    let report = |diagnostic: Diagnostic| {
+                        let error_source = diagnostic.primary_span.and_then(|span| {
+                            loaded
+                                .sources
+                                .iter()
+                                .find(|candidate| candidate.id() == span.file_id())
+                        });
+                        let label = error_source
+                            .map(|source| PathBuf::from(source.name()))
+                            .unwrap_or_else(|| path.clone());
+                        report_analysis(
+                            &label,
+                            error_source.or(Some(&source)),
+                            vec![diagnostic],
+                            false,
+                            format,
+                            mode,
+                            &[],
+                        )
+                    };
+                    match mode {
+                        SyntaxMode::Check => match analyze_effects(checked) {
+                            Ok(requirements) => {
+                                let diagnostics = if policy_path.is_some() {
+                                    authority
+                                        .capabilities
+                                        .preflight(checked)
+                                        .err()
+                                        .into_iter()
+                                        .collect()
+                                } else {
+                                    Vec::new()
+                                };
+                                report_analysis(
+                                    &path,
+                                    Some(&source),
+                                    diagnostics,
+                                    false,
+                                    format,
+                                    mode,
+                                    &requirements,
+                                )
+                            }
+                            Err(diagnostic) => report(diagnostic),
+                        },
+                        SyntaxMode::Run => {
+                            let mut host = StdoutHost;
+                            match run_program_with_capabilities(
+                                checked,
+                                &mut host,
+                                authority.limits,
+                                authority.capabilities,
+                            ) {
+                                Ok(()) => ExitCode::SUCCESS,
+                                Err(diagnostic) => report(diagnostic),
+                            }
+                        }
+                        _ => unreachable!(),
+                    }
                 }
                 Err(error) => {
                     let label = error
@@ -820,7 +881,7 @@ fn inspect_syntax_with_format(
                 Some(&source),
                 vec![Diagnostic::error(
                     DiagnosticCode::UnsupportedFeature,
-                    "local module project check is not supported on this platform yet",
+                    "local module project check/run is not supported on this platform yet",
                     None,
                 )],
                 false,
@@ -876,7 +937,7 @@ fn print_help() {
     println!("  ast FILE     Inspect AST (development only)");
     println!("  lowered FILE Inspect lowered AST (development only)");
     println!("  check FILE  Validate without execution (local module projects included)");
-    println!("  run FILE    Execute an Absoluta program");
+    println!("  run FILE    Execute an Absoluta program (local module projects included)");
     println!("  FILE.abs    Execute directly");
     println!("  check FILE --format human|json");
     println!("  run FILE --format human|json");

@@ -2,7 +2,9 @@
 //!
 //! The operator explicitly selects the root `.abs` file. Imports are then
 //! resolved only as sibling `<identifier>.abs` files in that same directory.
-//! This adapter does not execute top-level code, grant filesystem authority to
+//! This adapter only loads and checks the project; execution of the root
+//! top level is the caller's explicit `run` decision. It does not grant
+//! filesystem authority to
 //! Absoluta code, search subdirectories, or provide a stable project ABI.
 
 use std::ffi::OsStr;
@@ -312,8 +314,7 @@ fn map_project_error(
         ),
         ProjectError::ExecutableTopLevel { module } => (
             DiagnosticCode::UnsupportedFeature,
-            "project modules may contain only declarations; project execution is not supported yet"
-                .to_owned(),
+            "imported project modules may contain only declarations".to_owned(),
             source_at(sources, module),
         ),
         ProjectError::ExportCount { module } => (
