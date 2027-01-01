@@ -1,0 +1,115 @@
+# F6e.2a.1: pure one-product reservation ledger, test-only.
+# No I/O or storage. The trusted host must eventually lock and persist
+# the complete state as a single aggregate. This is not a public contract.
+
+model Reserva:
+    int id
+    int quantidade
+    bool ativa
+
+model EstadoEstoque:
+    int produto_id
+    int quantidade_total
+    list Reserva reservas
+
+fn saldo_validado(EstadoEstoque estado) -> result int text:
+    if estado.produto_id <= 0:
+        result int text resposta = fail("produto invalido")
+        return resposta
+    if estado.quantidade_total < 0:
+        result int text resposta = fail("estoque invalido")
+        return resposta
+    list Reserva reservas = estado.reservas
+    if len(reservas) > 32:
+        result int text resposta = fail("limite da fixture")
+        return resposta
+    int saldo = estado.quantidade_total
+    for reserva in reservas:
+        if reserva.id <= 0:
+            result int text resposta = fail("reserva invalida")
+            return resposta
+        if reserva.quantidade <= 0:
+            result int text resposta = fail("reserva invalida")
+            return resposta
+        int ocorrencias = 0
+        for outra in reservas:
+            if outra.id == reserva.id:
+                ocorrencias = ocorrencias + 1
+        if ocorrencias != 1:
+            result int text resposta = fail("reserva duplicada")
+            return resposta
+        if reserva.ativa:
+            if reserva.quantidade > saldo:
+                result int text resposta = fail("estado inconsistente")
+                return resposta
+            saldo = saldo - reserva.quantidade
+    result int text resposta = ok(saldo)
+    return resposta
+
+pub fn disponivel(EstadoEstoque estado) -> result int text:
+    result int text resposta = saldo_validado(estado)
+    return resposta
+
+pub fn reservar(EstadoEstoque estado, int id, int quantidade) -> result EstadoEstoque text:
+    result int text saldo = saldo_validado(estado)
+    if not is_ok(saldo):
+        result EstadoEstoque text resposta = fail(error(saldo))
+        return resposta
+    if id <= 0:
+        result EstadoEstoque text resposta = fail("reserva invalida")
+        return resposta
+    if quantidade <= 0:
+        result EstadoEstoque text resposta = fail("reserva invalida")
+        return resposta
+    list Reserva reservas = estado.reservas
+    for reserva in reservas:
+        if reserva.id == id:
+            result EstadoEstoque text resposta = fail("reserva duplicada")
+            return resposta
+    if len(reservas) >= 32:
+        result EstadoEstoque text resposta = fail("limite da fixture")
+        return resposta
+    if quantidade > value(saldo):
+        result EstadoEstoque text resposta = fail("Sem estoque")
+        return resposta
+    Reserva nova:
+        id: id
+        quantidade: quantidade
+        ativa: true
+    reservas.add(nova)
+    EstadoEstoque candidato:
+        produto_id: estado.produto_id
+        quantidade_total: estado.quantidade_total
+        reservas: reservas
+    result EstadoEstoque text resposta = ok(candidato)
+    return resposta
+
+pub fn cancelar(EstadoEstoque estado, int id) -> result EstadoEstoque text:
+    result int text saldo = saldo_validado(estado)
+    if not is_ok(saldo):
+        result EstadoEstoque text resposta = fail(error(saldo))
+        return resposta
+    if id <= 0:
+        result EstadoEstoque text resposta = fail("reserva invalida")
+        return resposta
+    list Reserva reservas = estado.reservas
+    int indice = 0
+    for reserva in reservas:
+        if reserva.id == id:
+            if not reserva.ativa:
+                result EstadoEstoque text resposta = fail("reserva ja cancelada")
+                return resposta
+            Reserva cancelada:
+                id: reserva.id
+                quantidade: reserva.quantidade
+                ativa: false
+            reservas[indice] = cancelada
+            EstadoEstoque candidato:
+                produto_id: estado.produto_id
+                quantidade_total: estado.quantidade_total
+                reservas: reservas
+            result EstadoEstoque text resposta = ok(candidato)
+            return resposta
+        indice = indice + 1
+    result EstadoEstoque text resposta = fail("reserva nao encontrada")
+    return resposta
