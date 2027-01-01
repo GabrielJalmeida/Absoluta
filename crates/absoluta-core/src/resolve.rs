@@ -341,6 +341,10 @@ enum LocalBinding {
         schema: ModelId,
         slot: SlotId,
     },
+    IterationModel {
+        schema: ModelId,
+        slot: SlotId,
+    },
     NominalWrapper {
         kind: NominalWrapper,
         slot: SlotId,
@@ -829,7 +833,7 @@ impl<'a> Resolver<'a> {
         &self,
         name: &str,
         span: Span,
-        allow_model_list: bool,
+        allow_nominal_value: bool,
     ) -> Result<(), Diagnostic> {
         let kind = if Builtin::lookup(name).is_some() {
             "builtin"
@@ -837,9 +841,14 @@ impl<'a> Resolver<'a> {
             "function"
         } else if self.find_model(name).is_some() {
             "model"
-        } else if matches!(self.lookup_binding(name), Some(LocalBinding::Model { .. })) {
+        } else if matches!(
+            self.lookup_binding(name),
+            Some(LocalBinding::IterationModel { .. })
+        ) || (!allow_nominal_value
+            && matches!(self.lookup_binding(name), Some(LocalBinding::Model { .. })))
+        {
             "immutable model instance"
-        } else if !allow_model_list
+        } else if !allow_nominal_value
             && matches!(
                 self.lookup_binding(name),
                 Some(LocalBinding::ModelList { .. })
@@ -868,7 +877,11 @@ impl<'a> Resolver<'a> {
 
     fn lookup(&self, name: &str) -> Option<SlotId> {
         match self.lookup_binding(name) {
-            Some(LocalBinding::Value(slot) | LocalBinding::ModelList { slot, .. }) => Some(*slot),
+            Some(
+                LocalBinding::Value(slot)
+                | LocalBinding::Model { slot, .. }
+                | LocalBinding::ModelList { slot, .. },
+            ) => Some(*slot),
             _ => None,
         }
     }
@@ -907,9 +920,8 @@ impl<'a> Resolver<'a> {
 
         let slot = SlotId(self.slot_count);
         self.slot_count += 1;
-        let binding = model.map_or(LocalBinding::Value(slot), |schema| LocalBinding::Model {
-            schema,
-            slot,
+        let binding = model.map_or(LocalBinding::Value(slot), |schema| {
+            LocalBinding::IterationModel { schema, slot }
         });
         self.scopes.push(HashMap::from([(name, binding)]));
         let result = statements
@@ -1015,7 +1027,7 @@ impl<'a> Resolver<'a> {
                 name_span,
                 value,
             } => {
-                self.protect_assignment_name(&name, name_span, false)?;
+                self.protect_assignment_name(&name, name_span, true)?;
 
                 let value = self.expression(value)?;
 
@@ -1382,12 +1394,14 @@ impl<'a> Resolver<'a> {
         let value = self.expression(binding.value)?;
         let supported = matches!(
             &value.kind,
-            ResolvedExprKind::FunctionCall { .. } | ResolvedExprKind::WrapperAccess(_)
+            ResolvedExprKind::FunctionCall { .. }
+                | ResolvedExprKind::WrapperAccess(_)
+                | ResolvedExprKind::Variable(_)
         );
         if !supported {
             return Err(Diagnostic::error(
                 DiagnosticCode::UnsupportedFeature,
-                "model binding with '=' requires a function returning an existing model",
+                "model binding with '=' requires a function or an existing value of the exact type",
                 Some(value.span),
             ));
         }
@@ -1477,7 +1491,10 @@ impl<'a> Resolver<'a> {
         &self,
         access: &ModelFieldAccess,
     ) -> Result<ResolvedExprKind, Diagnostic> {
-        let Some(LocalBinding::Model { schema, slot }) = self.lookup_binding(&access.target) else {
+        let Some(
+            LocalBinding::Model { schema, slot } | LocalBinding::IterationModel { schema, slot },
+        ) = self.lookup_binding(&access.target)
+        else {
             return Err(Diagnostic::error(
                 DiagnosticCode::UndefinedName,
                 format!("'{}' is not a visible model instance", access.target),
@@ -1975,6 +1992,7 @@ impl<'a> Resolver<'a> {
                         Some(
                             LocalBinding::Value(slot)
                             | LocalBinding::Model { slot, .. }
+                            | LocalBinding::IterationModel { slot, .. }
                             | LocalBinding::ModelList { slot, .. }
                             | LocalBinding::NominalWrapper { slot, .. },
                         ) => *slot,

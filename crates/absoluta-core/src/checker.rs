@@ -727,16 +727,16 @@ impl TypeChecker<'_> {
                 }
                 if matches!(
                     value.ty,
-                    Type::Model(_)
-                        | Type::ModelList(_)
-                        | Type::OptionalModel(_)
+                    Type::OptionalModel(_)
                         | Type::OptionalModelList(_)
                         | Type::ResultModel(_)
                         | Type::ResultModelList(_)
-                ) {
+                ) || (action == AssignmentKind::Create
+                    && matches!(value.ty, Type::Model(_) | Type::ModelList(_)))
+                {
                     return Err(Diagnostic::error(
                         DiagnosticCode::UnsupportedFeature,
-                        "whole model or model-list assignment is not supported",
+                        "whole model or model-list copy requires a typed binding; reassignment requires an existing exact-typed variable",
                         Some(value.span),
                     ));
                 }
@@ -1017,11 +1017,13 @@ impl TypeChecker<'_> {
         };
         let supported = matches!(
             &value.kind,
-            CheckedExprKind::FunctionCall { .. } | CheckedExprKind::WrapperAccess(_)
+            CheckedExprKind::FunctionCall { .. }
+                | CheckedExprKind::WrapperAccess(_)
+                | CheckedExprKind::Variable(_)
         );
         if !supported || value.ty != ty {
             return Err(type_error(
-                "model binding requires a function returning the exact model type",
+                "model binding requires a function or an existing value of the exact model type",
                 value.span,
             ));
         }

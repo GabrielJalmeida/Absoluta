@@ -149,16 +149,14 @@ fn same_shape_models_and_model_lists_are_not_interchangeable() {
 }
 
 #[test]
-fn immutable_bindings_and_unapproved_forms_remain_rejected() {
+fn unapproved_forms_remain_rejected() {
     let prefix = format!(
         "{MODEL}fn consultar(Produto p) -> Produto:\n    return p\nfn listar(list Produto p) -> list Produto:\n    return p\n{VALUES}"
     );
     for tail in [
-        "Produto outro = p1",
         "Produto outro = Produto(id: 1)",
         "Produto p1 = consultar(p2)",
         "Produto outro = consultar(p1)\noutro.id = 2",
-        "Produto outro = consultar(p1)\noutro = p2",
         "fn f(p):\n    return p\nf(produtos)",
         "fn f(list Produto p) -> list Produto:\n    p",
         "fn f(list Produto p) -> list Produto:\n    return p[0]",
@@ -183,14 +181,12 @@ fn approved_list_return_binding_is_immutable_and_iterable() {
 }
 
 #[test]
-fn list_return_binding_requires_exact_nominal_type_and_a_call() {
+fn list_return_binding_requires_exact_nominal_type() {
     let prefix = format!(
         "{MODEL}model Pedido:\n    int id\nfn listar(list Produto p) -> list Produto:\n    return p\n{VALUES}"
     );
     for tail in [
         "list Pedido catalogo = listar(produtos)",
-        "list Produto catalogo = produtos",
-        "list Produto catalogo = listar(produtos)\ncatalogo = produtos",
         "Produto catalogo = listar(produtos)",
     ] {
         assert!(
