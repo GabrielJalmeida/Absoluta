@@ -3,6 +3,9 @@
 //! cooperative, bounded and non-panicking; no arbitrary user code or effects.
 use super::*;
 use crate::transaction_wire::{self as wire, Decision, Resolution};
+use crate::reservation::ReservationSnapshot;
+use crate::reservation_wire as rw;
+use std::process::Command;
 use std::process::{ChildStdin, ChildStdout};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 
@@ -32,14 +35,60 @@ pub struct TransactionRequest<'a> {
     pub deadline: Instant,
 }
 
-enum Action {
-    Stage(Vec<ProductRow>),
+/// Exact same direct-child supervision for both closed fixture protocols.
+pub struct ReservationRequest<'a> {
+    pub config: &'a FixtureConfig,
+    pub scope: FixtureScope,
+    pub deadline: Instant,
+}
+
+trait Protocol: Send + 'static {
+    type Snapshot: Send + PartialEq + 'static;
+    fn configure(&self, command:&mut Command);
+    fn initial(&self, output:&mut ChildStdout)->Result<Self::Snapshot,WireError>;
+    fn candidate(&self,input:&mut ChildStdin,snapshot:&Self::Snapshot)->Result<(),WireError>;
+    fn staged(&self,output:&mut ChildStdout)->Result<Self::Snapshot,WireError>;
+    fn decision(&self,input:&mut ChildStdin,decision:Decision)->Result<(),WireError>;
+    fn resolution(&self,output:&mut ChildStdout)->Result<Resolution,WireError>;
+}
+
+struct ProductProtocol { scope:FixtureScope, limits:SnapshotLimits }
+impl Protocol for ProductProtocol {
+    type Snapshot=Vec<ProductRow>;
+    fn configure(&self,command:&mut Command) {
+        command.env(OPERATION,TRANSACTION)
+            .env(ROWS,self.limits.rows().to_string())
+            .env(NAME_BYTES,self.limits.name_bytes().to_string())
+            .env(TOTAL_BYTES,self.limits.total_bytes().to_string());
+    }
+    fn initial(&self,output:&mut ChildStdout)->Result<Self::Snapshot,WireError>{wire::read_initial(output,self.scope,self.limits)}
+    fn candidate(&self,input:&mut ChildStdin,snapshot:&Self::Snapshot)->Result<(),WireError>{wire::write_candidate(input,self.scope,self.limits,snapshot)}
+    fn staged(&self,output:&mut ChildStdout)->Result<Self::Snapshot,WireError>{wire::read_staged(output,self.scope,self.limits)}
+    fn decision(&self,input:&mut ChildStdin,decision:Decision)->Result<(),WireError>{wire::write_decision(input,decision)}
+    fn resolution(&self,output:&mut ChildStdout)->Result<Resolution,WireError>{wire::read_resolution(output)}
+}
+
+struct ReservationProtocol { scope:FixtureScope }
+impl Protocol for ReservationProtocol {
+    type Snapshot=ReservationSnapshot;
+    fn configure(&self,command:&mut Command){command.env(OPERATION,RESERVATION_TRANSACTION);}
+    fn initial(&self,output:&mut ChildStdout)->Result<Self::Snapshot,WireError>{rw::read_initial(output,self.scope)}
+    fn candidate(&self,input:&mut ChildStdin,snapshot:&Self::Snapshot)->Result<(),WireError>{rw::write_candidate(input,self.scope,snapshot)}
+    fn staged(&self,output:&mut ChildStdout)->Result<Self::Snapshot,WireError>{rw::read_staged(output,self.scope)}
+    fn decision(&self,input:&mut ChildStdin,decision:Decision)->Result<(),WireError>{rw::write_decision(input,decision)}
+    fn resolution(&self,output:&mut ChildStdout)->Result<Resolution,WireError>{rw::read_resolution(output)}
+}
+
+struct SessionRequest<'a,P> { config:&'a FixtureConfig, scope:FixtureScope, deadline:Instant, protocol:P }
+
+enum Action<S> {
+    Stage(S),
     Resolve(Decision),
 }
 
-enum Event {
-    Initial(Vec<ProductRow>),
-    Staged(Vec<ProductRow>),
+enum Event<S> {
+    Initial(S),
+    Staged(S),
 }
 
 pub(super) type TransactionIo = thread::JoinHandle<Result<Resolution, TransactionFailure>>;
@@ -51,28 +100,27 @@ fn worker_failed() -> TransactionFailure {
     TransactionFailure::Connection(CheckOutcome::WorkerFailed)
 }
 
-struct PipeSession {
+struct PipeSession<P: Protocol> {
     input: ChildStdin,
     output: ChildStdout,
-    scope: FixtureScope,
-    limits: SnapshotLimits,
-    actions: Receiver<Action>,
-    events: Sender<Event>,
+    protocol: P,
+    actions: Receiver<Action<P::Snapshot>>,
+    events: Sender<Event<P::Snapshot>>,
 }
 
-impl PipeSession {
+impl<P: Protocol> PipeSession<P> {
     fn run(mut self) -> Result<Resolution, TransactionFailure> {
         let initial =
-            wire::read_initial(&mut self.output, self.scope, self.limits).map_err(protocol)?;
+            self.protocol.initial(&mut self.output).map_err(protocol)?;
         self.events
             .send(Event::Initial(initial))
             .map_err(|_| worker_failed())?;
         let decision = match self.actions.recv().map_err(|_| worker_failed())? {
             Action::Resolve(Decision::Rollback) => Decision::Rollback,
             Action::Stage(candidate) => {
-                wire::write_candidate(&mut self.input, self.scope, self.limits, &candidate)
+                self.protocol.candidate(&mut self.input, &candidate)
                     .map_err(protocol)?;
-                let staged = wire::read_staged(&mut self.output, self.scope, self.limits)
+                let staged = self.protocol.staged(&mut self.output)
                     .map_err(protocol)?;
                 if staged != candidate {
                     return Err(TransactionFailure::StagedMismatch);
@@ -87,9 +135,9 @@ impl PipeSession {
             }
             Action::Resolve(Decision::Commit) => return Err(worker_failed()),
         };
-        wire::write_decision(&mut self.input, decision).map_err(protocol)?;
+        self.protocol.decision(&mut self.input, decision).map_err(protocol)?;
         drop(self.input); // EOF is part of the authorization, not optional.
-        wire::read_resolution(&mut self.output).map_err(protocol)
+        self.protocol.resolution(&mut self.output).map_err(protocol)
     }
 }
 
@@ -112,6 +160,28 @@ impl ConnectionPort {
         transition: impl FnOnce(Vec<ProductRow>) -> Option<Vec<ProductRow>>,
         authorize: impl FnOnce(Vec<ProductRow>) -> bool,
     ) -> TransactionResult {
+        self.transact_protocol(SessionRequest{config:request.config,scope:request.scope,deadline:request.deadline,protocol:ProductProtocol{scope:request.scope,limits:request.limits}},cancelled,transition,authorize)
+    }
+
+    /// Same slot/deadline/EOF/acknowledgement discipline as product
+    /// transactions. Only the closed reservation snapshot is exchanged.
+    pub fn transact_reservation_with_cancel(
+        &mut self,
+        request: ReservationRequest<'_>,
+        cancelled: impl Fn() -> bool,
+        transition: impl FnOnce(ReservationSnapshot) -> Option<ReservationSnapshot>,
+        authorize: impl FnOnce(ReservationSnapshot) -> bool,
+    ) -> TransactionResult {
+        self.transact_protocol(SessionRequest{config:request.config,scope:request.scope,deadline:request.deadline,protocol:ReservationProtocol{scope:request.scope}},cancelled,transition,authorize)
+    }
+
+    fn transact_protocol<P:Protocol>(
+        &mut self,
+        request:SessionRequest<'_,P>,
+        cancelled:impl Fn()->bool,
+        transition:impl FnOnce(P::Snapshot)->Option<P::Snapshot>,
+        authorize:impl FnOnce(P::Snapshot)->bool,
+    )->TransactionResult {
         if self.occupied() {
             return TransactionResult::NotCommitted(TransactionFailure::Connection(
                 CheckOutcome::CleanupUnconfirmed,
@@ -122,13 +192,8 @@ impl ConnectionPort {
             return TransactionResult::NotCommitted(TransactionFailure::Connection(reason));
         }
         let mut command = self.command(request.config, request.scope);
-        command
-            .env(OPERATION, TRANSACTION)
-            .env(ROWS, request.limits.rows().to_string())
-            .env(NAME_BYTES, request.limits.name_bytes().to_string())
-            .env(TOTAL_BYTES, request.limits.total_bytes().to_string())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped());
+        request.protocol.configure(&mut command);
+        command.stdin(Stdio::piped()).stdout(Stdio::piped());
         let mut child = match command.spawn() {
             Ok(child) => child,
             Err(_) => {
@@ -148,8 +213,7 @@ impl ConnectionPort {
         let session = PipeSession {
             input,
             output,
-            scope: request.scope,
-            limits: request.limits,
+            protocol: request.protocol,
             actions: action_receive,
             events: event_send,
         };
