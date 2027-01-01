@@ -907,6 +907,22 @@ fn real_transition_commit_confirmed_by_database_but_response_lost_to_host() {
         Err(ProductTransitionError::CommitUnknown(_))
     ));
     assert!(gate.writes_blocked());
+    assert_eq!(
+        gate.dispatch_persistent(
+            Request {
+                method: Method::Get,
+                path: HEALTH_PATH,
+                content_type: None,
+                body: &[]
+            },
+            RuntimeLimits::default(),
+            &CancellationToken::new(),
+            later()
+        ),
+        Err(PersistentDispatchError::Write(
+            ProductTransitionError::WritesBlocked
+        ))
+    );
     reaped(&gate, 1);
     assert_eq!(
         gate.transition_product(
@@ -934,4 +950,371 @@ fn real_transition_commit_confirmed_by_database_but_response_lost_to_host() {
     let deleted = fixture_transition(&mut observer, "/produtos/excluir", b"[2]");
     assert_eq!(deleted["ok"].as_array().unwrap().len(), 1);
     reaped(&observer, 2);
+}
+
+#[test]
+fn preflight_persistent_dispatch_rejects_bad_routes_and_list_args_before_spawn() {
+    let project = project();
+    let mut gate = bridge(
+        &project,
+        std::env::current_exe().unwrap(),
+        fake_config(1),
+        FixtureScope::A,
+    );
+    let runtime = RuntimeLimits::default();
+    let token = CancellationToken::new();
+    for (request, error) in [
+        (
+            transition_request("/produto", b"[]"),
+            DispatchError::NotFound,
+        ),
+        (
+            transition_request("/produtos/listar", b"[1]"),
+            DispatchError::InvalidInput,
+        ),
+        (
+            Request {
+                method: Method::Get,
+                ..transition_request("/produtos/listar", b"[]")
+            },
+            DispatchError::MethodNotAllowed,
+        ),
+        (
+            Request {
+                content_type: None,
+                ..transition_request("/produtos/listar", b"[]")
+            },
+            DispatchError::UnsupportedMediaType,
+        ),
+        (
+            Request {
+                method: Method::Get,
+                path: HEALTH_PATH,
+                content_type: None,
+                body: b"[]",
+            },
+            DispatchError::UnexpectedBody,
+        ),
+        (
+            transition_request(HEALTH_PATH, b"[]"),
+            DispatchError::MethodNotAllowed,
+        ),
+    ] {
+        assert_eq!(
+            gate.dispatch_persistent(request, runtime, &token, later()),
+            Err(PersistentDispatchError::Gateway(error))
+        );
+    }
+    assert_eq!(
+        gate.dispatch_persistent(
+            transition_request("/produtos/criar", b"[]"),
+            runtime,
+            &token,
+            later()
+        ),
+        Err(PersistentDispatchError::Write(
+            ProductTransitionError::Gateway(DispatchError::InvalidInput)
+        ))
+    );
+    assert_eq!(
+        gate.dispatch_persistent(
+            transition_request("/produtos/listar", b"[]"),
+            runtime,
+            &token,
+            Instant::now()
+        ),
+        Err(PersistentDispatchError::Gateway(DispatchError::Control(
+            ControlExit::DeadlineExceeded
+        )))
+    );
+    token.cancel();
+    assert_eq!(
+        gate.dispatch_persistent(
+            transition_request("/produtos/listar", b"[]"),
+            runtime,
+            &token,
+            later()
+        ),
+        Err(PersistentDispatchError::Gateway(DispatchError::Control(
+            ControlExit::Cancelled
+        )))
+    );
+    gate.begin_drain();
+    assert_eq!(
+        gate.dispatch_persistent(
+            transition_request("/produtos/listar", b"[]"),
+            runtime,
+            &CancellationToken::new(),
+            later()
+        ),
+        Err(PersistentDispatchError::Gateway(DispatchError::NotReady))
+    );
+    assert!(gate.try_stop());
+    reaped(&gate, 0);
+}
+
+#[test]
+#[ignore = "requires trusted separately built PostgreSQL worker"]
+fn synthetic_persistent_list_cancel_does_not_publish() {
+    let token = CancellationToken::new();
+    let (number, server) = peer(true, Some(token.clone()));
+    let project = project();
+    let mut gate = bridge(&project, worker(), fake_config(number), FixtureScope::A);
+    assert_eq!(
+        gate.dispatch_persistent(
+            transition_request("/produtos/listar", b"[]"),
+            RuntimeLimits::default(),
+            &token,
+            later()
+        ),
+        Err(PersistentDispatchError::Read(ProductReadError::Control(
+            ControlExit::Cancelled
+        )))
+    );
+    assert!(server.join().unwrap());
+    reaped(&gate, 1);
+}
+
+#[test]
+#[ignore = "requires trusted separately built PostgreSQL worker"]
+fn synthetic_persistent_list_unavailable_never_falls_back_to_memory() {
+    let (number, server) = peer(false, None);
+    let project = project();
+    let mut gate = bridge(&project, worker(), fake_config(number), FixtureScope::A);
+    assert!(matches!(
+        gate.dispatch_persistent(
+            transition_request("/produtos/listar", b"[]"),
+            RuntimeLimits::default(),
+            &CancellationToken::new(),
+            later()
+        ),
+        Err(PersistentDispatchError::Read(_))
+    ));
+    assert!(server.join().unwrap());
+    reaped(&gate, 1);
+}
+
+#[test]
+#[ignore = "requires disposable PostgreSQL fixture with controlled bridge seed"]
+fn real_persistent_list_enforces_storage_and_response_limits() {
+    let project = project();
+    let cfg = || FixtureConfig::from_fixture_env().unwrap();
+    let codec = CodecLimits {
+        max_response_bytes: 8,
+        ..CodecLimits::default()
+    };
+    let gateway = DomainGateway::boot_manifest(&project, &DOMAIN_ROUTES, codec).unwrap();
+    let mut small = PostgresProbeGateway::new(
+        gateway,
+        ConnectionPort::new(worker()).unwrap(),
+        cfg(),
+        FixtureScope::A,
+    );
+    assert_eq!(
+        small.dispatch_persistent(
+            transition_request("/produtos/listar", b"[]"),
+            RuntimeLimits::default(),
+            &CancellationToken::new(),
+            later()
+        ),
+        Err(PersistentDispatchError::Gateway(
+            DispatchError::ResponseTooLarge
+        ))
+    );
+    let runtime = RuntimeLimits {
+        max_total_list_items: 0,
+        ..RuntimeLimits::default()
+    };
+    assert_eq!(
+        small.dispatch_persistent(
+            transition_request("/produtos/listar", b"[]"),
+            runtime,
+            &CancellationToken::new(),
+            later()
+        ),
+        Err(PersistentDispatchError::Read(ProductReadError::Connection(
+            ReadError::RowLimit
+        )))
+    );
+    reaped(&small, 2);
+    assert!(!small.writes_blocked());
+}
+
+fn persistent_rpc(
+    gate: &mut PostgresProbeGateway<'_>,
+    path: &str,
+    request: &[u8],
+) -> serde_json::Value {
+    let reply = gate
+        .dispatch_persistent(
+            transition_request(path, request),
+            RuntimeLimits::default(),
+            &CancellationToken::new(),
+            later(),
+        )
+        .unwrap();
+    let Reply::Value(body) = reply else {
+        panic!("expected value");
+    };
+    serde_json::from_slice(&body).unwrap()
+}
+
+fn restart_initial_a() -> serde_json::Value {
+    serde_json::json!([{"id":i64::MAX,"nome":"A\0","quantidade":i64::MAX}])
+}
+
+fn restart_created_a() -> serde_json::Value {
+    serde_json::json!([
+        {"id":i64::MAX,"nome":"A\0","quantidade":i64::MAX},
+        {"id":7001,"nome":"ação\0🚀","quantidade":4},
+        {"id":7002,"nome":"  B  ","quantidade":0}
+    ])
+}
+
+fn restart_updated_a() -> serde_json::Value {
+    serde_json::json!([
+        {"id":i64::MAX,"nome":"A\0","quantidade":i64::MAX},
+        {"id":7001,"nome":"atualizado","quantidade":7}
+    ])
+}
+
+fn restart_assert_scope_b(project: &ModuleProject) {
+    let mut other = bridge(
+        project,
+        worker(),
+        FixtureConfig::from_fixture_env().unwrap(),
+        FixtureScope::B,
+    );
+    assert_eq!(
+        persistent_rpc(&mut other, "/produtos/listar", b"[]"),
+        serde_json::json!([{"id":i64::MAX,"nome":"B","quantidade":2}])
+    );
+    assert!(other.try_stop());
+    reaped(&other, 1);
+}
+
+// Each restart_* case is run by a separate cargo test process, in this
+// explicit order, with service restarts between stages in the workflow.
+// They are not part of the real_* batch and must not be run out of order.
+#[test]
+#[ignore = "restart sequence stage 1, disposable PostgreSQL only"]
+fn restart_create_before_database_restart() {
+    let project = project();
+    let mut gate = bridge(
+        &project,
+        worker(),
+        FixtureConfig::from_fixture_env().unwrap(),
+        FixtureScope::A,
+    );
+    assert_eq!(
+        gate.dispatch_persistent(
+            Request {
+                method: Method::Get,
+                path: HEALTH_PATH,
+                content_type: None,
+                body: &[]
+            },
+            RuntimeLimits::default(),
+            &CancellationToken::new(),
+            later()
+        ),
+        Ok(Reply::Healthy)
+    );
+    assert_eq!(
+        persistent_rpc(&mut gate, "/produtos/listar", b"[]"),
+        restart_initial_a()
+    );
+    let first = br#"[{"id":7001,"nome":"a\u00e7\u00e3o\u0000\ud83d\ude80","quantidade":4}]"#;
+    assert_eq!(
+        persistent_rpc(&mut gate, "/produtos/criar", first)["ok"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        persistent_rpc(
+            &mut gate,
+            "/produtos/criar",
+            br#"[{"id":7002,"nome":"  B  ","quantidade":0}]"#
+        ),
+        serde_json::json!({"ok":restart_created_a()})
+    );
+    assert_eq!(
+        persistent_rpc(&mut gate, "/produtos/criar", first),
+        serde_json::json!({"fail":"produto duplicado"})
+    );
+    assert_eq!(
+        persistent_rpc(&mut gate, "/produtos/listar", b"[]"),
+        restart_created_a()
+    );
+    restart_assert_scope_b(&project);
+    assert!(gate.try_stop());
+    reaped(&gate, 6);
+}
+
+#[test]
+#[ignore = "restart sequence stage 2, disposable PostgreSQL only"]
+fn restart_verify_created_then_update_and_delete() {
+    let project = project();
+    let mut gate = bridge(
+        &project,
+        worker(),
+        FixtureConfig::from_fixture_env().unwrap(),
+        FixtureScope::A,
+    );
+    assert_eq!(
+        persistent_rpc(&mut gate, "/produtos/listar", b"[]"),
+        restart_created_a()
+    );
+    assert_eq!(
+        persistent_rpc(
+            &mut gate,
+            "/produtos/atualizar",
+            br#"[{"id":7001,"nome":"atualizado","quantidade":7}]"#
+        )["ok"][1]["quantidade"],
+        7
+    );
+    assert_eq!(
+        persistent_rpc(&mut gate, "/produtos/excluir", b"[7002]"),
+        serde_json::json!({"ok":restart_updated_a()})
+    );
+    assert_eq!(
+        persistent_rpc(&mut gate, "/produtos/excluir", b"[7002]"),
+        serde_json::json!({"fail":"produto nao encontrado"})
+    );
+    assert_eq!(
+        persistent_rpc(&mut gate, "/produtos/listar", b"[]"),
+        restart_updated_a()
+    );
+    restart_assert_scope_b(&project);
+    assert!(gate.try_stop());
+    reaped(&gate, 5);
+}
+
+#[test]
+#[ignore = "restart sequence stage 3, disposable PostgreSQL only"]
+fn restart_verify_update_delete_and_restore_fixture() {
+    let project = project();
+    let mut gate = bridge(
+        &project,
+        worker(),
+        FixtureConfig::from_fixture_env().unwrap(),
+        FixtureScope::A,
+    );
+    assert_eq!(
+        persistent_rpc(&mut gate, "/produtos/listar", b"[]"),
+        restart_updated_a()
+    );
+    assert_eq!(
+        persistent_rpc(&mut gate, "/produtos/excluir", b"[7001]"),
+        serde_json::json!({"ok":restart_initial_a()})
+    );
+    assert_eq!(
+        persistent_rpc(&mut gate, "/produtos/listar", b"[]"),
+        restart_initial_a()
+    );
+    restart_assert_scope_b(&project);
+    assert!(gate.try_stop());
+    reaped(&gate, 3);
 }

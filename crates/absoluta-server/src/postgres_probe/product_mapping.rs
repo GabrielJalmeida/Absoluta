@@ -264,15 +264,14 @@ impl<'a> ProductMapper<'a> {
         Ok(value)
     }
 
-    /// Prepare exact typed values for future write binds; this does not write.
-    /// Ordinals are list positions, not domain fields or public identities.
-    pub fn encode_rows(
+    /// Revalidate a checked list without allocating a storage snapshot.
+    pub(crate) fn validate_product_list(
         self,
         value: &DomainValue<'_>,
         runtime: RuntimeLimits,
         token: &CancellationToken,
         deadline: Instant,
-    ) -> Result<Vec<ProductRow>, MappingError> {
+    ) -> Result<(), MappingError> {
         checkpoint(token, deadline)?;
         let DomainValue::Atom(AtomValue::ModelList { items, .. }) = value else {
             return Err(MappingError::IncompatibleSchema);
@@ -285,6 +284,23 @@ impl<'a> ProductMapper<'a> {
             let (id, name, quantity) = fields(item)?;
             validation.check(id, ordinal as i64, name, quantity)?;
         }
+        checkpoint(token, deadline)?;
+        Ok(())
+    }
+
+    /// Prepare exact typed values for write binds; this does not write.
+    /// Ordinals are list positions, not domain fields or public identities.
+    pub fn encode_rows(
+        self,
+        value: &DomainValue<'_>,
+        runtime: RuntimeLimits,
+        token: &CancellationToken,
+        deadline: Instant,
+    ) -> Result<Vec<ProductRow>, MappingError> {
+        self.validate_product_list(value, runtime, token, deadline)?;
+        let DomainValue::Atom(AtomValue::ModelList { items, .. }) = value else {
+            return Err(MappingError::IncompatibleSchema);
+        };
         let mut rows = Vec::new();
         rows.try_reserve_exact(items.len())
             .map_err(|_| MappingError::Allocation)?;

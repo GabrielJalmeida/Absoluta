@@ -188,10 +188,10 @@ struct Route<'a> {
     wire_contract: DomainContract<'a>,
 }
 
-// Host-only prepared transition. There is deliberately no mutable gateway
+// Host-only prepared stateful operation. There is deliberately no mutable gateway
 // reference or in-memory state publication in this path.
 #[cfg(feature = "local-postgres-probe")]
-pub(crate) struct PreparedTransition<'g, 'a> {
+pub(crate) struct PreparedStateful<'g, 'a> {
     project: &'a ModuleProject,
     route: &'g Route<'a>,
     codec: CodecLimits,
@@ -205,14 +205,14 @@ pub(crate) struct EvaluatedTransition<'a> {
 }
 
 #[cfg(feature = "local-postgres-probe")]
-impl<'a> PreparedTransition<'_, 'a> {
-    pub(crate) fn evaluate(
+impl<'a> PreparedStateful<'_, 'a> {
+    fn execute(
         self,
         snapshot: DomainValue<'a>,
         runtime: RuntimeLimits,
         token: &CancellationToken,
         deadline: Instant,
-    ) -> Result<EvaluatedTransition<'a>, DispatchError> {
+    ) -> Result<(DomainReturn<'a>, Vec<u8>), DispatchError> {
         checkpoint(token, deadline)?;
         let control = InvocationControl::new(token.clone(), deadline);
         let mut args = self.args;
@@ -229,10 +229,25 @@ impl<'a> PreparedTransition<'_, 'a> {
             )
             .map_err(|_| DispatchError::Internal)?;
         let value = report.outcome.map_err(invoke_error)?;
-        // Materialize and validate the entire response before DML is staged.
+        // Materialize and validate the entire response before DML is staged
+        // (or before returning the read-only checked list).
         let body = encode_return(&self.route.contract, &value, self.codec, runtime, &control)
             .map_err(|error| codec_error(error, false))?;
         checkpoint(token, deadline)?;
+        Ok((value, body))
+    }
+
+    pub(crate) fn evaluate(
+        self,
+        snapshot: DomainValue<'a>,
+        runtime: RuntimeLimits,
+        token: &CancellationToken,
+        deadline: Instant,
+    ) -> Result<EvaluatedTransition<'a>, DispatchError> {
+        if self.route.manifest.operation != DomainOperation::Transition {
+            return Err(DispatchError::Internal);
+        }
+        let (value, body) = self.execute(snapshot, runtime, token, deadline)?;
         let candidate = match value {
             DomainReturn::Value(DomainValue::Result {
                 outcome: Ok(candidate),
@@ -244,6 +259,25 @@ impl<'a> PreparedTransition<'_, 'a> {
             _ => return Err(DispatchError::Internal),
         };
         Ok(EvaluatedTransition { body, candidate })
+    }
+
+    pub(crate) fn evaluate_list(
+        self,
+        snapshot: DomainValue<'a>,
+        runtime: RuntimeLimits,
+        token: &CancellationToken,
+        deadline: Instant,
+    ) -> Result<(DomainValue<'a>, Vec<u8>), DispatchError> {
+        if self.route.manifest.operation != DomainOperation::SnapshotList {
+            return Err(DispatchError::Internal);
+        }
+        let (value, body) = self.execute(snapshot, runtime, token, deadline)?;
+        match value {
+            DomainReturn::Value(value @ DomainValue::Atom(AtomValue::ModelList { .. })) => {
+                Ok((value, body))
+            }
+            _ => Err(DispatchError::Internal),
+        }
     }
 }
 
@@ -452,8 +486,22 @@ impl<'a> DomainGateway<'a> {
         }
     }
 
-    /// Decode only the client command using the existing checked manifest.
-    /// The locked storage snapshot is supplied later by the trusted host.
+    /// Only the independently checked stateful manifest is eligible for the
+    /// persistent host adapter; never dispatch a stateless route by fallback.
+    #[cfg(feature = "local-postgres-probe")]
+    pub(crate) fn persistent_operation(&self, path: &str) -> Option<DomainOperation> {
+        if !valid_path(path) {
+            return None;
+        }
+        self.routes
+            .iter()
+            .find(|route| {
+                route.manifest.path == path
+                    && route.manifest.operation != DomainOperation::Stateless
+            })
+            .map(|route| route.manifest.operation)
+    }
+
     #[cfg(feature = "local-postgres-probe")]
     pub(crate) fn prepare_transition(
         &self,
@@ -461,20 +509,39 @@ impl<'a> DomainGateway<'a> {
         runtime: RuntimeLimits,
         token: &CancellationToken,
         deadline: Instant,
-    ) -> Result<PreparedTransition<'_, 'a>, DispatchError> {
+    ) -> Result<PreparedStateful<'_, 'a>, DispatchError> {
+        self.prepare_stateful(
+            DomainOperation::Transition,
+            request,
+            runtime,
+            token,
+            deadline,
+        )
+    }
+
+    /// Decode only the client command using the existing checked manifest.
+    /// The locked storage snapshot is supplied later by the trusted host.
+    #[cfg(feature = "local-postgres-probe")]
+    pub(crate) fn prepare_stateful(
+        &self,
+        operation: DomainOperation,
+        request: Request<'_>,
+        runtime: RuntimeLimits,
+        token: &CancellationToken,
+        deadline: Instant,
+    ) -> Result<PreparedStateful<'_, 'a>, DispatchError> {
         if self.state != Lifecycle::Ready {
             return Err(DispatchError::NotReady);
         }
         checkpoint(token, deadline)?;
-        if !valid_path(request.path) {
+        if operation == DomainOperation::Stateless || !valid_path(request.path) {
             return Err(DispatchError::NotFound);
         }
         let route = self
             .routes
             .iter()
             .find(|route| {
-                route.manifest.path == request.path
-                    && route.manifest.operation == DomainOperation::Transition
+                route.manifest.path == request.path && route.manifest.operation == operation
             })
             .ok_or(DispatchError::NotFound)?;
         if request.method != Method::Post {
@@ -496,7 +563,7 @@ impl<'a> DomainGateway<'a> {
         )
         .map_err(|error| codec_error(error, true))?;
         checkpoint(token, deadline)?;
-        Ok(PreparedTransition {
+        Ok(PreparedStateful {
             project: self.project,
             route,
             codec: self.codec,

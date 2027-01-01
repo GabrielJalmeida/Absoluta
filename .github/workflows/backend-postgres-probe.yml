@@ -204,6 +204,59 @@ jobs:
             ABS_PG_HOST_WORKER="$GITHUB_WORKSPACE/tooling/postgres-poc/target/$profile/abs-pg-connect-worker" \
               cargo test -p absoluta-server --features local-postgres-probe --lib --locked --offline "${flags[@]}" postgres_probe::tests::real_ -- --ignored --test-threads=1
           done
+      - name: Persistent CRUD across separate host processes and PostgreSQL restart
+        run: |
+          set -euo pipefail
+          container="abs-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          run_stage() {
+            local name="$1" log
+            log=$(mktemp)
+            ABS_PG_HOST_WORKER="$GITHUB_WORKSPACE/tooling/postgres-poc/target/$profile/abs-pg-connect-worker" \
+              cargo test -p absoluta-server --features local-postgres-probe --lib --locked --offline "${flags[@]}" "postgres_probe::tests::$name" -- --ignored --exact --test-threads=1 2>&1 | tee "$log"
+            grep -F "test postgres_probe::tests::$name ... ok" "$log"
+            rm -f "$log"
+          }
+          restart_fixture() {
+            local before after id mapping previous_port
+            previous_port="$ABS_PG_PROBE_PORT"
+            id=$(docker inspect -f '{{.Id}}' "$container")
+            before=$(docker exec "$container" psql -X -U abs_probe_admin -d abs_probe -v ON_ERROR_STOP=1 -Atc 'SELECT pg_postmaster_start_time()')
+            docker restart --timeout 10 "$container"
+            for attempt in $(seq 1 60); do
+              if docker exec "$container" pg_isready -h 127.0.0.1 -U abs_probe_admin -d abs_probe; then break; fi
+              sleep 1
+            done
+            docker exec "$container" pg_isready -h 127.0.0.1 -U abs_probe_admin -d abs_probe
+            after=$(docker exec "$container" psql -X -U abs_probe_admin -d abs_probe -v ON_ERROR_STOP=1 -Atc 'SELECT pg_postmaster_start_time()')
+            if [[ -z "$before" || -z "$after" || "$before" == "$after" ]]; then
+              echo "Postmaster start time did not change: before=$before after=$after"
+              exit 1
+            fi
+            if [[ "$(docker inspect -f '{{.Id}}' "$container")" != "$id" ]]; then
+              echo "Disposable container identity changed"
+              exit 1
+            fi
+            # Docker allocates an ephemeral host port; after restart the
+            # mapping may be different. Obtain it only from this same
+            # disposable container, never from caller data or a remote host.
+            mapping=$(docker port "$container" 5432/tcp)
+            if [[ ! "$mapping" =~ ^127\.0\.0\.1:([0-9]+)$ ]]; then
+              echo "Expected one IPv4-loopback mapping for restarted fixture"
+              exit 1
+            fi
+            export ABS_PG_PROBE_PORT="${BASH_REMATCH[1]}"
+            echo "Verified same disposable container; PostgreSQL postmaster restarted ($before -> $after)"
+            echo "Verified loopback mapping before=$previous_port after=$ABS_PG_PROBE_PORT"
+          }
+          for profile in debug release; do
+            flags=()
+            if [[ "$profile" == release ]]; then flags+=(--release); fi
+            run_stage restart_create_before_database_restart
+            restart_fixture
+            run_stage restart_verify_created_then_update_and_delete
+            restart_fixture
+            run_stage restart_verify_update_delete_and_restore_fixture
+          done
       - name: Isolated dependency inventory
         if: always()
         working-directory: tooling/postgres-poc
