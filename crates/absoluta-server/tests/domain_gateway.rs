@@ -5,14 +5,15 @@ use absoluta_core::backend_contract::ScalarKind;
 use absoluta_core::backend_control::CancellationToken;
 use absoluta_core::backend_project::ModuleProject;
 use absoluta_server::domain::{
-    AtomSpec, DomainGateway, DomainManifestRoute, DomainOperation, KindSpec, ModelSpec, ReturnSpec,
+    AtomSpec, DomainGateway, DomainManifestRoute, DomainOperation, FieldSpec, KindSpec, ModelSpec,
+    ReturnSpec,
 };
 use absoluta_server::{BootError, DispatchError, Method, Reply, Request};
 use std::time::{Duration, Instant};
 
 const MODEL: ModelSpec<'static> = ModelSpec {
     name: "estoque.Produto",
-    fields: &[("id", DataKind::Scalar(ScalarKind::Int))],
+    fields: &[("id", FieldSpec::Data(DataKind::Scalar(ScalarKind::Int)))],
 };
 const OPTIONAL: KindSpec<'static> = KindSpec::Optional(AtomSpec::Model(MODEL));
 const ROUTE: DomainManifestRoute<'static> = DomainManifestRoute {
@@ -43,7 +44,7 @@ fn manifest_checks_nominal_schema_variant_and_exact_export_before_ready() {
     }));
     let wrong_fields = KindSpec::Optional(AtomSpec::Model(ModelSpec {
         name: MODEL.name,
-        fields: &[("id", DataKind::Scalar(ScalarKind::Float))],
+        fields: &[("id", FieldSpec::Data(DataKind::Scalar(ScalarKind::Float)))],
     }));
     for kind in [wrong, wrong_fields, KindSpec::Atom(AtomSpec::Model(MODEL))] {
         let route = DomainManifestRoute {

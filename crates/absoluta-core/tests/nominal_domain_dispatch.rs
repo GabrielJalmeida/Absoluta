@@ -10,7 +10,7 @@ use absoluta_core::backend_domain::{
     AtomKind, AtomValue, DomainError, DomainInvokeError, DomainKind, DomainReturn, DomainValue,
     ModelKind,
 };
-use absoluta_core::backend_model::{ModelValue, NamedField};
+use absoluta_core::backend_model::{FieldValue, ModelValue, NamedField};
 use absoluta_core::backend_project::{ModuleProject, ProjectError};
 
 const SOURCE: &str = "model Produto:\n    text nome\n    list int quantidades\nmodel Outro:\n    text nome\n    list int quantidades\npub fn consultar(Produto p) -> Produto:\n    return p\npub fn listar(list Produto produtos) -> list Produto:\n    return produtos\npub fn escala(int n) -> int:\n    n + 1\npub fn outro(Outro p) -> Outro:\n    return p\npub fn escondido(Produto p) -> Produto:\n    return p";
@@ -47,14 +47,14 @@ fn model(kind: ModelKind<'_>) -> ModelValue<'_> {
         vec![
             NamedField {
                 name: "nome".into(),
-                value: DataValue::Scalar(ScalarValue::Text("caderno".into())),
+                value: FieldValue::Data(DataValue::Scalar(ScalarValue::Text("caderno".into()))),
             },
             NamedField {
                 name: "quantidades".into(),
-                value: DataValue::List {
+                value: FieldValue::Data(DataValue::List {
                     element: ScalarKind::Int,
                     items: vec![ScalarValue::Int(3), ScalarValue::Int(7)],
-                },
+                }),
             },
         ],
         RuntimeLimits::default(),
@@ -83,7 +83,7 @@ fn nominal_identity_preserves_fields_and_runtime_charges() {
     };
     assert!(value.belongs_to(kind.schema()));
     assert_eq!(
-        value.field("nome"),
+        value.data_field("nome"),
         Some(&DataValue::Scalar(ScalarValue::Text("caderno".into())))
     );
     let usage = report.usage.unwrap();

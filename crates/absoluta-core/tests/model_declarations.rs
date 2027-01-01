@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use absoluta_core::backend_compound::{DataError, DataValue};
 use absoluta_core::backend_contract::{ScalarKind, ScalarValue};
 use absoluta_core::backend_control::{CancellationToken, ControlExit, InvocationControl};
-use absoluta_core::backend_model::{ModelValue, ModelValueError, NamedField};
+use absoluta_core::backend_model::{FieldValue, ModelValue, ModelValueError, NamedField};
 use absoluta_core::model_schema::{MAX_MODEL_FIELDS, MAX_MODELS};
 use absoluta_core::{
     CheckedProgram, Diagnostic, DiagnosticCode, FileId, RuntimeLimits, ScalarType, SourceFile,
@@ -31,10 +31,10 @@ fn control() -> InvocationControl {
     )
 }
 
-fn field(name: &str, value: DataValue) -> NamedField {
+fn field(name: &str, value: DataValue) -> NamedField<'_> {
     NamedField {
         name: name.into(),
-        value,
+        value: FieldValue::Data(value),
     }
 }
 
@@ -148,9 +148,9 @@ fn named_fields_are_order_independent_exact_and_bound_to_schema_identity() {
     .unwrap();
     assert!(model.belongs_to(schema));
     assert!(!model.belongs_to(foreign.models().find("Produto").unwrap()));
-    assert_eq!(model.field("nome"), Some(&text("Notebook")));
-    assert_eq!(model.field("id"), Some(&int(7)));
-    assert_eq!(model.field("codigos"), Some(&ints(&[])));
+    assert_eq!(model.data_field("nome"), Some(&text("Notebook")));
+    assert_eq!(model.data_field("id"), Some(&int(7)));
+    assert_eq!(model.data_field("codigos"), Some(&ints(&[])));
     assert!(model.field("unknown").is_none());
     assert!(!format!("{model:?}").contains("Notebook"));
 }

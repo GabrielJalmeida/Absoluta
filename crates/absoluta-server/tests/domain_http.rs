@@ -122,6 +122,11 @@ async fn domain_http_round_trips_models_lists_optional_and_result() {
             r#"[{"id":1,"nome":"caderno","quantidade":0}]"#,
             r#"{"fail":"Sem estoque"}"#,
         ),
+        (
+            "/pedido",
+            r#"[{"cliente":{"nome":"Ana"},"itens":[{"id":1,"nome":"caderno","quantidade":2}],"observacao":null,"principal":null,"brindes":[]}]"#,
+            r#"{"cliente":{"nome":"Ana"},"itens":[{"id":1,"nome":"caderno","quantidade":2}],"observacao":null,"principal":null,"brindes":[]}"#,
+        ),
     ] {
         let response = server.request("POST", path, body, "application/json").await;
         assert_status(&response, 200);
@@ -149,6 +154,10 @@ async fn invalid_models_variants_and_untrusted_source_fail_closed_then_recover()
         ),
         ("/produto", r#"["show private"]"#),
         ("/resultado", r#"[{"ok":[],"fail":"private"}]"#),
+        (
+            "/pedido",
+            r#"[{"cliente":{"nome":"private","extra":1},"itens":[],"observacao":null,"principal":null,"brindes":null}]"#,
+        ),
     ] {
         let response = server.request("POST", path, body, "application/json").await;
         assert_status(&response, 400);

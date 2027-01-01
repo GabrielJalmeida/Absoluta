@@ -7,7 +7,8 @@ use absoluta_core::backend_contract::ScalarKind;
 use absoluta_core::backend_control::{CancellationToken, ControlExit};
 use absoluta_core::backend_project::ModuleProject;
 use absoluta_server::domain::{
-    AtomSpec, DomainGateway, DomainManifestRoute, DomainOperation, KindSpec, ModelSpec, ReturnSpec,
+    AtomSpec, DomainGateway, DomainManifestRoute, DomainOperation, FieldSpec, KindSpec, ModelSpec,
+    ReturnSpec,
 };
 use absoluta_server::{BootError, DispatchError, Method, Reply, Request};
 use std::time::{Duration, Instant};
@@ -15,9 +16,12 @@ use std::time::{Duration, Instant};
 const PRODUCT: ModelSpec<'static> = ModelSpec {
     name: "estoque.Produto",
     fields: &[
-        ("id", DataKind::Scalar(ScalarKind::Int)),
-        ("nome", DataKind::Scalar(ScalarKind::Text)),
-        ("quantidade", DataKind::Scalar(ScalarKind::Int)),
+        ("id", FieldSpec::Data(DataKind::Scalar(ScalarKind::Int))),
+        ("nome", FieldSpec::Data(DataKind::Scalar(ScalarKind::Text))),
+        (
+            "quantidade",
+            FieldSpec::Data(DataKind::Scalar(ScalarKind::Int)),
+        ),
     ],
 };
 const PRODUCT_VALUE: KindSpec<'static> = KindSpec::Atom(AtomSpec::Model(PRODUCT));

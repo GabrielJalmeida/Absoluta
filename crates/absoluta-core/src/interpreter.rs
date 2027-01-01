@@ -532,13 +532,7 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             Value::Wrapper(wrapper) => {
                 if let Some(payload) = wrapper.payload() {
                     self.step(span)?;
-                    match payload {
-                        Value::Model(_) | Value::ModelList(_) => {
-                            self.charge_root_nominal(payload, span)
-                        }
-                        Value::Text(_) => self.charge_root_data(payload, false, span),
-                        _ => Err(internal_error("invalid nominal wrapper payload", span)),
-                    }
+                    self.charge_root_field(payload, payload.ty(), span)
                 } else {
                     Ok(())
                 }
@@ -564,9 +558,21 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                 .field(id, position)
                 .filter(|value| value.ty() == field.ty())
                 .ok_or_else(|| internal_error("invalid domain field", span))?;
-            self.charge_root_data(value, true, span)?;
+            self.charge_root_field(value, field.ty(), span)?;
         }
         Ok(())
+    }
+
+    fn charge_root_field(&mut self, value: &Value, ty: Type, span: Span) -> Result<(), Diagnostic> {
+        if value.ty() != ty {
+            return Err(internal_error("invalid domain field", span));
+        }
+        match value {
+            Value::Model(_) | Value::ModelList(_) | Value::Wrapper(_) => {
+                self.charge_root_nominal(value, span)
+            }
+            _ => self.charge_root_data(value, true, span),
+        }
     }
 
     fn statement(&mut self, statement: &CheckedStmt, depth: usize) -> Result<Flow, Diagnostic> {

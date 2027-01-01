@@ -20,9 +20,17 @@ use crate::{
 };
 
 #[derive(Debug, Clone, Copy)]
+pub enum FieldSpec<'a> {
+    Data(DataKind),
+    Model(ModelSpec<'a>),
+    ModelList(ModelSpec<'a>),
+    Optional(&'a FieldSpec<'a>),
+}
+
+#[derive(Debug, Clone, Copy)]
 pub struct ModelSpec<'a> {
     pub name: &'a str,
-    pub fields: &'a [(&'a str, DataKind)],
+    pub fields: &'a [(&'a str, FieldSpec<'a>)],
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -93,6 +101,42 @@ fn data_type(kind: DataKind) -> Type {
     }
 }
 
+fn matches_field(spec: FieldSpec<'_>, ty: Type, actual: ModelKind<'_>) -> bool {
+    match spec {
+        FieldSpec::Data(kind) => ty == data_type(kind),
+        FieldSpec::Model(model) => match ty {
+            Type::Model(id) => actual
+                .registry()
+                .and_then(|registry| registry.get(id))
+                .is_some_and(|schema| {
+                    matches_model(
+                        model,
+                        ModelKind::in_registry(schema, actual.registry().unwrap()),
+                    )
+                }),
+            _ => false,
+        },
+        FieldSpec::ModelList(model) => match ty {
+            Type::ModelList(id) => actual
+                .registry()
+                .and_then(|registry| registry.get(id))
+                .is_some_and(|schema| {
+                    matches_model(
+                        model,
+                        ModelKind::in_registry(schema, actual.registry().unwrap()),
+                    )
+                }),
+            _ => false,
+        },
+        FieldSpec::Optional(payload) => ty.nominal_wrapper().is_some_and(|wrapper| match wrapper {
+            absoluta_core::types::NominalWrapper::Optional(payload_kind) => {
+                matches_field(*payload, payload_kind.ty(), actual)
+            }
+            _ => false,
+        }),
+    }
+}
+
 fn matches_model(spec: ModelSpec<'_>, actual: ModelKind<'_>) -> bool {
     let schema = actual.schema();
     schema.name() == spec.name
@@ -101,7 +145,9 @@ fn matches_model(spec: ModelSpec<'_>, actual: ModelKind<'_>) -> bool {
             .fields()
             .iter()
             .zip(spec.fields)
-            .all(|(field, (name, kind))| field.name() == *name && field.ty() == data_type(*kind))
+            .all(|(field, (name, kind))| {
+                field.name() == *name && matches_field(*kind, field.ty(), actual)
+            })
 }
 
 fn matches_atom(spec: AtomSpec<'_>, actual: AtomKind<'_>) -> bool {

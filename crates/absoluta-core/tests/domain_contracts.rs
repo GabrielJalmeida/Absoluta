@@ -9,7 +9,7 @@ use absoluta_core::backend_domain::{
     AtomKind, AtomValue, DomainContract, DomainError, DomainKind, DomainReturn, DomainReturnKind,
     DomainValue, ModelKind,
 };
-use absoluta_core::backend_model::{ModelValue, NamedField};
+use absoluta_core::backend_model::{FieldValue, ModelValue, NamedField};
 use absoluta_core::model_schema::ModelSchema;
 use absoluta_core::{
     CheckedProgram, FileId, RuntimeLimits, SourceFile, check_program, lower_program, parse_program,
@@ -49,18 +49,18 @@ fn model<'a>(schema: &'a ModelSchema, name: &str, control: &InvocationControl) -
         vec![
             NamedField {
                 name: "id".into(),
-                value: int(1),
+                value: FieldValue::Data(int(1)),
             },
             NamedField {
                 name: "nome".into(),
-                value: text(name),
+                value: FieldValue::Data(text(name)),
             },
             NamedField {
                 name: "codigos".into(),
-                value: DataValue::List {
+                value: FieldValue::Data(DataValue::List {
                     element: ScalarKind::Int,
                     items: vec![ScalarValue::Int(1)],
-                },
+                }),
             },
         ],
         RuntimeLimits::default(),
