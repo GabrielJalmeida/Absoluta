@@ -39,6 +39,12 @@ jobs:
           cargo fmt --all -- --check
           cargo clippy --all-targets --locked --offline -- -D warnings
           cargo test --locked --offline --no-run
+      - name: Host connection fault tests (debug and release)
+        working-directory: tooling/postgres-poc
+        run: |
+          set -euo pipefail
+          cargo test --locked --offline --test connection -- --test-threads=1
+          cargo test --release --locked --offline --test connection -- --test-threads=1
       - name: Start disposable loopback service and migrate
         run: |
           set -euo pipefail
@@ -74,6 +80,8 @@ jobs:
           set -euo pipefail
           cargo test --locked --offline --test live -- --ignored --test-threads=1 --nocapture
           cargo test --release --locked --offline --test live -- --ignored --test-threads=1 --nocapture
+          cargo test --locked --offline --test connection -- --ignored --test-threads=1
+          cargo test --release --locked --offline --test connection -- --ignored --test-threads=1
       - name: Isolated dependency inventory
         if: always()
         working-directory: tooling/postgres-poc
@@ -93,7 +101,7 @@ jobs:
         run: docker rm -fv "abs-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" || true
 
   windows-build:
-    name: PostgreSQL driver compile and lint / Windows
+    name: PostgreSQL driver build and synthetic failures / Windows
     runs-on: windows-2025
     timeout-minutes: 15
     defaults:
@@ -116,6 +124,8 @@ jobs:
           cargo clippy --all-targets --locked --offline -- -D warnings
           cargo test --locked --offline --no-run
           cargo test --release --locked --offline --no-run
+          cargo test --locked --offline --test connection -- --test-threads=1
+          cargo test --release --locked --offline --test connection -- --test-threads=1
       # Windows live DB is not claimed here: the fixture runs PG 18.7 on Linux.
 
   isolated-dependency-audit:
