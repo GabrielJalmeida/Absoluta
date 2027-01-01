@@ -4,7 +4,8 @@
 use postgres::{Client, Config, GenericClient, NoTls, error::SqlState};
 use std::time::Duration;
 
-const INSERT: &str = "INSERT INTO abs_probe.item (scope_id,id,ordinal,name_utf8,quantity) VALUES ($1,$2,$3,$4,$5)";
+const INSERT: &str =
+    "INSERT INTO abs_probe.item (scope_id,id,ordinal,name_utf8,quantity) VALUES ($1,$2,$3,$4,$5)";
 const READ: &str = "SELECT id,ordinal,name_utf8,quantity FROM abs_probe.item WHERE scope_id=$1 ORDER BY ordinal LIMIT 1001";
 const LOCK_SCOPE: &str = "SELECT id FROM abs_probe.scope WHERE id=$1 FOR UPDATE";
 
@@ -36,19 +37,29 @@ struct Item {
 fn checked<T>(result: Result<T, postgres::Error>) -> T {
     match result {
         Ok(value) => value,
-        Err(error) => panic!("PostgreSQL probe failed (SQLSTATE {:?})", error.code().map(SqlState::code)),
+        Err(error) => panic!(
+            "PostgreSQL probe failed (SQLSTATE {:?})",
+            error.code().map(SqlState::code)
+        ),
     }
 }
 
 fn expect_state<T>(result: Result<T, postgres::Error>, state: &SqlState) {
     match result {
         Ok(_) => panic!("expected SQLSTATE {}", state.code()),
-        Err(error) => assert!(error.code() == Some(state), "unexpected SQLSTATE {:?}", error.code().map(SqlState::code)),
+        Err(error) => assert!(
+            error.code() == Some(state),
+            "unexpected SQLSTATE {:?}",
+            error.code().map(SqlState::code)
+        ),
     }
 }
 
 fn connect() -> Client {
-    assert_eq!(std::env::var("ABS_PG_PROBE_ENABLE").as_deref(), Ok("disposable-v1"));
+    assert_eq!(
+        std::env::var("ABS_PG_PROBE_ENABLE").as_deref(),
+        Ok("disposable-v1")
+    );
     let port = std::env::var("ABS_PG_PROBE_PORT")
         .expect("fixture port required")
         .parse::<u16>()
@@ -58,15 +69,17 @@ fn connect() -> Client {
     assert!(!password.is_empty());
     // No DATABASE_URL, DNS, external address, user-supplied SQL, or default
     // credential fallback. NoTls is restricted to this disposable loopback test.
-    let mut client = checked(Config::new()
-        .host("127.0.0.1")
-        .port(port)
-        .user("abs_probe_app")
-        .dbname("abs_probe")
-        .password(password.as_bytes())
-        .connect_timeout(Duration::from_secs(3))
-        .application_name("absoluta-postgres-poc")
-        .connect(NoTls));
+    let mut client = checked(
+        Config::new()
+            .host("127.0.0.1")
+            .port(port)
+            .user("abs_probe_app")
+            .dbname("abs_probe")
+            .password(password.as_bytes())
+            .connect_timeout(Duration::from_secs(3))
+            .application_name("absoluta-postgres-poc")
+            .connect(NoTls),
+    );
     checked(client.batch_execute("SET statement_timeout='1500ms'; SET lock_timeout='200ms'; SET idle_in_transaction_session_timeout='5s'; SET transaction_timeout='8s';"));
     let role = checked(client.query_one("SELECT current_database()='abs_probe' AND current_user='abs_probe_app' AND NOT rolsuper AND NOT rolbypassrls FROM pg_roles WHERE rolname=current_user", &[]));
     assert!(checked(role.try_get::<_, bool>(0)));
@@ -80,13 +93,25 @@ fn reset(db: &mut Client) {
     let mut tx = checked(db.transaction());
     for scope in [Scope::A, Scope::B] {
         checked(tx.query_one(LOCK_SCOPE, &[&scope.id()]));
-        checked(tx.execute("DELETE FROM abs_probe.item WHERE scope_id=$1", &[&scope.id()]));
+        checked(tx.execute(
+            "DELETE FROM abs_probe.item WHERE scope_id=$1",
+            &[&scope.id()],
+        ));
     }
     checked(tx.commit());
 }
 
 fn insert(db: &mut impl GenericClient, scope: Scope, item: &Item) -> Result<u64, postgres::Error> {
-    db.execute(INSERT, &[&scope.id(), &item.id, &item.ordinal, &item.name.as_bytes(), &item.quantity])
+    db.execute(
+        INSERT,
+        &[
+            &scope.id(),
+            &item.id,
+            &item.ordinal,
+            &item.name.as_bytes(),
+            &item.quantity,
+        ],
+    )
 }
 
 fn snapshot(db: &mut impl GenericClient, scope: Scope) -> Vec<Item> {
@@ -94,19 +119,26 @@ fn snapshot(db: &mut impl GenericClient, scope: Scope) -> Vec<Item> {
     // nominal domain reconstruction are additional gates before real adapter use.
     let rows = checked(db.query(READ, &[&scope.id()]));
     assert!(rows.len() <= 1000);
-    rows.into_iter().map(|row| {
-        let encoded: Vec<u8> = checked(row.try_get(2));
-        Item {
-            id: checked(row.try_get(0)),
-            ordinal: checked(row.try_get(1)),
-            name: String::from_utf8(encoded).expect("valid UTF-8 fixture"),
-            quantity: checked(row.try_get(3)),
-        }
-    }).collect()
+    rows.into_iter()
+        .map(|row| {
+            let encoded: Vec<u8> = checked(row.try_get(2));
+            Item {
+                id: checked(row.try_get(0)),
+                ordinal: checked(row.try_get(1)),
+                name: String::from_utf8(encoded).expect("valid UTF-8 fixture"),
+                quantity: checked(row.try_get(3)),
+            }
+        })
+        .collect()
 }
 
 fn item(id: i64, ordinal: i64, name: &str, quantity: i64) -> Item {
-    Item { id, ordinal, name: name.to_owned(), quantity }
+    Item {
+        id,
+        ordinal,
+        name: name.to_owned(),
+        quantity,
+    }
 }
 
 #[test]
@@ -116,7 +148,10 @@ fn role_and_version() {
     let version: String = checked(checked(db.query_one("SHOW server_version", &[])).try_get(0));
     assert!(version.starts_with("18.7"), "unexpected PostgreSQL version");
     println!("PostgreSQL server_version={version}");
-    expect_state(db.batch_execute("CREATE TABLE abs_probe.forbidden (id int)"), &SqlState::INSUFFICIENT_PRIVILEGE);
+    expect_state(
+        db.batch_execute("CREATE TABLE abs_probe.forbidden (id int)"),
+        &SqlState::INSUFFICIENT_PRIVILEGE,
+    );
     let one: i32 = checked(checked(db.query_one("SELECT 1", &[])).try_get(0));
     assert_eq!(one, 1);
 }
@@ -147,7 +182,10 @@ fn explicit_rollback() {
     checked(insert(&mut db, Scope::A, &original));
     let mut tx = checked(db.transaction());
     checked(tx.query_one(LOCK_SCOPE, &[&Scope::A.id()]));
-    checked(tx.execute("DELETE FROM abs_probe.item WHERE scope_id=$1", &[&Scope::A.id()]));
+    checked(tx.execute(
+        "DELETE FROM abs_probe.item WHERE scope_id=$1",
+        &[&Scope::A.id()],
+    ));
     checked(insert(&mut tx, Scope::A, &item(2, 0, "Caneta", 12)));
     checked(tx.rollback());
     assert_eq!(snapshot(&mut db, Scope::A), vec![original]);
@@ -160,16 +198,42 @@ fn constraints_and_transaction_failure() {
     reset(&mut db);
     let original = item(1, 0, "Produto", 3);
     checked(insert(&mut db, Scope::A, &original));
-    expect_state(insert(&mut db, Scope::A, &item(1, 1, "dup", 1)), &SqlState::UNIQUE_VIOLATION);
-    expect_state(insert(&mut db, Scope::A, &item(2, 0, "dup ordinal", 1)), &SqlState::UNIQUE_VIOLATION);
-    for invalid in [item(0, 1, "id", 1), item(2, 1000, "ord", 1), item(2, 1, "empty", -1), item(2, 1, "", 1)] {
-        expect_state(insert(&mut db, Scope::A, &invalid), &SqlState::CHECK_VIOLATION);
+    expect_state(
+        insert(&mut db, Scope::A, &item(1, 1, "dup", 1)),
+        &SqlState::UNIQUE_VIOLATION,
+    );
+    expect_state(
+        insert(&mut db, Scope::A, &item(2, 0, "dup ordinal", 1)),
+        &SqlState::UNIQUE_VIOLATION,
+    );
+    for invalid in [
+        item(0, 1, "id", 1),
+        item(2, 1000, "ord", 1),
+        item(2, 1, "empty", -1),
+        item(2, 1, "", 1),
+    ] {
+        expect_state(
+            insert(&mut db, Scope::A, &invalid),
+            &SqlState::CHECK_VIOLATION,
+        );
     }
-    expect_state(db.execute(INSERT, &[&3_i64, &2_i64, &0_i64, &b"x".as_slice(), &1_i64]), &SqlState::FOREIGN_KEY_VIOLATION);
+    expect_state(
+        db.execute(INSERT, &[&3_i64, &2_i64, &0_i64, &b"x".as_slice(), &1_i64]),
+        &SqlState::FOREIGN_KEY_VIOLATION,
+    );
     let mut tx = checked(db.transaction());
-    checked(tx.execute("UPDATE abs_probe.item SET quantity=$1 WHERE scope_id=$2 AND id=$3", &[&9_i64, &Scope::A.id(), &1_i64]));
-    expect_state(insert(&mut tx, Scope::A, &item(1, 1, "dup", 1)), &SqlState::UNIQUE_VIOLATION);
-    expect_state(tx.query_one("SELECT 1", &[]), &SqlState::IN_FAILED_SQL_TRANSACTION);
+    checked(tx.execute(
+        "UPDATE abs_probe.item SET quantity=$1 WHERE scope_id=$2 AND id=$3",
+        &[&9_i64, &Scope::A.id(), &1_i64],
+    ));
+    expect_state(
+        insert(&mut tx, Scope::A, &item(1, 1, "dup", 1)),
+        &SqlState::UNIQUE_VIOLATION,
+    );
+    expect_state(
+        tx.query_one("SELECT 1", &[]),
+        &SqlState::IN_FAILED_SQL_TRANSACTION,
+    );
     checked(tx.rollback());
     assert_eq!(snapshot(&mut db, Scope::A), vec![original]);
 }
@@ -186,7 +250,10 @@ fn scoped_queries_and_locks() {
     let mut tx_a = checked(first.transaction());
     checked(tx_a.query_one(LOCK_SCOPE, &[&Scope::A.id()]));
     let mut blocked = checked(second.transaction());
-    expect_state(blocked.query_one(LOCK_SCOPE, &[&Scope::A.id()]), &SqlState::LOCK_NOT_AVAILABLE);
+    expect_state(
+        blocked.query_one(LOCK_SCOPE, &[&Scope::A.id()]),
+        &SqlState::LOCK_NOT_AVAILABLE,
+    );
     checked(blocked.rollback());
     // Independent scope lock and write while scope A remains locked.
     let mut tx_b = checked(second.transaction());
@@ -196,7 +263,10 @@ fn scoped_queries_and_locks() {
     checked(tx_a.rollback());
     assert_eq!(snapshot(&mut first, Scope::A), vec![a]);
     assert_eq!(snapshot(&mut second, Scope::B), vec![b]);
-    checked(first.execute("DELETE FROM abs_probe.item WHERE scope_id=$1 AND id=$2", &[&Scope::A.id(), &7_i64]));
+    checked(first.execute(
+        "DELETE FROM abs_probe.item WHERE scope_id=$1 AND id=$2",
+        &[&Scope::A.id(), &7_i64],
+    ));
     assert!(snapshot(&mut first, Scope::A).is_empty());
     assert_eq!(snapshot(&mut second, Scope::B), vec![item(7, 0, "B", 6)]);
 }
@@ -206,7 +276,10 @@ fn scoped_queries_and_locks() {
 fn statement_timeout_and_recovery() {
     let mut db = connect();
     let mut tx = checked(db.transaction());
-    expect_state(tx.query_one("SELECT pg_sleep(5)", &[]), &SqlState::QUERY_CANCELED);
+    expect_state(
+        tx.query_one("SELECT pg_sleep(5)", &[]),
+        &SqlState::QUERY_CANCELED,
+    );
     checked(tx.rollback());
     let one: i32 = checked(checked(db.query_one("SELECT 1", &[])).try_get(0));
     assert_eq!(one, 1);
