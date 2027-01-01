@@ -28,31 +28,17 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
-      - name: Resolve isolated candidate, format and build
+      - name: Verify isolated lock, formatting and build
         working-directory: tooling/postgres-poc
         run: |
           set -euo pipefail
           rustc --version
           cargo --version
           rustup component add rustfmt clippy
-          # Temporary bootstrap in this draft only; removed before merge.
-          if [[ ! -f Cargo.lock ]]; then cargo generate-lockfile; fi
           cargo fetch --locked
-          cargo fmt --all
+          cargo fmt --all -- --check
           cargo clippy --all-targets --locked --offline -- -D warnings
           cargo test --locked --offline --no-run
-      - name: Emit candidate lock and formatted source for review
-        if: always()
-        working-directory: tooling/postgres-poc
-        run: |
-          python3 - <<'PY'
-          import base64, gzip, hashlib, pathlib
-          for name in ['Cargo.lock', 'tests/live.rs']:
-              p = pathlib.Path(name)
-              if p.is_file():
-                  data = p.read_bytes()
-                  print(name, hashlib.sha256(data).hexdigest(), base64.b64encode(gzip.compress(data, mtime=0)).decode())
-          PY
       - name: Start disposable loopback service and migrate
         run: |
           set -euo pipefail
@@ -62,7 +48,7 @@ jobs:
           echo "::add-mask::$app_password"
           export POSTGRES_PASSWORD="$admin_password"
           container="abs-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          image=postgres:18.7
+          image=postgres@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
           docker pull "$image"
           docker image inspect "$image" --format '{{join .RepoDigests " "}}'
           docker run -d --name "$container" --publish 127.0.0.1::5432 \
@@ -104,4 +90,50 @@ jobs:
           fi
       - name: Remove disposable service
         if: always()
-        run: docker rm -f "abs-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" || true
+        run: docker rm -fv "abs-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" || true
+
+  windows-build:
+    name: PostgreSQL driver compile and lint / Windows
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: tooling/postgres-poc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Frozen lock, format, Clippy and test compilation
+        run: |
+          set -euo pipefail
+          rustc --version
+          cargo --version
+          rustup component add rustfmt clippy
+          cargo fetch --locked
+          cargo fmt --all -- --check
+          cargo clippy --all-targets --locked --offline -- -D warnings
+          cargo test --locked --offline --no-run
+          cargo test --release --locked --offline --no-run
+      # Windows live DB is not claimed here: the fixture runs PG 18.7 on Linux.
+
+  isolated-dependency-audit:
+    name: PostgreSQL candidate lock audit / Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: tooling/postgres-poc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Audit exact isolated candidate lock
+        run: |
+          set -euo pipefail
+          cargo fetch --locked
+          cargo install cargo-audit --version 0.23.0 --locked
+          cargo audit
