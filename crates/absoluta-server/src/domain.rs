@@ -188,7 +188,6 @@ struct Route<'a> {
     wire_contract: DomainContract<'a>,
 }
 
-
 // Host-only prepared transition. There is deliberately no mutable gateway
 // reference or in-memory state publication in this path.
 #[cfg(feature = "local-postgres-probe")]
@@ -235,8 +234,13 @@ impl<'a> PreparedTransition<'_, 'a> {
             .map_err(|error| codec_error(error, false))?;
         checkpoint(token, deadline)?;
         let candidate = match value {
-            DomainReturn::Value(DomainValue::Result { outcome: Ok(candidate), .. }) => Some(DomainValue::Atom(candidate)),
-            DomainReturn::Value(DomainValue::Result { outcome: Err(_), .. }) => None,
+            DomainReturn::Value(DomainValue::Result {
+                outcome: Ok(candidate),
+                ..
+            }) => Some(DomainValue::Atom(candidate)),
+            DomainReturn::Value(DomainValue::Result {
+                outcome: Err(_), ..
+            }) => None,
             _ => return Err(DispatchError::Internal),
         };
         Ok(EvaluatedTransition { body, candidate })
@@ -465,8 +469,13 @@ impl<'a> DomainGateway<'a> {
         if !valid_path(request.path) {
             return Err(DispatchError::NotFound);
         }
-        let route = self.routes.iter()
-            .find(|route| route.manifest.path == request.path && route.manifest.operation == DomainOperation::Transition)
+        let route = self
+            .routes
+            .iter()
+            .find(|route| {
+                route.manifest.path == request.path
+                    && route.manifest.operation == DomainOperation::Transition
+            })
             .ok_or(DispatchError::NotFound)?;
         if request.method != Method::Post {
             return Err(DispatchError::MethodNotAllowed);
@@ -478,10 +487,21 @@ impl<'a> DomainGateway<'a> {
             return Err(DispatchError::UnsupportedMediaType);
         }
         let control = InvocationControl::new(token.clone(), deadline);
-        let args = decode_arguments(&route.wire_contract, request.body, self.codec, runtime, &control)
-            .map_err(|error| codec_error(error, true))?;
+        let args = decode_arguments(
+            &route.wire_contract,
+            request.body,
+            self.codec,
+            runtime,
+            &control,
+        )
+        .map_err(|error| codec_error(error, true))?;
         checkpoint(token, deadline)?;
-        Ok(PreparedTransition { project: self.project, route, codec: self.codec, args })
+        Ok(PreparedTransition {
+            project: self.project,
+            route,
+            codec: self.codec,
+            args,
+        })
     }
 
     pub fn lifecycle(&self) -> Lifecycle {
