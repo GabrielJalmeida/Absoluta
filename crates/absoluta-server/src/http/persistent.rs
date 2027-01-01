@@ -5,7 +5,9 @@
 use std::path::PathBuf;
 
 use absoluta_core::RuntimeLimits;
-use absoluta_postgres_port::{ConnectionPort, FixtureConfig, FixtureScope, ReadError, TransactionFailure};
+use absoluta_postgres_port::{
+    ConnectionPort, FixtureConfig, FixtureScope, ReadError, TransactionFailure,
+};
 
 use crate::postgres_probe::{
     PersistentDispatchError, PostgresProbeGateway, ProbeOutcome, ProductReadError,
@@ -29,7 +31,11 @@ pub async fn serve_persistent_fixture(
     serve_kind(
         ready,
         shutdown,
-        WorkerKind::Persistent(PersistentFixture { worker, config, scope }),
+        WorkerKind::Persistent(PersistentFixture {
+            worker,
+            config,
+            scope,
+        }),
     )
     .await
 }
@@ -93,11 +99,14 @@ fn transport_error(error: PersistentDispatchError) -> DispatchError {
         | Read(ProductReadError::Control(exit))
         | Write(ProductTransitionError::Control(exit)) => DispatchError::Control(exit),
         Health(ProbeOutcome::NotReady | ProbeOutcome::Connection(_))
-        | Read(ProductReadError::NotReady | ProductReadError::Connection(ReadError::Connection(_)))
-        | Write(ProductTransitionError::NotReady | ProductTransitionError::WritesBlocked
-            | ProductTransitionError::Transaction(TransactionFailure::Connection(_))) => {
-            DispatchError::NotReady
-        }
+        | Read(
+            ProductReadError::NotReady | ProductReadError::Connection(ReadError::Connection(_)),
+        )
+        | Write(
+            ProductTransitionError::NotReady
+            | ProductTransitionError::WritesBlocked
+            | ProductTransitionError::Transaction(TransactionFailure::Connection(_)),
+        ) => DispatchError::NotReady,
         Write(ProductTransitionError::CommitUnknown(_)) => {
             // Fixed diagnostic: no request data, credentials, SQL or worker output.
             eprintln!("persistent fixture: commit outcome unknown; writes blocked");
