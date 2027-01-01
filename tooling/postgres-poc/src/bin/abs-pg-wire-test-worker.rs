@@ -2,7 +2,9 @@
 //! to any service; fixture port selects a failure case, not a network port.
 use absoluta_postgres_port::snapshot::{ProductRow, SnapshotLimits};
 use absoluta_postgres_port::snapshot_wire::write_snapshot;
-use absoluta_postgres_port::{FixtureConfig, FixtureScope, INVALID, UNAVAILABLE, worker_snapshot_limits};
+use absoluta_postgres_port::{
+    FixtureConfig, FixtureScope, INVALID, UNAVAILABLE, worker_snapshot_limits,
+};
 use std::io::Write;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -21,19 +23,40 @@ fn run() -> u8 {
         return 0;
     };
     let mut output = std::io::stdout().lock();
-    let large = || vec![ProductRow { id: i64::MAX, ordinal: 7, name: "x".repeat(256 * 1024), quantity: i64::MAX }];
+    let large = || {
+        vec![ProductRow {
+            id: i64::MAX,
+            ordinal: 7,
+            name: "x".repeat(256 * 1024),
+            quantity: i64::MAX,
+        }]
+    };
     let emit = |output: &mut std::io::StdoutLock<'_>, scope, limits, rows: &[ProductRow]| {
         write_snapshot(output, scope, limits, rows).is_ok()
     };
     match config.fixture_port() {
-        1 => if emit(&mut output, scope, limits, &large()) { 0 } else { 1 },
+        1 => {
+            if emit(&mut output, scope, limits, &large()) {
+                0
+            } else {
+                1
+            }
+        }
         2 => {
             let _ = output.write_all(b"ABSP");
             0
         }
         3 => {
-            let other = if scope == FixtureScope::A { FixtureScope::B } else { FixtureScope::A };
-            if emit(&mut output, other, limits, &[]) { 0 } else { 1 }
+            let other = if scope == FixtureScope::A {
+                FixtureScope::B
+            } else {
+                FixtureScope::A
+            };
+            if emit(&mut output, other, limits, &[]) {
+                0
+            } else {
+                1
+            }
         }
         4 => {
             if !emit(&mut output, scope, limits, &[]) {
