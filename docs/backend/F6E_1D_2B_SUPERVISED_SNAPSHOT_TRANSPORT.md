@@ -1,6 +1,6 @@
 # F6e.1d.2b — transporte supervisionado de snapshot
 
-Status: PR draft. F6e.1d.2a integrada (PR #82, `df87030f`), CI 15/15, probe 3/3, distribuição 3/3. Somente leitura, sem transação de negócio ou CRUD persistente.
+Status: PR #83, draft `1692f625` com probe 3/3 aprovado; revisão estrita pendente. F6e.1d.2a integrada (PR #82, `df87030f`), CI 15/15, probe 3/3, distribuição 3/3. Somente leitura, sem transação de negócio ou CRUD persistente.
 
 ## Protocolo local fechado v1
 - Std-only no pacote compartilhado. Frame binário `ABSPG001` (8 bytes), scope u8 1/2, contagem u32 LE, total de texto u32 LE; cada registro id/ordinal/quantity i64 LE, comprimento u32 LE e UTF-8 exato. EOF obrigatório, sem concatenação, saída parcial ou trailing bytes; versão/escopo desconhecidos rejeitados.
@@ -11,7 +11,10 @@ Status: PR draft. F6e.1d.2a integrada (PR #82, `df87030f`), CI 15/15, probe 3/3,
 - O binário sintético existe apenas no workspace do ensaio, não na distribuição; não conecta a serviço algum. A seed real é fictícia, explícita e confinada ao container descartável no CI. Sem mudanças de schema, lockfiles, dependências ou distribuição.
 
 ## Gates
-8 testes unitários novos do port (7 codec + 1 quarentena), 5 testes de subprocesso sintético, 1 teste PG real de transporte, 3 testes do host (preflight, cancelamento TCP, leitura real checked com seed A/B). Linux/Windows debug/release nos sintéticos, PG real apenas Linux. CI e evidência no SHA definitivo obrigatórios. Draft captura formatação no runner; restaurar fmt --check antes do merge.
+8 testes unitários novos do port (7 codec + 1 quarentena), 5 testes de subprocesso sintético, 1 teste PG real de transporte, 3 testes do host (preflight, cancelamento TCP, leitura real checked com seed A/B). Linux/Windows debug/release nos sintéticos, PG real apenas Linux. CI e evidência no SHA definitivo obrigatórios. Draft capturou formatação no runner; SHA-256 conferido e diff revisado. `cargo fmt --all -- --check` restaurado para a revisão definitiva.
 
 ## Continuidade
 Após gates, F6e.1d fecha a leitura do Produto via named query/binds e mapeamento nominal. Antes de persistir: F6e.1e named binds de escrita, lock pai por escopo, leitura/transição/publicação em uma transação, rollback confirmado, commit confirmado versus resultado incerto, deadlines e cleanup. Não expor CRUD novo, retries cegos ou API externa. F6e.1f trata CRUD persistente e evidências de restart.
+
+## Evidência preliminar
+[Probe 53131145677](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53131145677): 3/3 jobs verdes, 178/178 execuções dirigidas (110 Linux, 68 Windows; 64 novas = 34 Linux + 30 Windows). Codec 8/8 port em cada perfil/plataforma, transporte sintético 5/5 em cada perfil/plataforma. PostgreSQL 18.7 real Linux live 12/12 em cada perfil, bridge real 2/2 em cada perfil; leitura correta de A/B, limites do chamador e dados corrompidos rejeitados. Sem PG real no Windows. Regressões prontidão/migração/mapeamento e auditoria isolada verdes. Evidência pertence ao draft `1692f625`, não substitui CI estrito no novo head.
