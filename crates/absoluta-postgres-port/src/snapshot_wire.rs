@@ -73,7 +73,10 @@ impl Validator {
         if size > self.limits.name_bytes() as usize {
             return Err(WireError::NameLimit);
         }
-        let total = self.total.checked_add(size).ok_or(WireError::TotalTextLimit)?;
+        let total = self
+            .total
+            .checked_add(size)
+            .ok_or(WireError::TotalTextLimit)?;
         if total > self.limits.total_bytes() as usize {
             return Err(WireError::TotalTextLimit);
         }
@@ -136,7 +139,8 @@ pub fn read_snapshot(
         return Err(WireError::InvalidFrame);
     }
     let mut rows = Vec::new();
-    rows.try_reserve_exact(count).map_err(|_| WireError::Allocation)?;
+    rows.try_reserve_exact(count)
+        .map_err(|_| WireError::Allocation)?;
     for _ in 0..count {
         let id = i64::from_le_bytes(read(input)?);
         let ordinal = i64::from_le_bytes(read(input)?);
@@ -147,11 +151,18 @@ pub fn read_snapshot(
             return Err(WireError::InvalidFrame);
         }
         let mut bytes = Vec::new();
-        bytes.try_reserve_exact(size).map_err(|_| WireError::Allocation)?;
+        bytes
+            .try_reserve_exact(size)
+            .map_err(|_| WireError::Allocation)?;
         bytes.resize(size, 0);
         read_exact(input, &mut bytes)?;
         let name = String::from_utf8(bytes).map_err(|_| WireError::InvalidFrame)?;
-        rows.push(ProductRow { id, ordinal, name, quantity });
+        rows.push(ProductRow {
+            id,
+            ordinal,
+            name,
+            quantity,
+        });
     }
     if validator.total != total {
         return Err(WireError::InvalidFrame);
@@ -170,7 +181,12 @@ mod tests {
     use std::io::Cursor;
 
     fn row(id: i64, ordinal: i64, name: &str, quantity: i64) -> ProductRow {
-        ProductRow { id, ordinal, name: name.to_owned(), quantity }
+        ProductRow {
+            id,
+            ordinal,
+            name: name.to_owned(),
+            quantity,
+        }
     }
 
     fn frame(rows: &[ProductRow]) -> Vec<u8> {
@@ -185,25 +201,47 @@ mod tests {
 
     #[test]
     fn exact_roundtrip_and_empty() {
-        let rows = vec![row(i64::MAX, 2, "  ação\0🚀  ", i64::MAX), row(2, 9, " ", 0)];
-        assert_eq!(parse(&frame(&rows), SnapshotLimits::default()).unwrap(), rows);
-        assert!(parse(&frame(&[]), SnapshotLimits::new(0, 0, 0)).unwrap().is_empty());
+        let rows = vec![
+            row(i64::MAX, 2, "  ação\0🚀  ", i64::MAX),
+            row(2, 9, " ", 0),
+        ];
+        assert_eq!(
+            parse(&frame(&rows), SnapshotLimits::default()).unwrap(),
+            rows
+        );
+        assert!(
+            parse(&frame(&[]), SnapshotLimits::new(0, 0, 0))
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
     fn header_rejects_version_scope_count_total_without_payload() {
         let mut bytes = frame(&[]);
         bytes[0] = 0;
-        assert_eq!(parse(&bytes, SnapshotLimits::default()), Err(WireError::InvalidFrame));
+        assert_eq!(
+            parse(&bytes, SnapshotLimits::default()),
+            Err(WireError::InvalidFrame)
+        );
         bytes = frame(&[]);
         bytes[8] = 2;
-        assert_eq!(parse(&bytes, SnapshotLimits::default()), Err(WireError::ScopeMismatch));
+        assert_eq!(
+            parse(&bytes, SnapshotLimits::default()),
+            Err(WireError::ScopeMismatch)
+        );
         bytes = frame(&[]);
         bytes[9..13].copy_from_slice(&u32::MAX.to_le_bytes());
-        assert_eq!(parse(&bytes, SnapshotLimits::default()), Err(WireError::RowLimit));
+        assert_eq!(
+            parse(&bytes, SnapshotLimits::default()),
+            Err(WireError::RowLimit)
+        );
         bytes = frame(&[]);
         bytes[13..17].copy_from_slice(&u32::MAX.to_le_bytes());
-        assert_eq!(parse(&bytes, SnapshotLimits::default()), Err(WireError::TotalTextLimit));
+        assert_eq!(
+            parse(&bytes, SnapshotLimits::default()),
+            Err(WireError::TotalTextLimit)
+        );
     }
 
     #[test]
@@ -211,24 +249,42 @@ mod tests {
         let mut bytes = frame(&[row(1, 0, "é", 0)]);
         bytes.truncate(45);
         bytes[41..45].copy_from_slice(&u32::MAX.to_le_bytes());
-        assert_eq!(parse(&bytes, SnapshotLimits::default()), Err(WireError::NameLimit));
+        assert_eq!(
+            parse(&bytes, SnapshotLimits::default()),
+            Err(WireError::NameLimit)
+        );
         bytes[41..45].copy_from_slice(&3_u32.to_le_bytes());
-        assert_eq!(parse(&bytes, SnapshotLimits::new(1, 3, 2)), Err(WireError::TotalTextLimit));
-        assert_eq!(parse(&bytes, SnapshotLimits::new(1, 3, 3)), Err(WireError::InvalidFrame));
+        assert_eq!(
+            parse(&bytes, SnapshotLimits::new(1, 3, 2)),
+            Err(WireError::TotalTextLimit)
+        );
+        assert_eq!(
+            parse(&bytes, SnapshotLimits::new(1, 3, 3)),
+            Err(WireError::InvalidFrame)
+        );
     }
 
     #[test]
     fn rejects_truncation_trailing_and_corrupt_utf8() {
         let bytes = frame(&[row(1, 2, "é", 5)]);
         for i in 0..bytes.len() {
-            assert_eq!(parse(&bytes[..i], SnapshotLimits::default()), Err(WireError::InvalidFrame));
+            assert_eq!(
+                parse(&bytes[..i], SnapshotLimits::default()),
+                Err(WireError::InvalidFrame)
+            );
         }
         let mut extra = bytes.clone();
         extra.push(9);
-        assert_eq!(parse(&extra, SnapshotLimits::default()), Err(WireError::InvalidFrame));
+        assert_eq!(
+            parse(&extra, SnapshotLimits::default()),
+            Err(WireError::InvalidFrame)
+        );
         let mut bad = bytes;
         bad[45] = 0xff;
-        assert_eq!(parse(&bad, SnapshotLimits::default()), Err(WireError::InvalidFrame));
+        assert_eq!(
+            parse(&bad, SnapshotLimits::default()),
+            Err(WireError::InvalidFrame)
+        );
     }
 
     #[test]
@@ -238,15 +294,35 @@ mod tests {
             (vec![row(1, 0, "", 1)], WireError::InvalidFrame),
             (vec![row(1, 0, "a", -1)], WireError::InvalidFrame),
             (vec![row(1, 1000, "a", 1)], WireError::InvalidFrame),
-            (vec![row(1, 2, "a", 1), row(2, 1, "b", 1)], WireError::InvalidFrame),
-            (vec![row(1, 0, "a", 1), row(1, 1, "b", 1)], WireError::InvalidFrame),
+            (
+                vec![row(1, 2, "a", 1), row(2, 1, "b", 1)],
+                WireError::InvalidFrame,
+            ),
+            (
+                vec![row(1, 0, "a", 1), row(1, 1, "b", 1)],
+                WireError::InvalidFrame,
+            ),
             (vec![row(1, 0, "abc", 1)], WireError::NameLimit),
-            (vec![row(1, 0, "ab", 1), row(2, 1, "ab", 1)], WireError::TotalTextLimit),
-            (vec![row(1, 0, "a", 1), row(2, 1, "b", 1), row(3, 2, "c", 1)], WireError::RowLimit),
+            (
+                vec![row(1, 0, "ab", 1), row(2, 1, "ab", 1)],
+                WireError::TotalTextLimit,
+            ),
+            (
+                vec![row(1, 0, "a", 1), row(2, 1, "b", 1), row(3, 2, "c", 1)],
+                WireError::RowLimit,
+            ),
         ];
         for (rows, expected) in cases {
             let mut bytes = Vec::new();
-            assert_eq!(write_snapshot(&mut bytes, FixtureScope::A, SnapshotLimits::new(2, 2, 3), &rows), Err(expected));
+            assert_eq!(
+                write_snapshot(
+                    &mut bytes,
+                    FixtureScope::A,
+                    SnapshotLimits::new(2, 2, 3),
+                    &rows
+                ),
+                Err(expected)
+            );
             assert!(bytes.is_empty());
         }
     }
@@ -255,10 +331,16 @@ mod tests {
     fn reader_rechecks_metadata_and_total() {
         let mut bytes = frame(&[row(1, 0, "a", 1), row(2, 1, "b", 2)]);
         bytes[46..54].copy_from_slice(&1_i64.to_le_bytes());
-        assert_eq!(parse(&bytes, SnapshotLimits::default()), Err(WireError::InvalidFrame));
+        assert_eq!(
+            parse(&bytes, SnapshotLimits::default()),
+            Err(WireError::InvalidFrame)
+        );
         let mut bytes = frame(&[row(1, 0, "a", 1)]);
         bytes[13..17].copy_from_slice(&2_u32.to_le_bytes());
-        assert_eq!(parse(&bytes, SnapshotLimits::default()), Err(WireError::InvalidFrame));
+        assert_eq!(
+            parse(&bytes, SnapshotLimits::default()),
+            Err(WireError::InvalidFrame)
+        );
     }
 
     #[test]
@@ -266,8 +348,17 @@ mod tests {
         let rows = vec![row(1, 0, "é", 1), row(2, 1, "a", 1)];
         let bytes = frame(&rows);
         assert_eq!(parse(&bytes, SnapshotLimits::new(2, 2, 3)).unwrap(), rows);
-        assert_eq!(parse(&bytes, SnapshotLimits::new(1, 2, 3)), Err(WireError::RowLimit));
-        assert_eq!(parse(&bytes, SnapshotLimits::new(2, 1, 3)), Err(WireError::NameLimit));
-        assert_eq!(parse(&bytes, SnapshotLimits::new(2, 2, 2)), Err(WireError::TotalTextLimit));
+        assert_eq!(
+            parse(&bytes, SnapshotLimits::new(1, 2, 3)),
+            Err(WireError::RowLimit)
+        );
+        assert_eq!(
+            parse(&bytes, SnapshotLimits::new(2, 1, 3)),
+            Err(WireError::NameLimit)
+        );
+        assert_eq!(
+            parse(&bytes, SnapshotLimits::new(2, 2, 2)),
+            Err(WireError::TotalTextLimit)
+        );
     }
 }
