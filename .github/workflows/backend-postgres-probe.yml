@@ -40,14 +40,7 @@ jobs:
           cargo --version
           rustup component add rustfmt clippy
           cargo fetch --locked
-          cargo fmt --all
-          python3 - <<'PY'
-          import base64, gzip, hashlib
-          from pathlib import Path
-          for name in ("src/lib.rs", "src/schema.rs", "src/snapshot.rs", "tests/live.rs"):
-              data = Path(name).read_bytes()
-              print("ABS_FMT_OUT", name, hashlib.sha256(data).hexdigest(), base64.b64encode(gzip.compress(data)).decode())
-          PY
+          cargo fmt --all -- --check
           cargo clippy --all-targets --locked --offline -- -D warnings
           cargo test --locked --offline --no-run
       - name: Host connection fault tests (debug and release)
@@ -226,7 +219,7 @@ jobs:
           cargo --version
           rustup component add rustfmt clippy
           cargo fetch --locked
-          cargo fmt --all
+          cargo fmt --all -- --check
           cargo clippy --all-targets --locked --offline -- -D warnings
           cargo test --locked --offline --no-run
           cargo test --release --locked --offline --no-run
