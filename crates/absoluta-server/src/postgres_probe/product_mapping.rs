@@ -85,10 +85,21 @@ impl RowValidation {
         if count > limits.rows() as usize {
             return Err(MappingError::RowLimit);
         }
-        Ok(Self { limits, ids: BTreeSet::new(), last_ordinal: None, total: 0 })
+        Ok(Self {
+            limits,
+            ids: BTreeSet::new(),
+            last_ordinal: None,
+            total: 0,
+        })
     }
 
-    fn check(&mut self, id: i64, ordinal: i64, name: &str, quantity: i64) -> Result<(), MappingError> {
+    fn check(
+        &mut self,
+        id: i64,
+        ordinal: i64,
+        name: &str,
+        quantity: i64,
+    ) -> Result<(), MappingError> {
         if id <= 0
             || quantity < 0
             || !(0..MAX_ROWS as i64).contains(&ordinal)
@@ -101,7 +112,10 @@ impl RowValidation {
         if name.len() > self.limits.name_bytes() as usize {
             return Err(MappingError::NameLimit);
         }
-        let total = self.total.checked_add(name.len()).ok_or(MappingError::TotalTextLimit)?;
+        let total = self
+            .total
+            .checked_add(name.len())
+            .ok_or(MappingError::TotalTextLimit)?;
         if total > self.limits.total_bytes() as usize {
             return Err(MappingError::TotalTextLimit);
         }
@@ -120,7 +134,11 @@ fn field(name: &str, value: ScalarValue) -> NamedField<'_> {
 }
 
 fn fields<'a>(item: &'a ModelValue<'_>) -> Result<(i64, &'a str, i64), MappingError> {
-    match (item.data_field("id"), item.data_field("nome"), item.data_field("quantidade")) {
+    match (
+        item.data_field("id"),
+        item.data_field("nome"),
+        item.data_field("quantidade"),
+    ) {
         (
             Some(DataValue::Scalar(ScalarValue::Int(id))),
             Some(DataValue::Scalar(ScalarValue::Text(name))),
@@ -146,12 +164,16 @@ impl<'a> ProductMapper<'a> {
             ("nome", Type::from_scalar(ScalarType::Text)),
             ("quantidade", Type::from_scalar(ScalarType::Int)),
         ];
-        if !registry.get(schema.id()).is_some_and(|actual| std::ptr::eq(actual, schema))
+        if !registry
+            .get(schema.id())
+            .is_some_and(|actual| std::ptr::eq(actual, schema))
             || schema.name() != "estoque.Produto"
             || schema.fields().len() != expected.len()
-            || !schema.fields().iter().zip(expected).all(|(actual, (name, ty))| {
-                actual.name() == name && actual.ty() == ty
-            })
+            || !schema
+                .fields()
+                .iter()
+                .zip(expected)
+                .all(|(actual, (name, ty))| actual.name() == name && actual.ty() == ty)
         {
             return Err(MappingError::IncompatibleSchema);
         }
@@ -182,7 +204,10 @@ impl<'a> ProductMapper<'a> {
         }
         for item in items {
             if !item.belongs_to(self.kind.schema())
-                || !item.registry().zip(self.kind.registry()).is_some_and(|(a,b)| std::ptr::eq(a,b))
+                || !item
+                    .registry()
+                    .zip(self.kind.registry())
+                    .is_some_and(|(a, b)| std::ptr::eq(a, b))
             {
                 return Err(MappingError::IncompatibleSchema);
             }
@@ -212,7 +237,9 @@ impl<'a> ProductMapper<'a> {
         }
         let control = InvocationControl::new(token.clone(), deadline);
         let mut items = Vec::new();
-        items.try_reserve_exact(rows.len()).map_err(|_| MappingError::Allocation)?;
+        items
+            .try_reserve_exact(rows.len())
+            .map_err(|_| MappingError::Allocation)?;
         for row in rows {
             checkpoint(token, deadline)?;
             let item = ModelValue::construct_named_in(
@@ -228,7 +255,10 @@ impl<'a> ProductMapper<'a> {
             )?;
             items.push(item);
         }
-        let value = DomainValue::Atom(AtomValue::ModelList { element: self.kind, items });
+        let value = DomainValue::Atom(AtomValue::ModelList {
+            element: self.kind,
+            items,
+        });
         self.validate(&value, runtime, &control)?;
         checkpoint(token, deadline)?;
         Ok(value)
@@ -256,14 +286,22 @@ impl<'a> ProductMapper<'a> {
             validation.check(id, ordinal as i64, name, quantity)?;
         }
         let mut rows = Vec::new();
-        rows.try_reserve_exact(items.len()).map_err(|_| MappingError::Allocation)?;
+        rows.try_reserve_exact(items.len())
+            .map_err(|_| MappingError::Allocation)?;
         for (ordinal, item) in items.iter().enumerate() {
             checkpoint(token, deadline)?;
             let (id, name, quantity) = fields(item)?;
             let mut owned = String::new();
-            owned.try_reserve_exact(name.len()).map_err(|_| MappingError::Allocation)?;
+            owned
+                .try_reserve_exact(name.len())
+                .map_err(|_| MappingError::Allocation)?;
             owned.push_str(name);
-            rows.push(ProductRow { id, ordinal: ordinal as i64, name: owned, quantity });
+            rows.push(ProductRow {
+                id,
+                ordinal: ordinal as i64,
+                name: owned,
+                quantity,
+            });
         }
         checkpoint(token, deadline)?;
         Ok(rows)
