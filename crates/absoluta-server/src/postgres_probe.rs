@@ -299,19 +299,41 @@ impl<'a> PostgresProbeGateway<'a> {
         deadline: Instant,
     ) -> Result<Vec<u8>, PersistentDispatchError> {
         if self.port.occupied() {
-            return Err(PersistentDispatchError::Read(ProductReadError::Connection(ReadError::Connection(CheckOutcome::CleanupUnconfirmed))));
+            return Err(PersistentDispatchError::Read(ProductReadError::Connection(
+                ReadError::Connection(CheckOutcome::CleanupUnconfirmed),
+            )));
         }
-        let mapper = self.product_mapper()
+        let mapper = self
+            .product_mapper()
             .map_err(|error| PersistentDispatchError::Read(read_mapping_error(error)))?;
-        let prepared = self.gateway.prepare_stateful(DomainOperation::SnapshotList, request, runtime, token, deadline)
+        let prepared = self
+            .gateway
+            .prepare_stateful(
+                DomainOperation::SnapshotList,
+                request,
+                runtime,
+                token,
+                deadline,
+            )
             .map_err(PersistentDispatchError::Gateway)?;
-        let rows = self.port.read_with_cancel(&self.config, self.scope, ProductMapper::limits(runtime), deadline, || token.is_cancelled())
+        let rows = self
+            .port
+            .read_with_cancel(
+                &self.config,
+                self.scope,
+                ProductMapper::limits(runtime),
+                deadline,
+                || token.is_cancelled(),
+            )
             .map_err(|error| PersistentDispatchError::Read(read_connection_error(error)))?;
-        let snapshot = mapper.decode_rows(rows, runtime, token, deadline)
+        let snapshot = mapper
+            .decode_rows(rows, runtime, token, deadline)
             .map_err(|error| PersistentDispatchError::Read(read_mapping_error(error)))?;
-        let (returned, body) = prepared.evaluate_list(snapshot, runtime, token, deadline)
+        let (returned, body) = prepared
+            .evaluate_list(snapshot, runtime, token, deadline)
             .map_err(PersistentDispatchError::Gateway)?;
-        mapper.validate_product_list(&returned, runtime, token, deadline)
+        mapper
+            .validate_product_list(&returned, runtime, token, deadline)
             .map_err(|error| PersistentDispatchError::Read(read_mapping_error(error)))?;
         checkpoint(token, deadline).map_err(PersistentDispatchError::Gateway)?;
         Ok(body)
@@ -334,16 +356,22 @@ impl<'a> PostgresProbeGateway<'a> {
         checkpoint(token, deadline).map_err(PersistentDispatchError::Gateway)?;
         if request.path == HEALTH_PATH {
             if request.method != Method::Get {
-                return Err(PersistentDispatchError::Gateway(DispatchError::MethodNotAllowed));
+                return Err(PersistentDispatchError::Gateway(
+                    DispatchError::MethodNotAllowed,
+                ));
             }
             if !request.body.is_empty() {
-                return Err(PersistentDispatchError::Gateway(DispatchError::UnexpectedBody));
+                return Err(PersistentDispatchError::Gateway(
+                    DispatchError::UnexpectedBody,
+                ));
             }
             // A quarantined write owner is not ready for persistent CRUD,
             // even if the database is reachable. Read observations remain
             // permitted once the worker slot is recovered.
             if self.writes_blocked {
-                return Err(PersistentDispatchError::Write(ProductTransitionError::WritesBlocked));
+                return Err(PersistentDispatchError::Write(
+                    ProductTransitionError::WritesBlocked,
+                ));
             }
             return match self.check(token, deadline) {
                 ProbeOutcome::Ready => Ok(Reply::Healthy),
@@ -351,9 +379,12 @@ impl<'a> PostgresProbeGateway<'a> {
             };
         }
         match self.gateway.persistent_operation(request.path) {
-            Some(DomainOperation::Transition) => self.transition_product(request, runtime, token, deadline)
-                .map(Reply::Value).map_err(PersistentDispatchError::Write),
-            Some(DomainOperation::SnapshotList) => self.list_persistent(request, runtime, token, deadline)
+            Some(DomainOperation::Transition) => self
+                .transition_product(request, runtime, token, deadline)
+                .map(Reply::Value)
+                .map_err(PersistentDispatchError::Write),
+            Some(DomainOperation::SnapshotList) => self
+                .list_persistent(request, runtime, token, deadline)
                 .map(Reply::Value),
             _ => Err(PersistentDispatchError::Gateway(DispatchError::NotFound)),
         }
