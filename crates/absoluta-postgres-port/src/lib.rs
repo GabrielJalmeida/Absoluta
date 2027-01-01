@@ -1,8 +1,11 @@
-//! One supervised direct child per host-owned port. Fixed read-only fixture
-//! readiness and snapshot operations. No raw SQL transport.
+//! One supervised direct child per host-owned port. Fixed fixture readiness,
+//! read-only snapshot and closed experimental transaction. No raw SQL transport.
 
 pub mod snapshot;
 pub mod snapshot_wire;
+mod transaction_port;
+pub mod transaction_wire;
+pub use transaction_port::{TransactionFailure, TransactionRequest, TransactionResult};
 
 use snapshot::{ProductRow, SnapshotLimits};
 use snapshot_wire::WireError;
@@ -21,6 +24,7 @@ const SCOPE: &str = "ABS_PG_PROBE_SCOPE";
 const OPT_IN: &str = "disposable-v1";
 const OPERATION: &str = "ABS_PG_PROBE_OPERATION";
 const READ_SNAPSHOT: &str = "read-snapshot-v1";
+const TRANSACTION: &str = "transaction-v1";
 const ROWS: &str = "ABS_PG_PROBE_ROWS";
 const NAME_BYTES: &str = "ABS_PG_PROBE_NAME_BYTES";
 const TOTAL_BYTES: &str = "ABS_PG_PROBE_TOTAL_BYTES";
@@ -92,13 +96,14 @@ impl FixtureConfig {
 }
 
 /// Worker-only operation selector. Absence is the unchanged readiness path.
-/// The parent sets all read budgets; no fallback, clamping or arbitrary SQL.
+/// The parent sets all snapshot budgets for reads or transactions; no fallback,
+/// clamping or arbitrary SQL.
 #[doc(hidden)]
 pub fn worker_snapshot_limits() -> Result<Option<SnapshotLimits>, ConfigError> {
     let Some(operation) = std::env::var_os(OPERATION) else {
         return Ok(None);
     };
-    if operation != READ_SNAPSHOT {
+    if operation != READ_SNAPSHOT && operation != TRANSACTION {
         return Err(ConfigError::Invalid);
     }
     let bound = |key| {
@@ -120,6 +125,12 @@ pub fn worker_snapshot_limits() -> Result<Option<SnapshotLimits>, ConfigError> {
         return Err(ConfigError::Invalid);
     }
     Ok(Some(limits))
+}
+
+/// Worker-only selector; operation and bounds must be validated together.
+#[doc(hidden)]
+pub fn worker_transaction_requested() -> bool {
+    std::env::var_os(OPERATION).is_some_and(|value| value == TRANSACTION)
 }
 
 /// Only the two fixture scopes are representable; no principal or user input.
@@ -195,6 +206,7 @@ pub struct ConnectionPort {
     worker: PathBuf,
     child: Option<Child>,
     reader: Option<SnapshotReader>,
+    transaction_io: Option<transaction_port::TransactionIo>,
     counters: PortCounters,
 }
 
@@ -207,6 +219,7 @@ impl ConnectionPort {
             worker,
             child: None,
             reader: None,
+            transaction_io: None,
             counters: PortCounters::default(),
         })
     }
@@ -215,7 +228,7 @@ impl ConnectionPort {
         self.counters
     }
     pub fn occupied(&self) -> bool {
-        self.child.is_some() || self.reader.is_some()
+        self.child.is_some() || self.reader.is_some() || self.transaction_io.is_some()
     }
 
     /// Performs one read-only readiness check. The synchronous driver and
@@ -441,6 +454,10 @@ impl ConnectionPort {
             {
                 let _ = reader.join();
             }
+            if self.transaction_io.as_ref().is_some_and(thread::JoinHandle::is_finished)
+                && let Some(io) = self.transaction_io.take() {
+                let _ = io.join();
+            }
             if !self.occupied() {
                 return true;
             }
@@ -528,4 +545,26 @@ mod tests {
         assert!(port.recover());
         assert!(!port.occupied());
     }
+
+    #[test]
+    fn transaction_io_quarantines_shared_slot_until_join() {
+        let mut port = ConnectionPort::new(std::env::current_exe().unwrap()).unwrap();
+        let (send, receive) = std::sync::mpsc::channel::<()>();
+        port.transaction_io = Some(thread::spawn(move || {
+            receive.recv().unwrap();
+            Ok(transaction_wire::Resolution::RolledBack)
+        }));
+        assert!(!port.recover());
+        assert!(port.occupied());
+        let config = FixtureConfig::new(1, "test-only".to_owned()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        assert_eq!(port.check_with_cancel(&config, FixtureScope::A, deadline, || false), CheckOutcome::CleanupUnconfirmed);
+        assert_eq!(port.read_with_cancel(&config, FixtureScope::A, SnapshotLimits::default(), deadline, || false), Err(ReadError::Connection(CheckOutcome::CleanupUnconfirmed)));
+        assert_eq!(port.transact_with_cancel(TransactionRequest { config: &config, scope: FixtureScope::A, limits: SnapshotLimits::default(), deadline }, || false, |_| panic!("occupied"), |_| panic!("occupied")), TransactionResult::NotCommitted(TransactionFailure::Connection(CheckOutcome::CleanupUnconfirmed)));
+        assert_eq!(port.counters(), PortCounters::default());
+        send.send(()).unwrap();
+        assert!(port.recover());
+        assert!(!port.occupied());
+    }
+
 }
