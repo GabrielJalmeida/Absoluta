@@ -44,8 +44,12 @@ enum Event {
 
 pub(super) type TransactionIo = thread::JoinHandle<Result<Resolution, TransactionFailure>>;
 
-fn protocol(error: WireError) -> TransactionFailure { TransactionFailure::Protocol(error) }
-fn worker_failed() -> TransactionFailure { TransactionFailure::Connection(CheckOutcome::WorkerFailed) }
+fn protocol(error: WireError) -> TransactionFailure {
+    TransactionFailure::Protocol(error)
+}
+fn worker_failed() -> TransactionFailure {
+    TransactionFailure::Connection(CheckOutcome::WorkerFailed)
+}
 
 struct PipeSession {
     input: ChildStdin,
@@ -58,15 +62,24 @@ struct PipeSession {
 
 impl PipeSession {
     fn run(mut self) -> Result<Resolution, TransactionFailure> {
-        let initial = wire::read_initial(&mut self.output, self.scope, self.limits).map_err(protocol)?;
-        self.events.send(Event::Initial(initial)).map_err(|_| worker_failed())?;
+        let initial =
+            wire::read_initial(&mut self.output, self.scope, self.limits).map_err(protocol)?;
+        self.events
+            .send(Event::Initial(initial))
+            .map_err(|_| worker_failed())?;
         let decision = match self.actions.recv().map_err(|_| worker_failed())? {
             Action::Resolve(Decision::Rollback) => Decision::Rollback,
             Action::Stage(candidate) => {
-                wire::write_candidate(&mut self.input, self.scope, self.limits, &candidate).map_err(protocol)?;
-                let staged = wire::read_staged(&mut self.output, self.scope, self.limits).map_err(protocol)?;
-                if staged != candidate { return Err(TransactionFailure::StagedMismatch); }
-                self.events.send(Event::Staged(staged)).map_err(|_| worker_failed())?;
+                wire::write_candidate(&mut self.input, self.scope, self.limits, &candidate)
+                    .map_err(protocol)?;
+                let staged = wire::read_staged(&mut self.output, self.scope, self.limits)
+                    .map_err(protocol)?;
+                if staged != candidate {
+                    return Err(TransactionFailure::StagedMismatch);
+                }
+                self.events
+                    .send(Event::Staged(staged))
+                    .map_err(|_| worker_failed())?;
                 match self.actions.recv().map_err(|_| worker_failed())? {
                     Action::Resolve(decision) => decision,
                     Action::Stage(_) => return Err(worker_failed()),
@@ -94,21 +107,29 @@ impl ConnectionPort {
         authorize: impl FnOnce(&[ProductRow]) -> bool,
     ) -> TransactionResult {
         if self.occupied() {
-            return TransactionResult::NotCommitted(TransactionFailure::Connection(CheckOutcome::CleanupUnconfirmed));
+            return TransactionResult::NotCommitted(TransactionFailure::Connection(
+                CheckOutcome::CleanupUnconfirmed,
+            ));
         }
         let deadline = request.deadline.min(Instant::now() + MAX_OPERATION);
         if let Some(reason) = stop_reason(deadline, &cancelled) {
             return TransactionResult::NotCommitted(TransactionFailure::Connection(reason));
         }
         let mut command = self.command(request.config, request.scope);
-        command.env(OPERATION, TRANSACTION)
+        command
+            .env(OPERATION, TRANSACTION)
             .env(ROWS, request.limits.rows().to_string())
             .env(NAME_BYTES, request.limits.name_bytes().to_string())
             .env(TOTAL_BYTES, request.limits.total_bytes().to_string())
-            .stdin(Stdio::piped()).stdout(Stdio::piped());
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
         let mut child = match command.spawn() {
             Ok(child) => child,
-            Err(_) => return TransactionResult::NotCommitted(TransactionFailure::Connection(stop_reason(deadline, &cancelled).unwrap_or(CheckOutcome::SpawnFailed))),
+            Err(_) => {
+                return TransactionResult::NotCommitted(TransactionFailure::Connection(
+                    stop_reason(deadline, &cancelled).unwrap_or(CheckOutcome::SpawnFailed),
+                ));
+            }
         };
         let pipes = child.stdin.take().zip(child.stdout.take());
         self.child = Some(child);
@@ -119,10 +140,16 @@ impl ConnectionPort {
         let (action_send, action_receive) = mpsc::channel();
         let (event_send, event_receive) = mpsc::channel();
         let session = PipeSession {
-            input, output, scope: request.scope, limits: request.limits,
-            actions: action_receive, events: event_send,
+            input,
+            output,
+            scope: request.scope,
+            limits: request.limits,
+            actions: action_receive,
+            events: event_send,
         };
-        let io = thread::Builder::new().name("abs-pg-transaction-io".to_owned()).spawn(move || session.run());
+        let io = thread::Builder::new()
+            .name("abs-pg-transaction-io".to_owned())
+            .spawn(move || session.run());
         match io {
             Ok(handle) => self.transaction_io = Some(handle),
             Err(_) => return self.failed_transaction(false, worker_failed()),
@@ -143,8 +170,12 @@ impl ConnectionPort {
                     Err(()) => break Err(worker_failed()),
                 }
             }
-            if self.transaction_io.as_ref().is_some_and(thread::JoinHandle::is_finished)
-                && let Some(io) = self.transaction_io.take() {
+            if self
+                .transaction_io
+                .as_ref()
+                .is_some_and(thread::JoinHandle::is_finished)
+                && let Some(io) = self.transaction_io.take()
+            {
                 match io.join() {
                     Ok(Ok(value)) => resolution = Some(value),
                     Ok(Err(error)) => break Err(error),
@@ -166,8 +197,12 @@ impl ConnectionPort {
             }
             match event_receive.try_recv() {
                 Ok(Event::Initial(rows)) => {
-                    let Some(next) = transition.take() else { break Err(worker_failed()); };
-                    if worker_status.is_some() { break Err(worker_failed()); }
+                    let Some(next) = transition.take() else {
+                        break Err(worker_failed());
+                    };
+                    if worker_status.is_some() {
+                        break Err(worker_failed());
+                    }
                     let action = match next(rows) {
                         Some(candidate) => Action::Stage(candidate),
                         None => Action::Resolve(Decision::Rollback),
@@ -175,11 +210,17 @@ impl ConnectionPort {
                     if let Some(reason) = stop_reason(deadline, &cancelled) {
                         break Err(TransactionFailure::Connection(reason));
                     }
-                    if action_send.send(action).is_err() { break Err(worker_failed()); }
+                    if action_send.send(action).is_err() {
+                        break Err(worker_failed());
+                    }
                 }
                 Ok(Event::Staged(rows)) => {
-                    let Some(check) = authorize.take() else { break Err(worker_failed()); };
-                    if worker_status.is_some() { break Err(worker_failed()); }
+                    let Some(check) = authorize.take() else {
+                        break Err(worker_failed());
+                    };
+                    if worker_status.is_some() {
+                        break Err(worker_failed());
+                    }
                     let approved = check(&rows);
                     if let Some(reason) = stop_reason(deadline, &cancelled) {
                         break Err(TransactionFailure::Connection(reason));
@@ -187,8 +228,14 @@ impl ConnectionPort {
                     // Once a positive authorization is enqueued, even loss
                     // of the IPC result cannot prove the DB did not commit.
                     commit_authorized = approved;
-                    let decision = if approved { Decision::Commit } else { Decision::Rollback };
-                    if action_send.send(Action::Resolve(decision)).is_err() { break Err(worker_failed()); }
+                    let decision = if approved {
+                        Decision::Commit
+                    } else {
+                        Decision::Rollback
+                    };
+                    if action_send.send(Action::Resolve(decision)).is_err() {
+                        break Err(worker_failed());
+                    }
                 }
                 Err(TryRecvError::Empty | TryRecvError::Disconnected) => {}
             }
@@ -203,8 +250,20 @@ impl ConnectionPort {
         }
     }
 
-    fn failed_transaction(&mut self, commit_authorized: bool, failure: TransactionFailure) -> TransactionResult {
-        let failure = if self.recover() { failure } else { TransactionFailure::Connection(CheckOutcome::CleanupUnconfirmed) };
-        if commit_authorized { TransactionResult::CommitUnknown(failure) } else { TransactionResult::NotCommitted(failure) }
+    fn failed_transaction(
+        &mut self,
+        commit_authorized: bool,
+        failure: TransactionFailure,
+    ) -> TransactionResult {
+        let failure = if self.recover() {
+            failure
+        } else {
+            TransactionFailure::Connection(CheckOutcome::CleanupUnconfirmed)
+        };
+        if commit_authorized {
+            TransactionResult::CommitUnknown(failure)
+        } else {
+            TransactionResult::NotCommitted(failure)
+        }
     }
 }
