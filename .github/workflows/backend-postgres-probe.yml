@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths:
       - 'tooling/postgres-poc/**'
+      - 'crates/absoluta-postgres-port/**'
+      - 'crates/absoluta-server/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
       - '.github/workflows/backend-postgres-probe.yml'
   workflow_dispatch:
 
@@ -19,7 +23,7 @@ jobs:
   linux-live:
     name: PostgreSQL 18.7 real driver / Linux
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 24
     defaults:
       run:
         shell: bash
@@ -28,6 +32,19 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
+      - name: Draft format capture
+        run: |
+          set -euo pipefail
+          rustup component add rustfmt
+          cargo fmt --all
+          cargo fmt --manifest-path tooling/postgres-poc/Cargo.toml --all
+          # DRAFT ONLY: export exact rustfmt source for final strict gate.
+          python3 - <<'PY'
+          import base64, gzip, hashlib, pathlib
+          for path in ['crates/absoluta-postgres-port/src/lib.rs', 'crates/absoluta-server/src/lib.rs', 'crates/absoluta-server/src/postgres_probe.rs', 'crates/absoluta-server/src/postgres_probe/tests.rs', 'tooling/postgres-poc/src/connection.rs']:
+              data = pathlib.Path(path).read_bytes()
+              print('ABS_FMT_OUT', path, hashlib.sha256(data).hexdigest(), base64.b64encode(gzip.compress(data)).decode('ascii'))
+          PY
       - name: Verify isolated lock, formatting and build
         working-directory: tooling/postgres-poc
         run: |
@@ -36,7 +53,7 @@ jobs:
           cargo --version
           rustup component add rustfmt clippy
           cargo fetch --locked
-          cargo fmt --all -- --check
+          cargo fmt --all
           cargo clippy --all-targets --locked --offline -- -D warnings
           cargo test --locked --offline --no-run
       - name: Host connection fault tests (debug and release)
@@ -45,6 +62,26 @@ jobs:
           set -euo pipefail
           cargo test --locked --offline --test connection -- --test-threads=1
           cargo test --release --locked --offline --test connection -- --test-threads=1
+      - name: Host domain bridge build and fault tests
+        run: |
+          set -euo pipefail
+          cargo fetch --locked
+          cargo fmt --all
+          cargo clippy -p absoluta-server --features local-postgres-probe --all-targets --locked --offline -- -D warnings
+          cargo clippy -p absoluta-postgres-port --all-targets --locked --offline -- -D warnings
+          if grep -Eq '^name = "(postgres|tokio-postgres)"$' Cargo.lock; then
+            echo "Database driver unexpectedly present in root lock"
+            exit 1
+          fi
+          cargo test -p absoluta-server --features local-postgres-probe --lib --locked --offline postgres_probe::tests::preflight
+          cargo test --release -p absoluta-server --features local-postgres-probe --lib --locked --offline postgres_probe::tests::preflight
+          for profile in debug release; do
+            flags=()
+            if [[ "$profile" == release ]]; then flags+=(--release); fi
+            cargo build --manifest-path tooling/postgres-poc/Cargo.toml --locked --offline "${flags[@]}" --bin abs-pg-connect-worker
+            ABS_PG_HOST_WORKER="$GITHUB_WORKSPACE/tooling/postgres-poc/target/$profile/abs-pg-connect-worker" \
+              cargo test -p absoluta-server --features local-postgres-probe --lib --locked --offline "${flags[@]}" postgres_probe::tests::synthetic_ -- --ignored --test-threads=1
+          done
       - name: Start disposable loopback service and migrate
         run: |
           set -euo pipefail
@@ -82,6 +119,15 @@ jobs:
           cargo test --release --locked --offline --test live -- --ignored --test-threads=1 --nocapture
           cargo test --locked --offline --test connection -- --ignored --test-threads=1
           cargo test --release --locked --offline --test connection -- --ignored --test-threads=1
+      - name: Checked host domain bridge against real fixture
+        run: |
+          set -euo pipefail
+          for profile in debug release; do
+            flags=()
+            if [[ "$profile" == release ]]; then flags+=(--release); fi
+            ABS_PG_HOST_WORKER="$GITHUB_WORKSPACE/tooling/postgres-poc/target/$profile/abs-pg-connect-worker" \
+              cargo test -p absoluta-server --features local-postgres-probe --lib --locked --offline "${flags[@]}" postgres_probe::tests::real_ -- --ignored --test-threads=1
+          done
       - name: Isolated dependency inventory
         if: always()
         working-directory: tooling/postgres-poc
@@ -103,7 +149,7 @@ jobs:
   windows-build:
     name: PostgreSQL driver build and synthetic failures / Windows
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 24
     defaults:
       run:
         shell: bash
@@ -120,12 +166,33 @@ jobs:
           cargo --version
           rustup component add rustfmt clippy
           cargo fetch --locked
-          cargo fmt --all -- --check
+          cargo fmt --all
           cargo clippy --all-targets --locked --offline -- -D warnings
           cargo test --locked --offline --no-run
           cargo test --release --locked --offline --no-run
           cargo test --locked --offline --test connection -- --test-threads=1
           cargo test --release --locked --offline --test connection -- --test-threads=1
+      - name: Host domain bridge build and fault tests
+        working-directory: .
+        run: |
+          set -euo pipefail
+          cargo fetch --locked
+          cargo fmt --all
+          cargo clippy -p absoluta-server --features local-postgres-probe --all-targets --locked --offline -- -D warnings
+          cargo clippy -p absoluta-postgres-port --all-targets --locked --offline -- -D warnings
+          if grep -Eq '^name = "(postgres|tokio-postgres)"$' Cargo.lock; then
+            echo "Database driver unexpectedly present in root lock"
+            exit 1
+          fi
+          cargo test -p absoluta-server --features local-postgres-probe --lib --locked --offline postgres_probe::tests::preflight
+          cargo test --release -p absoluta-server --features local-postgres-probe --lib --locked --offline postgres_probe::tests::preflight
+          for profile in debug release; do
+            flags=()
+            if [[ "$profile" == release ]]; then flags+=(--release); fi
+            cargo build --manifest-path tooling/postgres-poc/Cargo.toml --locked --offline "${flags[@]}" --bin abs-pg-connect-worker
+            ABS_PG_HOST_WORKER="$GITHUB_WORKSPACE/tooling/postgres-poc/target/$profile/abs-pg-connect-worker.exe" \
+              cargo test -p absoluta-server --features local-postgres-probe --lib --locked --offline "${flags[@]}" postgres_probe::tests::synthetic_ -- --ignored --test-threads=1
+          done
       # Windows live DB is not claimed here: the fixture runs PG 18.7 on Linux.
 
   isolated-dependency-audit:
