@@ -225,3 +225,312 @@ fn real_fixed_scopes_and_no_cached_readiness() {
     reaped(&gate, 1);
     assert!(gate.try_stop());
 }
+
+fn storage_row(
+    id: i64,
+    ordinal: i64,
+    name: &str,
+    quantity: i64,
+) -> absoluta_postgres_port::snapshot::ProductRow {
+    absoluta_postgres_port::snapshot::ProductRow {
+        id,
+        ordinal,
+        name: name.to_owned(),
+        quantity,
+    }
+}
+
+#[test]
+fn preflight_mapping_exact_roundtrip_through_checked_listar() {
+    use absoluta_core::RuntimeLimits;
+    use absoluta_core::backend_control::InvocationControl;
+    use absoluta_core::backend_domain::DomainReturn;
+    let project = project();
+    let gate = bridge(
+        &project,
+        std::env::current_exe().unwrap(),
+        fake_config(1),
+        FixtureScope::A,
+    );
+    let mapper = gate.product_mapper().unwrap();
+    let runtime = RuntimeLimits::default();
+    let token = CancellationToken::new();
+    let deadline = later();
+    let name = "  ação\0🚀  ";
+    let value = mapper
+        .decode_rows(
+            vec![
+                storage_row(i64::MAX, 2, name, i64::MAX),
+                storage_row(2, 9, "  ", 0),
+            ],
+            runtime,
+            &token,
+            deadline,
+        )
+        .unwrap();
+    let control = InvocationControl::new(token.clone(), deadline);
+    let result = project
+        .invoke_domain_export(
+            "estoque",
+            "estoque",
+            "listar",
+            vec![value],
+            runtime,
+            &control,
+        )
+        .unwrap()
+        .outcome
+        .unwrap();
+    let DomainReturn::Value(returned) = result else {
+        panic!("expected checked list");
+    };
+    assert_eq!(
+        mapper
+            .encode_rows(&returned, runtime, &token, deadline)
+            .unwrap(),
+        vec![
+            storage_row(i64::MAX, 0, name, i64::MAX),
+            storage_row(2, 1, "  ", 0)
+        ]
+    );
+    reaped(&gate, 0);
+}
+
+#[test]
+fn preflight_mapping_rejects_foreign_project_even_with_same_model_name() {
+    use absoluta_core::RuntimeLimits;
+    let a = project();
+    let b = project();
+    let gate_a = bridge(
+        &a,
+        std::env::current_exe().unwrap(),
+        fake_config(1),
+        FixtureScope::A,
+    );
+    let gate_b = bridge(
+        &b,
+        std::env::current_exe().unwrap(),
+        fake_config(1),
+        FixtureScope::B,
+    );
+    let a = gate_a.product_mapper().unwrap();
+    let b = gate_b.product_mapper().unwrap();
+    let runtime = RuntimeLimits::default();
+    let token = CancellationToken::new();
+    for rows in [vec![], vec![storage_row(1, 0, "A", 1)]] {
+        let foreign = b.decode_rows(rows, runtime, &token, later()).unwrap();
+        assert_eq!(
+            a.encode_rows(&foreign, runtime, &token, later()),
+            Err(MappingError::IncompatibleSchema)
+        );
+    }
+    reaped(&gate_a, 0);
+    reaped(&gate_b, 0);
+}
+
+#[test]
+fn preflight_mapping_rejects_invalid_storage_and_tight_runtime_limits() {
+    use absoluta_core::RuntimeLimits;
+    let project = project();
+    let gate = bridge(
+        &project,
+        std::env::current_exe().unwrap(),
+        fake_config(1),
+        FixtureScope::A,
+    );
+    let mapper = gate.product_mapper().unwrap();
+    let runtime = RuntimeLimits {
+        max_list_items: 10,
+        max_total_list_items: 2,
+        max_text_bytes: 4,
+        max_total_text_bytes: 6,
+        ..RuntimeLimits::default()
+    };
+    let token = CancellationToken::new();
+    for (rows, expected) in [
+        (vec![storage_row(0, 0, "a", 1)], MappingError::InvalidData),
+        (
+            vec![storage_row(1, 1000, "a", 1)],
+            MappingError::InvalidData,
+        ),
+        (vec![storage_row(1, 0, "", 1)], MappingError::InvalidData),
+        (vec![storage_row(1, 0, "a", -1)], MappingError::InvalidData),
+        (
+            vec![storage_row(1, 0, "a", 1), storage_row(1, 1, "b", 1)],
+            MappingError::InvalidData,
+        ),
+        (
+            vec![storage_row(1, 2, "a", 1), storage_row(2, 1, "b", 1)],
+            MappingError::InvalidData,
+        ),
+        (vec![storage_row(1, 0, "abcde", 1)], MappingError::NameLimit),
+        (
+            vec![storage_row(1, 0, "abcd", 1), storage_row(2, 1, "abc", 1)],
+            MappingError::TotalTextLimit,
+        ),
+        (
+            vec![
+                storage_row(1, 0, "a", 1),
+                storage_row(2, 1, "b", 1),
+                storage_row(3, 2, "c", 1),
+            ],
+            MappingError::RowLimit,
+        ),
+    ] {
+        assert_eq!(
+            mapper
+                .decode_rows(rows, runtime, &token, later())
+                .unwrap_err(),
+            expected
+        );
+    }
+    let value = mapper
+        .decode_rows(
+            vec![storage_row(1, 0, "abcd", 1), storage_row(2, 1, "é", 0)],
+            runtime,
+            &token,
+            later(),
+        )
+        .unwrap();
+    assert_eq!(ProductMapper::limits(runtime).rows(), 2);
+    assert_eq!(
+        mapper
+            .encode_rows(&value, runtime, &token, later())
+            .unwrap()
+            .len(),
+        2
+    );
+    let tight = RuntimeLimits {
+        max_total_text_bytes: 5,
+        ..runtime
+    };
+    assert_eq!(
+        mapper.encode_rows(&value, tight, &token, later()),
+        Err(MappingError::TotalTextLimit)
+    );
+}
+
+#[test]
+fn preflight_mapping_rejects_missing_registry_and_invalid_nominal_rows() {
+    use absoluta_core::RuntimeLimits;
+    use absoluta_core::backend_compound::DataValue;
+    use absoluta_core::backend_contract::ScalarValue;
+    use absoluta_core::backend_control::InvocationControl;
+    use absoluta_core::backend_domain::{AtomValue, DomainValue, ModelKind};
+    use absoluta_core::backend_model::{FieldValue, ModelValue, NamedField};
+    let project = project();
+    let gate = bridge(
+        &project,
+        std::env::current_exe().unwrap(),
+        fake_config(1),
+        FixtureScope::A,
+    );
+    let mapper = gate.product_mapper().unwrap();
+    let runtime = RuntimeLimits::default();
+    let token = CancellationToken::new();
+    let empty = mapper
+        .decode_rows(vec![], runtime, &token, later())
+        .unwrap();
+    let DomainValue::Atom(AtomValue::ModelList { element, .. }) = empty else {
+        panic!("expected list")
+    };
+    let no_registry = DomainValue::Atom(AtomValue::ModelList {
+        element: ModelKind::new(element.schema()),
+        items: vec![],
+    });
+    assert_eq!(
+        mapper.encode_rows(&no_registry, runtime, &token, later()),
+        Err(MappingError::IncompatibleSchema)
+    );
+    let make = |id: i64, registry| {
+        let control = InvocationControl::new(token.clone(), later());
+        let named = |name: &str, value| NamedField {
+            name: name.to_owned(),
+            value: FieldValue::Data(DataValue::Scalar(value)),
+        };
+        ModelValue::construct_named_in(
+            element.schema(),
+            registry,
+            vec![
+                named("id", ScalarValue::Int(id)),
+                named("nome", ScalarValue::Text("A".to_owned())),
+                named("quantidade", ScalarValue::Int(1)),
+            ],
+            runtime,
+            &control,
+        )
+        .unwrap()
+    };
+    let missing = DomainValue::Atom(AtomValue::ModelList {
+        element,
+        items: vec![make(1, None)],
+    });
+    assert_eq!(
+        mapper.encode_rows(&missing, runtime, &token, later()),
+        Err(MappingError::IncompatibleSchema)
+    );
+    let invalid = DomainValue::Atom(AtomValue::ModelList {
+        element,
+        items: vec![make(0, element.registry())],
+    });
+    assert_eq!(
+        mapper.encode_rows(&invalid, runtime, &token, later()),
+        Err(MappingError::InvalidData)
+    );
+    let duplicate = DomainValue::Atom(AtomValue::ModelList {
+        element,
+        items: vec![make(1, element.registry()), make(1, element.registry())],
+    });
+    assert_eq!(
+        mapper.encode_rows(&duplicate, runtime, &token, later()),
+        Err(MappingError::InvalidData)
+    );
+}
+
+#[test]
+fn preflight_mapping_cancel_deadline_and_empty_snapshot() {
+    use absoluta_core::RuntimeLimits;
+    let project = project();
+    let gate = bridge(
+        &project,
+        std::env::current_exe().unwrap(),
+        fake_config(1),
+        FixtureScope::A,
+    );
+    let mapper = gate.product_mapper().unwrap();
+    let runtime = RuntimeLimits {
+        max_list_items: 0,
+        max_total_list_items: 0,
+        max_text_bytes: 0,
+        max_total_text_bytes: 0,
+        ..RuntimeLimits::default()
+    };
+    let token = CancellationToken::new();
+    let empty = mapper
+        .decode_rows(vec![], runtime, &token, later())
+        .unwrap();
+    assert!(
+        mapper
+            .encode_rows(&empty, runtime, &token, later())
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        mapper
+            .decode_rows(vec![], runtime, &token, Instant::now())
+            .unwrap_err(),
+        MappingError::Control(ControlExit::DeadlineExceeded)
+    );
+    token.cancel();
+    assert_eq!(
+        mapper
+            .decode_rows(vec![], runtime, &token, Instant::now())
+            .unwrap_err(),
+        MappingError::Control(ControlExit::Cancelled)
+    );
+    assert_eq!(
+        mapper.encode_rows(&empty, runtime, &token, later()),
+        Err(MappingError::Control(ControlExit::Cancelled))
+    );
+    reaped(&gate, 0);
+}

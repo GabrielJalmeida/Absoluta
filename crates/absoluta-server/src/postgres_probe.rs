@@ -3,6 +3,9 @@
 //! No HTTP listener, business dispatch, persisted state or database driver
 //! is exposed by this bridge.
 
+mod product_mapping;
+pub use product_mapping::{MappingError, ProductMapper};
+
 use std::time::Instant;
 
 use absoluta_core::backend_control::{CancellationToken, ControlExit};
@@ -45,6 +48,16 @@ impl<'a> PostgresProbeGateway<'a> {
             config,
             scope,
         }
+    }
+
+    /// Pure storage/domain mapping bound to this gateway's checked model.
+    /// Does not start the worker, publish a snapshot or dispatch a route.
+    pub fn product_mapper(&self) -> Result<ProductMapper<'a>, MappingError> {
+        ProductMapper::new(
+            self.gateway
+                .snapshot_kind()
+                .ok_or(MappingError::IncompatibleSchema)?,
+        )
     }
 
     pub fn lifecycle(&self) -> Lifecycle {

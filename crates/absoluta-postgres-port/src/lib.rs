@@ -1,6 +1,8 @@
 //! One supervised direct child per host-owned port. Only a fixed, read-only
 //! fixture readiness operation is allowed in this slice. No raw SQL transport.
 
+pub mod snapshot;
+
 use std::num::NonZeroU16;
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};

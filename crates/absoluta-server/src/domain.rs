@@ -385,6 +385,14 @@ impl<'a> DomainGateway<'a> {
         })
     }
 
+    #[cfg(feature = "local-postgres-probe")]
+    pub(crate) fn snapshot_kind(&self) -> Option<ModelKind<'a>> {
+        match &self.snapshot {
+            Some(AtomValue::ModelList { element, .. }) => Some(*element),
+            _ => None,
+        }
+    }
+
     pub fn lifecycle(&self) -> Lifecycle {
         self.state
     }
