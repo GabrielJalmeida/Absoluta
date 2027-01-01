@@ -1,11 +1,11 @@
 //! Synthetic worker for transaction IPC; never connects to PostgreSQL.
-use absoluta_postgres_port::snapshot::ProductRow;
 use absoluta_postgres_port::reservation::ReservationSnapshot;
 use absoluta_postgres_port::reservation_wire as rw;
+use absoluta_postgres_port::snapshot::ProductRow;
 use absoluta_postgres_port::transaction_wire::{self as wire, Candidate, Decision, Resolution};
 use absoluta_postgres_port::{
-    FixtureConfig, FixtureScope, INVALID, UNAVAILABLE, worker_snapshot_limits,
-    worker_transaction_requested, worker_reservation_requested,
+    FixtureConfig, FixtureScope, INVALID, UNAVAILABLE, worker_reservation_requested,
+    worker_snapshot_limits, worker_transaction_requested,
 };
 use std::io::Write;
 use std::process::ExitCode;
@@ -14,7 +14,9 @@ use std::time::Duration;
 fn run() -> Result<(), u8> {
     let config = FixtureConfig::from_fixture_env().map_err(|_| INVALID)?;
     let scope = FixtureScope::from_wire().map_err(|_| INVALID)?;
-    if worker_reservation_requested() {return reservation(scope,config.fixture_port());}
+    if worker_reservation_requested() {
+        return reservation(scope, config.fixture_port());
+    }
     let Some(limits) = worker_snapshot_limits().map_err(|_| INVALID)? else {
         return Ok(());
     };
@@ -73,28 +75,46 @@ fn main() -> ExitCode {
     ExitCode::from(run().err().unwrap_or(0))
 }
 
-fn reservation(scope:FixtureScope,mode:u16)->Result<(),u8>{
-    let initial=ReservationSnapshot{scope,product_id:1,total:10,holds:vec![]};
-    let mut input=std::io::stdin().lock();
-    let mut output=std::io::stdout().lock();
-    rw::write_initial(&mut output,scope,&initial).map_err(|_|1_u8)?;
-    let decision=match rw::read_candidate(&mut input,scope).map_err(|_|INVALID)?{
-        rw::Candidate::Rollback=>Decision::Rollback,
-        rw::Candidate::Stage(mut state)=>{
-            if mode==2 {state.holds[0].quantity+=1;}
-            rw::write_staged(&mut output,scope,&state).map_err(|_|1_u8)?;
-            rw::read_decision(&mut input).map_err(|_|INVALID)?
+fn reservation(scope: FixtureScope, mode: u16) -> Result<(), u8> {
+    let initial = ReservationSnapshot {
+        scope,
+        product_id: 1,
+        total: 10,
+        holds: vec![],
+    };
+    let mut input = std::io::stdin().lock();
+    let mut output = std::io::stdout().lock();
+    rw::write_initial(&mut output, scope, &initial).map_err(|_| 1_u8)?;
+    let decision = match rw::read_candidate(&mut input, scope).map_err(|_| INVALID)? {
+        rw::Candidate::Rollback => Decision::Rollback,
+        rw::Candidate::Stage(mut state) => {
+            if mode == 2 {
+                state.holds[0].quantity += 1;
+            }
+            rw::write_staged(&mut output, scope, &state).map_err(|_| 1_u8)?;
+            rw::read_decision(&mut input).map_err(|_| INVALID)?
         }
     };
-    if mode==3 {return Err(UNAVAILABLE);}
-    if mode==4 {std::thread::sleep(Duration::from_secs(20));}
-    let result=match (mode,decision){
-        (5,_)=>Resolution::Uncertain,
-        (_,Decision::Commit)=>Resolution::Committed,
-        (_,Decision::Rollback)=>Resolution::RolledBack,
+    if mode == 3 {
+        return Err(UNAVAILABLE);
+    }
+    if mode == 4 {
+        std::thread::sleep(Duration::from_secs(20));
+    }
+    let result = match (mode, decision) {
+        (5, _) => Resolution::Uncertain,
+        (_, Decision::Commit) => Resolution::Committed,
+        (_, Decision::Rollback) => Resolution::RolledBack,
     };
-    rw::write_resolution(&mut output,result).map_err(|_|1_u8)?;
-    if mode==6 {output.write_all(b"extra").and_then(|()|output.flush()).map_err(|_|1_u8)?;}
-    if mode==7 {return Err(UNAVAILABLE);}
+    rw::write_resolution(&mut output, result).map_err(|_| 1_u8)?;
+    if mode == 6 {
+        output
+            .write_all(b"extra")
+            .and_then(|()| output.flush())
+            .map_err(|_| 1_u8)?;
+    }
+    if mode == 7 {
+        return Err(UNAVAILABLE);
+    }
     Ok(())
 }
