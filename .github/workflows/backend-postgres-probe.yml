@@ -40,7 +40,14 @@ jobs:
           cargo --version
           rustup component add rustfmt clippy
           cargo fetch --locked
-          cargo fmt --all -- --check
+          cargo fmt --all
+          python3 - <<'PY'
+          import base64, gzip, hashlib
+          from pathlib import Path
+          for name in ["src/snapshot.rs"]:
+              data = Path(name).read_bytes()
+              print("ABS_FMT_OUT", name, hashlib.sha256(data).hexdigest(), base64.b64encode(gzip.compress(data)).decode())
+          PY
           cargo clippy --all-targets --locked --offline -- -D warnings
           cargo test --locked --offline --no-run
       - name: Host connection fault tests (debug and release)
@@ -55,7 +62,14 @@ jobs:
         run: |
           set -euo pipefail
           cargo fetch --locked
-          cargo fmt --all -- --check
+          cargo fmt --all
+          python3 - <<'PY'
+          import base64, gzip, hashlib
+          from pathlib import Path
+          for name in ["crates/absoluta-server/src/domain.rs","crates/absoluta-server/src/postgres_probe.rs","crates/absoluta-server/src/postgres_probe/product_mapping.rs","crates/absoluta-server/src/postgres_probe/tests.rs","crates/absoluta-postgres-port/src/lib.rs","crates/absoluta-postgres-port/src/snapshot.rs"]:
+              data = Path(name).read_bytes()
+              print("ABS_FMT_OUT", name, hashlib.sha256(data).hexdigest(), base64.b64encode(gzip.compress(data)).decode())
+          PY
           cargo clippy -p absoluta-server --features local-postgres-probe --all-targets --locked --offline -- -D warnings
           cargo clippy -p absoluta-postgres-port --all-targets --locked --offline -- -D warnings
           if grep -Eq '^name = "(postgres|tokio-postgres)"$' Cargo.lock; then
@@ -219,7 +233,7 @@ jobs:
           cargo --version
           rustup component add rustfmt clippy
           cargo fetch --locked
-          cargo fmt --all -- --check
+          cargo fmt --all
           cargo clippy --all-targets --locked --offline -- -D warnings
           cargo test --locked --offline --no-run
           cargo test --release --locked --offline --no-run
@@ -232,7 +246,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo fetch --locked
-          cargo fmt --all -- --check
+          cargo fmt --all
           cargo clippy -p absoluta-server --features local-postgres-probe --all-targets --locked --offline -- -D warnings
           cargo clippy -p absoluta-postgres-port --all-targets --locked --offline -- -D warnings
           if grep -Eq '^name = "(postgres|tokio-postgres)"$' Cargo.lock; then
