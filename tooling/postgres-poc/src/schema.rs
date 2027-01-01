@@ -118,14 +118,30 @@ fn verify_app_grants(db: &mut impl GenericClient) -> Result<(), SchemaError> {
     Ok(())
 }
 
+fn configure_application_session(db: &mut Client) -> Result<(), SchemaError> {
+    db.batch_execute("SET search_path=pg_catalog; SET statement_timeout='1500ms'; SET lock_timeout='200ms'; SET idle_in_transaction_session_timeout='5s'; SET transaction_timeout='8s';")
+        .map_err(|_| SchemaError::Unavailable)
+}
+
 /// Start a read-only repeatable-read fixture transaction; use the same
 /// security checks and cooperative migration lock for readiness and reads.
 pub(crate) fn begin_application_read(db: &mut Client) -> Result<Transaction<'_>, SchemaError> {
-    db.batch_execute("SET search_path=pg_catalog; SET statement_timeout='1500ms'; SET lock_timeout='200ms'; SET idle_in_transaction_session_timeout='5s'; SET transaction_timeout='8s';")
-        .map_err(|_| SchemaError::Unavailable)?;
+    configure_application_session(db)?;
     db.build_transaction()
         .isolation_level(IsolationLevel::RepeatableRead)
         .read_only(true)
+        .start()
+        .map_err(|_| SchemaError::Unavailable)
+}
+
+/// The writer's first business read must be AFTER acquiring its scope row
+/// lock. READ COMMITTED gives that statement a fresh snapshot, even if an
+/// earlier cooperating writer committed while we were waiting for the lock.
+pub(crate) fn begin_application_write(db: &mut Client) -> Result<Transaction<'_>, SchemaError> {
+    configure_application_session(db)?;
+    db.build_transaction()
+        .isolation_level(IsolationLevel::ReadCommitted)
+        .read_only(false)
         .start()
         .map_err(|_| SchemaError::Unavailable)
 }
