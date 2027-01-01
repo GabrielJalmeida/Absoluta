@@ -47,14 +47,24 @@ fn verify_schema(db: &mut impl GenericClient) -> Result<(), SchemaError> {
     let version: i32 = marker.try_get(0).map_err(|_| SchemaError::Rejected)?;
     let migration: String = marker.try_get(1).map_err(|_| SchemaError::Rejected)?;
     let recorded: String = marker.try_get(2).map_err(|_| SchemaError::Rejected)?;
-    if version != VERSION || migration != DIGEST || recorded != schema::fingerprint_namespace(db, NAMESPACE)? {
+    if version != VERSION
+        || migration != DIGEST
+        || recorded != schema::fingerprint_namespace(db, NAMESPACE)?
+    {
         return Err(SchemaError::Rejected);
     }
     let stocks = db
-        .query("SELECT scope_id,product_id FROM abs_probe_reservation.stock ORDER BY scope_id LIMIT 3", &[])
+        .query(
+            "SELECT scope_id,product_id FROM abs_probe_reservation.stock ORDER BY scope_id LIMIT 3",
+            &[],
+        )
         .map_err(|_| SchemaError::Rejected)?;
-    let keys = stocks.iter().map(|row| Ok((row.try_get::<_, i64>(0)?,row.try_get::<_, i64>(1)?))).collect::<Result<Vec<_>, postgres::Error>>().map_err(|_| SchemaError::Rejected)?;
-    if keys != [(1,1),(2,1)] {
+    let keys = stocks
+        .iter()
+        .map(|row| Ok((row.try_get::<_, i64>(0)?, row.try_get::<_, i64>(1)?)))
+        .collect::<Result<Vec<_>, postgres::Error>>()
+        .map_err(|_| SchemaError::Rejected)?;
+    if keys != [(1, 1), (2, 1)] {
         return Err(SchemaError::Rejected);
     }
     Ok(())
@@ -107,7 +117,8 @@ fn inside(tx: &mut Transaction<'_>) -> Result<MigrationOutcome, MigrationError> 
         verify_schema(tx)?;
         return Ok(MigrationOutcome::AlreadyCurrent);
     }
-    tx.batch_execute(SQL).map_err(|_| MigrationError::ExecutionFailed)?;
+    tx.batch_execute(SQL)
+        .map_err(|_| MigrationError::ExecutionFailed)?;
     let fingerprint = schema::fingerprint_namespace(tx, NAMESPACE)?;
     tx.execute("INSERT INTO abs_probe_reservation.fixture_marker (version,migration_sha256,schema_sha256) VALUES ($1,$2,$3)", &[&VERSION,&DIGEST,&fingerprint]).map_err(|_| MigrationError::ExecutionFailed)?;
     verify_schema(tx)?;
@@ -125,7 +136,8 @@ pub fn apply(db: &mut Client) -> Result<MigrationOutcome, MigrationError> {
             Ok(outcome)
         }
         Err(error) => {
-            tx.rollback().map_err(|_| MigrationError::RollbackUnconfirmed)?;
+            tx.rollback()
+                .map_err(|_| MigrationError::RollbackUnconfirmed)?;
             Err(error)
         }
     }
@@ -137,7 +149,10 @@ pub(crate) fn verify_transaction(
 ) -> Result<(), SchemaError> {
     schema::checked_role(tx, "abs_probe_app")?;
     let locked = tx
-        .query_one("SELECT pg_catalog.pg_try_advisory_xact_lock_shared($1)", &[&LOCK])
+        .query_one(
+            "SELECT pg_catalog.pg_try_advisory_xact_lock_shared($1)",
+            &[&LOCK],
+        )
         .and_then(|row| row.try_get::<_, bool>(0))
         .map_err(|_| SchemaError::Unavailable)?;
     if !locked {
@@ -146,10 +161,19 @@ pub(crate) fn verify_transaction(
     verify_schema(tx)?;
     verify_grants(tx)?;
     let found = tx
-        .query_opt("SELECT product_id FROM abs_probe_reservation.stock WHERE scope_id=$1 AND product_id=1", &[&scope.id()])
+        .query_opt(
+            "SELECT product_id FROM abs_probe_reservation.stock WHERE scope_id=$1 AND product_id=1",
+            &[&scope.id()],
+        )
         .map_err(|_| SchemaError::Rejected)?;
-    let Some(row) = found else { return Err(SchemaError::Rejected); };
-    if row.try_get::<_, i64>(0).map_err(|_| SchemaError::Rejected)? != 1 {
+    let Some(row) = found else {
+        return Err(SchemaError::Rejected);
+    };
+    if row
+        .try_get::<_, i64>(0)
+        .map_err(|_| SchemaError::Rejected)?
+        != 1
+    {
         return Err(SchemaError::Rejected);
     }
     Ok(())
