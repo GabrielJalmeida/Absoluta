@@ -199,6 +199,8 @@ jobs:
           for profile in debug release; do
             flags=()
             if [[ "$profile" == release ]]; then flags+=(--release); fi
+            cargo build --manifest-path tooling/postgres-poc/Cargo.toml --locked --offline "${flags[@]}" --bin abs-pg-commit-loss-test-worker
+            ABS_PG_HOST_TX_LOSS_WORKER="$GITHUB_WORKSPACE/tooling/postgres-poc/target/$profile/abs-pg-commit-loss-test-worker" \
             ABS_PG_HOST_WORKER="$GITHUB_WORKSPACE/tooling/postgres-poc/target/$profile/abs-pg-connect-worker" \
               cargo test -p absoluta-server --features local-postgres-probe --lib --locked --offline "${flags[@]}" postgres_probe::tests::real_ -- --ignored --test-threads=1
           done

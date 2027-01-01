@@ -1,11 +1,11 @@
-//! Opt-in host-only readiness and snapshot bridge. It owns the checked domain gateway
-//! and the same supervised worker port as the isolated PostgreSQL proof.
-//! No HTTP listener, business dispatch, persisted state or database driver
-//! is exposed by this bridge.
+//! Opt-in host-only readiness, snapshot and checked transition bridge.
+//! It owns the checked gateway and supervised isolated worker port.
+//! No HTTP listener, public persistence contract or database driver is exposed.
 
 mod product_mapping;
 pub use product_mapping::{MappingError, ProductMapper};
 
+use std::cell::Cell;
 use std::time::Instant;
 
 use absoluta_core::RuntimeLimits;
@@ -13,6 +13,7 @@ use absoluta_core::backend_control::{CancellationToken, ControlExit};
 use absoluta_core::backend_domain::DomainValue;
 use absoluta_postgres_port::{
     CheckOutcome, ConnectionPort, FixtureConfig, FixtureScope, PortCounters, ReadError,
+    TransactionFailure, TransactionRequest, TransactionResult,
 };
 
 use crate::domain::DomainGateway;
@@ -36,6 +37,46 @@ pub enum ProductReadError {
     Gateway(DispatchError),
 }
 
+/// Host-only errors; an uncertain commit must remain distinct from cancellation
+/// or a domain failure. Do not serialize this as the existing HTTP contract.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProductTransitionError {
+    NotReady,
+    WritesBlocked,
+    Control(ControlExit),
+    Gateway(DispatchError),
+    Mapping(MappingError),
+    Transaction(TransactionFailure),
+    CommitUnknown(TransactionFailure),
+}
+
+fn transition_gateway_error(error: DispatchError) -> ProductTransitionError {
+    match error {
+        DispatchError::Control(exit) => ProductTransitionError::Control(exit),
+        DispatchError::NotReady => ProductTransitionError::NotReady,
+        _ => ProductTransitionError::Gateway(error),
+    }
+}
+
+fn transition_mapping_error(error: MappingError) -> ProductTransitionError {
+    match error {
+        MappingError::Control(exit) => ProductTransitionError::Control(exit),
+        _ => ProductTransitionError::Mapping(error),
+    }
+}
+
+fn transition_transport_error(error: TransactionFailure) -> ProductTransitionError {
+    match error {
+        TransactionFailure::Connection(CheckOutcome::Cancelled) => {
+            ProductTransitionError::Control(ControlExit::Cancelled)
+        }
+        TransactionFailure::Connection(CheckOutcome::DeadlineExceeded) => {
+            ProductTransitionError::Control(ControlExit::DeadlineExceeded)
+        }
+        _ => ProductTransitionError::Transaction(error),
+    }
+}
+
 fn read_connection_error(error: ReadError) -> ProductReadError {
     match error {
         ReadError::Connection(CheckOutcome::Cancelled) => {
@@ -56,13 +97,14 @@ fn read_mapping_error(error: MappingError) -> ProductReadError {
 }
 
 /// Owns a single fixed scope and configuration for its entire lifetime.
-/// The checked gateway remains private: a successful probe does not make
-/// its in-memory CRUD durable and cannot be used to dispatch business calls.
+/// The checked gateway remains private: transitions use only the locked
+/// database snapshot, never its in-memory CRUD state.
 pub struct PostgresProbeGateway<'a> {
     gateway: DomainGateway<'a>,
     port: ConnectionPort,
     config: FixtureConfig,
     scope: FixtureScope,
+    writes_blocked: bool,
 }
 
 impl<'a> PostgresProbeGateway<'a> {
@@ -77,6 +119,7 @@ impl<'a> PostgresProbeGateway<'a> {
             port,
             config,
             scope,
+            writes_blocked: false,
         }
     }
 
@@ -125,6 +168,121 @@ impl<'a> PostgresProbeGateway<'a> {
         mapper
             .decode_rows(rows, runtime, token, deadline)
             .map_err(read_mapping_error)
+    }
+
+    /// A confirmed domain fail is returned only after confirmed rollback.
+    /// A successful response is returned only after confirmed commit; all
+    /// mapping, checked execution and response encoding happen beforehand.
+    /// This method has no HTTP listener or automatic retry.
+    pub fn transition_product(
+        &mut self,
+        request: Request<'_>,
+        runtime: RuntimeLimits,
+        token: &CancellationToken,
+        deadline: Instant,
+    ) -> Result<Vec<u8>, ProductTransitionError> {
+        if self.gateway.lifecycle() != Lifecycle::Ready {
+            return Err(ProductTransitionError::NotReady);
+        }
+        if self.writes_blocked {
+            return Err(ProductTransitionError::WritesBlocked);
+        }
+        if self.port.occupied() {
+            return Err(ProductTransitionError::Transaction(
+                TransactionFailure::Connection(CheckOutcome::CleanupUnconfirmed),
+            ));
+        }
+        let deadline = ConnectionPort::transaction_deadline(deadline);
+        checkpoint(token, deadline).map_err(transition_gateway_error)?;
+        let mapper = self.product_mapper().map_err(transition_mapping_error)?;
+        let prepared = self
+            .gateway
+            .prepare_transition(request, runtime, token, deadline)
+            .map_err(transition_gateway_error)?;
+        let error = Cell::new(None);
+        let mut reply = None;
+        let mut has_candidate = false;
+        let resolution = self.port.transact_with_cancel(
+            TransactionRequest {
+                config: &self.config,
+                scope: self.scope,
+                limits: ProductMapper::limits(runtime),
+                deadline,
+            },
+            || token.is_cancelled(),
+            |rows| {
+                let evaluate = || {
+                    let snapshot = mapper
+                        .decode_rows(rows, runtime, token, deadline)
+                        .map_err(transition_mapping_error)?;
+                    let evaluated = prepared
+                        .evaluate(snapshot, runtime, token, deadline)
+                        .map_err(transition_gateway_error)?;
+                    let candidate = evaluated
+                        .candidate
+                        .map(|value| mapper.encode_rows(&value, runtime, token, deadline))
+                        .transpose()
+                        .map_err(transition_mapping_error)?;
+                    Ok::<_, ProductTransitionError>((evaluated.body, candidate))
+                };
+                match evaluate() {
+                    Ok((body, candidate)) => {
+                        reply = Some(body);
+                        has_candidate = candidate.is_some();
+                        candidate
+                    }
+                    Err(reason) => {
+                        error.set(Some(reason));
+                        None
+                    }
+                }
+            },
+            |staged| {
+                // The transport already compared the exact rows with the
+                // candidate. Revalidate their nominal kind and active budgets
+                // without publishing any value or copying the staged buffer.
+                match mapper.decode_rows(staged, runtime, token, deadline) {
+                    Ok(_) => true,
+                    Err(reason) => {
+                        error.set(Some(transition_mapping_error(reason)));
+                        false
+                    }
+                }
+            },
+        );
+        match resolution {
+            TransactionResult::CommitConfirmed if has_candidate && error.get().is_none() => {
+                reply.ok_or(ProductTransitionError::Gateway(DispatchError::Internal))
+            }
+            TransactionResult::RollbackConfirmed => {
+                if let Some(reason) = error.get() {
+                    return Err(reason);
+                }
+                if !has_candidate {
+                    reply.ok_or(ProductTransitionError::Gateway(DispatchError::Internal))
+                } else {
+                    Err(ProductTransitionError::Gateway(DispatchError::Internal))
+                }
+            }
+            TransactionResult::CommitUnknown(reason) => {
+                // No write re-admission for this owner. A read is allowed
+                // after cleanup, but only a later recovery protocol may
+                // decide how to reconcile this logical operation.
+                self.writes_blocked = true;
+                Err(ProductTransitionError::CommitUnknown(reason))
+            }
+            TransactionResult::NotCommitted(reason) => Err(transition_transport_error(reason)),
+            TransactionResult::CommitConfirmed => {
+                self.writes_blocked = true;
+                Err(ProductTransitionError::Gateway(DispatchError::Internal))
+            }
+        }
+    }
+
+    /// Uncertain commit is sticky for the lifetime of this owner. Not a
+    /// durable cross-process idempotency or recovery mechanism.
+    pub fn writes_blocked(&self) -> bool {
+        self.writes_blocked
     }
 
     pub fn lifecycle(&self) -> Lifecycle {

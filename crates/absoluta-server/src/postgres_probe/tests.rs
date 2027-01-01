@@ -622,3 +622,316 @@ fn real_read_snapshot_reconstructs_checked_products_and_preserves_scope() {
         assert!(gate.try_stop());
     }
 }
+
+fn transition_request<'a>(path: &'a str, body: &'a [u8]) -> Request<'a> {
+    Request {
+        method: Method::Post,
+        path,
+        content_type: Some("application/json"),
+        body,
+    }
+}
+
+#[test]
+fn preflight_transition_rejects_unapproved_route_and_invalid_inputs_without_spawn() {
+    let project = project();
+    let mut gate = bridge(
+        &project,
+        std::env::current_exe().unwrap(),
+        fake_config(1),
+        FixtureScope::A,
+    );
+    let runtime = RuntimeLimits::default();
+    let token = CancellationToken::new();
+    for (request, error) in [
+        (
+            transition_request("/produtos/listar", b"[]"),
+            DispatchError::NotFound,
+        ),
+        (
+            transition_request("/produto", b"[]"),
+            DispatchError::NotFound,
+        ),
+        (
+            transition_request(
+                "/produtos/criar",
+                br#"[[],{"id":1,"nome":"A","quantidade":1}]"#,
+            ),
+            DispatchError::InvalidInput,
+        ),
+        (
+            transition_request(
+                "/produtos/criar",
+                br#"[{"id":1,"id":2,"nome":"A","quantidade":1}]"#,
+            ),
+            DispatchError::InvalidInput,
+        ),
+        (
+            transition_request("/produtos/excluir", br#"["1"]"#),
+            DispatchError::InvalidInput,
+        ),
+        (
+            Request {
+                method: Method::Get,
+                ..transition_request("/produtos/criar", b"[]")
+            },
+            DispatchError::MethodNotAllowed,
+        ),
+        (
+            Request {
+                content_type: None,
+                ..transition_request("/produtos/criar", b"[]")
+            },
+            DispatchError::UnsupportedMediaType,
+        ),
+    ] {
+        assert_eq!(
+            gate.transition_product(request, runtime, &token, later()),
+            Err(ProductTransitionError::Gateway(error))
+        );
+    }
+    assert_eq!(
+        gate.transition_product(
+            transition_request("/produtos/excluir", b"[1]"),
+            runtime,
+            &token,
+            Instant::now()
+        ),
+        Err(ProductTransitionError::Control(
+            ControlExit::DeadlineExceeded
+        ))
+    );
+    token.cancel();
+    assert_eq!(
+        gate.transition_product(
+            transition_request("/produtos/excluir", b"[1]"),
+            runtime,
+            &token,
+            later()
+        ),
+        Err(ProductTransitionError::Control(ControlExit::Cancelled))
+    );
+    gate.begin_drain();
+    assert_eq!(
+        gate.transition_product(
+            transition_request("/produtos/excluir", b"[1]"),
+            runtime,
+            &CancellationToken::new(),
+            later()
+        ),
+        Err(ProductTransitionError::NotReady)
+    );
+    assert!(!gate.writes_blocked());
+    reaped(&gate, 0);
+}
+
+#[test]
+#[ignore = "requires trusted separately built PostgreSQL worker"]
+fn synthetic_transition_cancel_before_commit_closes_connection() {
+    let token = CancellationToken::new();
+    let (number, server) = peer(true, Some(token.clone()));
+    let project = project();
+    let mut gate = bridge(&project, worker(), fake_config(number), FixtureScope::A);
+    assert_eq!(
+        gate.transition_product(
+            transition_request("/produtos/excluir", b"[1]"),
+            RuntimeLimits::default(),
+            &token,
+            later()
+        ),
+        Err(ProductTransitionError::Control(ControlExit::Cancelled))
+    );
+    assert!(server.join().unwrap());
+    assert!(!gate.writes_blocked());
+    reaped(&gate, 1);
+}
+
+fn fixture_rows(
+    gate: &mut PostgresProbeGateway<'_>,
+) -> Vec<absoluta_postgres_port::snapshot::ProductRow> {
+    let token = CancellationToken::new();
+    let runtime = RuntimeLimits::default();
+    let deadline = later();
+    let mapper = gate.product_mapper().unwrap();
+    let value = gate
+        .read_product_snapshot(runtime, &token, deadline)
+        .unwrap();
+    mapper
+        .encode_rows(&value, runtime, &token, deadline)
+        .unwrap()
+}
+
+fn fixture_transition(
+    gate: &mut PostgresProbeGateway<'_>,
+    path: &str,
+    body: &[u8],
+) -> serde_json::Value {
+    let reply = gate
+        .transition_product(
+            transition_request(path, body),
+            RuntimeLimits::default(),
+            &CancellationToken::new(),
+            later(),
+        )
+        .unwrap();
+    serde_json::from_slice(&reply).unwrap()
+}
+
+#[test]
+#[ignore = "requires disposable PostgreSQL fixture with controlled bridge seed"]
+fn real_transition_checked_rules_commit_fail_rollback_and_reopen() {
+    let project = project();
+    let cfg = || FixtureConfig::from_fixture_env().unwrap();
+    let mut gate = bridge(&project, worker(), cfg(), FixtureScope::A);
+    let mut other = bridge(&project, worker(), cfg(), FixtureScope::B);
+    let original_a = vec![storage_row(i64::MAX, 0, "A\0", i64::MAX)];
+    let original_b = vec![storage_row(i64::MAX, 0, "B", 2)];
+    assert_eq!(fixture_rows(&mut gate), original_a);
+    let body = br#"[{"id":1,"nome":"caderno","quantidade":4}]"#;
+    let created = fixture_transition(&mut gate, "/produtos/criar", body);
+    assert_eq!(created["ok"][1]["quantidade"], 4);
+    assert_eq!(
+        fixture_transition(&mut gate, "/produtos/criar", body),
+        serde_json::json!({"fail":"produto duplicado"})
+    );
+    assert_eq!(
+        fixture_transition(
+            &mut gate,
+            "/produtos/atualizar",
+            br#"[{"id":1,"nome":"caderno","quantidade":-1}]"#
+        ),
+        serde_json::json!({"fail":"quantidade nao pode ser negativa"})
+    );
+    assert_eq!(
+        fixture_transition(&mut gate, "/produtos/excluir", b"[999]"),
+        serde_json::json!({"fail":"produto nao encontrado"})
+    );
+    // No in-memory publication even on successful DB-backed transition.
+    let reply = gate
+        .gateway
+        .dispatch(
+            transition_request("/produtos/listar", b"[]"),
+            &CancellationToken::new(),
+            later(),
+        )
+        .unwrap();
+    assert_eq!(reply, Reply::Value(b"[]".to_vec()));
+    assert!(gate.try_stop());
+    let mut reopened = bridge(&project, worker(), cfg(), FixtureScope::A);
+    assert_eq!(
+        fixture_rows(&mut reopened),
+        vec![
+            storage_row(i64::MAX, 0, "A\0", i64::MAX),
+            storage_row(1, 1, "caderno", 4)
+        ]
+    );
+    let updated = fixture_transition(
+        &mut reopened,
+        "/produtos/atualizar",
+        br#"[{"id":1,"nome":"novo","quantidade":7}]"#,
+    );
+    assert_eq!(updated["ok"][1]["nome"], "novo");
+    assert_eq!(updated["ok"][1]["quantidade"], 7);
+    let deleted = fixture_transition(&mut reopened, "/produtos/excluir", b"[1]");
+    assert_eq!(deleted["ok"].as_array().unwrap().len(), 1);
+    assert_eq!(fixture_rows(&mut reopened), original_a);
+    assert_eq!(fixture_rows(&mut other), original_b);
+    reaped(&gate, 5);
+    reaped(&reopened, 4);
+    reaped(&other, 1);
+}
+
+#[test]
+#[ignore = "requires disposable PostgreSQL fixture with controlled bridge seed"]
+fn real_transition_response_limit_rolls_back_before_dml() {
+    let project = project();
+    let cfg = || FixtureConfig::from_fixture_env().unwrap();
+    let codec = CodecLimits {
+        max_response_bytes: 8,
+        ..CodecLimits::default()
+    };
+    let gateway = DomainGateway::boot_manifest(&project, &DOMAIN_ROUTES, codec).unwrap();
+    let mut small = PostgresProbeGateway::new(
+        gateway,
+        ConnectionPort::new(worker()).unwrap(),
+        cfg(),
+        FixtureScope::A,
+    );
+    assert_eq!(
+        small.transition_product(
+            transition_request(
+                "/produtos/criar",
+                br#"[{"id":3,"nome":"too big","quantidade":1}]"#
+            ),
+            RuntimeLimits::default(),
+            &CancellationToken::new(),
+            later()
+        ),
+        Err(ProductTransitionError::Gateway(
+            DispatchError::ResponseTooLarge
+        ))
+    );
+    reaped(&small, 1);
+    let mut observer = bridge(&project, worker(), cfg(), FixtureScope::A);
+    assert_eq!(
+        fixture_rows(&mut observer),
+        vec![storage_row(i64::MAX, 0, "A\0", i64::MAX)]
+    );
+    assert!(!small.writes_blocked());
+    reaped(&observer, 1);
+}
+
+#[test]
+#[ignore = "requires disposable PostgreSQL fixture and isolated commit-loss worker"]
+fn real_transition_commit_confirmed_by_database_but_response_lost_to_host() {
+    let project = project();
+    let cfg = || FixtureConfig::from_fixture_env().unwrap();
+    let fault = PathBuf::from(
+        std::env::var_os("ABS_PG_HOST_TX_LOSS_WORKER")
+            .expect("isolated commit-loss worker required"),
+    );
+    let mut gate = bridge(&project, fault, cfg(), FixtureScope::A);
+    let request = || {
+        transition_request(
+            "/produtos/criar",
+            br#"[{"id":2,"nome":"lost acknowledgement","quantidade":9}]"#,
+        )
+    };
+    assert!(matches!(
+        gate.transition_product(
+            request(),
+            RuntimeLimits::default(),
+            &CancellationToken::new(),
+            later()
+        ),
+        Err(ProductTransitionError::CommitUnknown(_))
+    ));
+    assert!(gate.writes_blocked());
+    reaped(&gate, 1);
+    assert_eq!(
+        gate.transition_product(
+            request(),
+            RuntimeLimits::default(),
+            &CancellationToken::new(),
+            later()
+        ),
+        Err(ProductTransitionError::WritesBlocked)
+    );
+    assert!(gate.recover());
+    assert!(gate.writes_blocked());
+    reaped(&gate, 1);
+    // Independent ordinary gateway observes that the real PostgreSQL commit
+    // happened. This is lost host delivery, not a lost database COMMIT ACK.
+    let mut observer = bridge(&project, worker(), cfg(), FixtureScope::A);
+    assert_eq!(
+        fixture_rows(&mut observer),
+        vec![
+            storage_row(i64::MAX, 0, "A\0", i64::MAX),
+            storage_row(2, 1, "lost acknowledgement", 9)
+        ]
+    );
+    // Explicit test fixture cleanup, not retry of the ambiguous operation.
+    let deleted = fixture_transition(&mut observer, "/produtos/excluir", b"[2]");
+    assert_eq!(deleted["ok"].as_array().unwrap().len(), 1);
+    reaped(&observer, 2);
+}
