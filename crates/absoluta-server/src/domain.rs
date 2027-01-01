@@ -249,8 +249,13 @@ impl<'a> PreparedStateful<'_, 'a> {
         }
         let (value, body) = self.execute(snapshot, runtime, token, deadline)?;
         let candidate = match value {
-            DomainReturn::Value(DomainValue::Result { outcome: Ok(candidate), .. }) => Some(DomainValue::Atom(candidate)),
-            DomainReturn::Value(DomainValue::Result { outcome: Err(_), .. }) => None,
+            DomainReturn::Value(DomainValue::Result {
+                outcome: Ok(candidate),
+                ..
+            }) => Some(DomainValue::Atom(candidate)),
+            DomainReturn::Value(DomainValue::Result {
+                outcome: Err(_), ..
+            }) => None,
             _ => return Err(DispatchError::Internal),
         };
         Ok(EvaluatedTransition { body, candidate })
@@ -268,7 +273,9 @@ impl<'a> PreparedStateful<'_, 'a> {
         }
         let (value, body) = self.execute(snapshot, runtime, token, deadline)?;
         match value {
-            DomainReturn::Value(value @ DomainValue::Atom(AtomValue::ModelList { .. })) => Ok((value, body)),
+            DomainReturn::Value(value @ DomainValue::Atom(AtomValue::ModelList { .. })) => {
+                Ok((value, body))
+            }
             _ => Err(DispatchError::Internal),
         }
     }
@@ -486,8 +493,12 @@ impl<'a> DomainGateway<'a> {
         if !valid_path(path) {
             return None;
         }
-        self.routes.iter()
-            .find(|route| route.manifest.path == path && route.manifest.operation != DomainOperation::Stateless)
+        self.routes
+            .iter()
+            .find(|route| {
+                route.manifest.path == path
+                    && route.manifest.operation != DomainOperation::Stateless
+            })
             .map(|route| route.manifest.operation)
     }
 
@@ -499,7 +510,13 @@ impl<'a> DomainGateway<'a> {
         token: &CancellationToken,
         deadline: Instant,
     ) -> Result<PreparedStateful<'_, 'a>, DispatchError> {
-        self.prepare_stateful(DomainOperation::Transition, request, runtime, token, deadline)
+        self.prepare_stateful(
+            DomainOperation::Transition,
+            request,
+            runtime,
+            token,
+            deadline,
+        )
     }
 
     /// Decode only the client command using the existing checked manifest.
@@ -524,8 +541,7 @@ impl<'a> DomainGateway<'a> {
             .routes
             .iter()
             .find(|route| {
-                route.manifest.path == request.path
-                    && route.manifest.operation == operation
+                route.manifest.path == request.path && route.manifest.operation == operation
             })
             .ok_or(DispatchError::NotFound)?;
         if request.method != Method::Post {
