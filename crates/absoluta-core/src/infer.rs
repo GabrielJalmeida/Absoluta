@@ -52,7 +52,8 @@ fn domain(ty: Type) -> Domain {
         Type::Document => DOCUMENT,
         Type::Model(_) => MODEL,
         Type::ModelList(_) => MODEL_LIST,
-        Type::OptionalModel(_)
+        Type::OptionalScalar(_)
+        | Type::OptionalModel(_)
         | Type::OptionalModelList(_)
         | Type::ResultModel(_)
         | Type::ResultModelList(_) => WRAPPER,
@@ -429,9 +430,28 @@ impl Graph {
             ResolvedExprKind::Bool(_) => self.variable(BOOL),
             ResolvedExprKind::Variable(slot) => frame.slot(*slot, span)?,
             ResolvedExprKind::ModelField(projection) => {
-                let model = frame.slot(projection.slot, span)?;
+                let model = self.expression(&projection.target, frame, functions)?;
                 self.require(model, MODEL, span, "invalid model projection")?;
                 self.variable(domain(projection.ty))
+            }
+            ResolvedExprKind::OptionalValue { kind, value } => {
+                if let Some(value) = value {
+                    let payload = self.expression(value, frame, functions)?;
+                    self.require(
+                        payload,
+                        domain(kind.success().ty()),
+                        value.span,
+                        "optional initializer type mismatch",
+                    )?;
+                }
+                self.variable(domain(kind.ty()))
+            }
+            ResolvedExprKind::ModelListLiteral { items, .. } => {
+                for item in items {
+                    let item_var = self.expression(item, frame, functions)?;
+                    self.require(item_var, MODEL, item.span, "model list element mismatch")?;
+                }
+                self.variable(MODEL_LIST)
             }
             ResolvedExprKind::ModelConstruction(construction) => {
                 for field in &construction.fields {
@@ -446,8 +466,8 @@ impl Graph {
                 self.variable(MODEL)
             }
             ResolvedExprKind::WrapperAccess(access) => {
-                let slot = frame.slot(access.slot, span)?;
-                self.require(slot, WRAPPER, span, "invalid nominal wrapper inspection")?;
+                let target = self.expression(&access.target, frame, functions)?;
+                self.require(target, WRAPPER, span, "invalid nominal wrapper inspection")?;
                 self.variable(domain(access.ty))
             }
             ResolvedExprKind::GuardedSlot(guard) => {

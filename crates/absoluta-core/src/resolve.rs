@@ -8,10 +8,10 @@ use crate::lower::{
 };
 use crate::source::Span;
 use crate::syntax::{
-    BinaryOp, ColumnDecl, ListActionKind, ModelBinding, ModelFieldAccess, ModelListBinding,
-    ModelValueBinding, NamedArgument, NominalWrapperAnnotation, NominalWrapperBinding,
-    NominalWrapperInit, ScalarType, SignatureAnnotation, TextPart, TypeAnnotation, UnaryOp,
-    WrapperBinding, WrapperType,
+    BinaryOp, ColumnDecl, FieldAnnotation, ListActionKind, ModelBinding, ModelFieldAccess,
+    ModelListBinding, ModelValueBinding, NamedArgument, NominalWrapperAnnotation,
+    NominalWrapperBinding, NominalWrapperInit, ScalarType, SignatureAnnotation, TextPart,
+    TypeAnnotation, UnaryOp, WrapperBinding, WrapperType,
 };
 use crate::table::{MAX_SCHEMAS, Schema, SchemaId, Separator};
 use crate::types::{NominalPayload, NominalWrapper, Type};
@@ -145,7 +145,7 @@ pub enum WrapperInspection {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct WrapperAccess {
-    pub slot: SlotId,
+    pub target: Box<ResolvedExpr>,
     pub kind: NominalWrapper,
     pub inspection: WrapperInspection,
     pub ty: Type,
@@ -167,7 +167,7 @@ pub struct ResolvedWrapperPayload {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct ModelProjection {
-    pub slot: SlotId,
+    pub target: Box<ResolvedExpr>,
     pub model: ModelId,
     pub position: usize,
     pub ty: Type,
@@ -282,6 +282,14 @@ pub enum ResolvedExprKind {
     GuardedSlot(Box<GuardedSlot>),
     WrapperAccess(Box<WrapperAccess>),
     ModelField(Box<ModelProjection>),
+    OptionalValue {
+        kind: NominalWrapper,
+        value: Option<Box<ResolvedExpr>>,
+    },
+    ModelListLiteral {
+        model: ModelId,
+        items: Vec<ResolvedExpr>,
+    },
     ModelConstruction(Box<ResolvedModelConstruction>),
 
     Unary {
@@ -366,10 +374,36 @@ struct Resolver<'a> {
     // IDs remain unique across all branches in this frame.
     slot_count: usize,
     functions: &'a HashMap<String, FunctionId>,
+    function_returns: HashMap<usize, Option<Type>>,
+    slot_types: HashMap<usize, Type>,
     models: &'a ModelRegistry,
     model_names: Option<&'a HashMap<String, ModelId>>,
     in_function: bool,
     calls: Vec<(FunctionId, Span)>,
+}
+
+fn field_type(
+    annotation: &FieldAnnotation,
+    lookup: impl Fn(&str, Span) -> Result<ModelId, Diagnostic>,
+) -> Result<Type, Diagnostic> {
+    Ok(match annotation {
+        FieldAnnotation::Data(annotation) => Type::from_annotation(*annotation),
+        FieldAnnotation::Model { name, span } => Type::Model(lookup(name, *span)?),
+        FieldAnnotation::ModelList { name, span } => Type::ModelList(lookup(name, *span)?),
+        FieldAnnotation::OptionalScalar(scalar) => Type::OptionalScalar(*scalar),
+        FieldAnnotation::OptionalModel { name, span } => Type::OptionalModel(lookup(name, *span)?),
+        FieldAnnotation::OptionalModelList { name, span } => {
+            Type::OptionalModelList(lookup(name, *span)?)
+        }
+    })
+}
+
+fn unknown_field_model(name: &str, span: Span) -> Diagnostic {
+    Diagnostic::error(
+        DiagnosticCode::UndefinedName,
+        format!("unknown model type '{name}' in field"),
+        Some(span),
+    )
 }
 
 pub fn resolve_program(program: LoweredProgram) -> Result<ResolvedProgram, Diagnostic> {
@@ -394,6 +428,7 @@ pub fn resolve_program(program: LoweredProgram) -> Result<ResolvedProgram, Diagn
     }
 
     let mut models = ModelRegistry::default();
+    let mut model_ids = HashMap::new();
     for statement in &program.statements {
         if let LoweredStmtKind::Model(model) = &statement.kind {
             if Builtin::lookup(&model.name).is_some() || names.contains_key(&model.name) {
@@ -403,10 +438,41 @@ pub fn resolve_program(program: LoweredProgram) -> Result<ResolvedProgram, Diagn
                     Some(model.name_span),
                 ));
             }
-            models.register(model)?;
+            let id = models.reserve_named(model, &model.name)?;
+            model_ids.insert(model.name.clone(), id);
+        }
+    }
+    for statement in &program.statements {
+        if let LoweredStmtKind::Model(model) = &statement.kind {
+            let id = model_ids[&model.name];
+            models.set_fields(id, model, |annotation| {
+                field_type(annotation, |name, span| {
+                    model_ids
+                        .get(name)
+                        .copied()
+                        .ok_or_else(|| unknown_field_model(name, span))
+                })
+            })?;
+        }
+    }
+    models.validate_composition()?;
+    let mut function_returns = HashMap::new();
+    {
+        let signature_resolver = Resolver::new(&names, &models, false);
+        for statement in &program.statements {
+            if let LoweredStmtKind::Function(function) = &statement.kind {
+                let id = names[&function.name];
+                let ty = function
+                    .return_type
+                    .clone()
+                    .map(|annotation| signature_resolver.signature_type(annotation))
+                    .transpose()?;
+                function_returns.insert(id.index(), ty);
+            }
         }
     }
     let mut resolver = Resolver::new(&names, &models, false);
+    resolver.function_returns = function_returns.clone();
     let mut functions = Vec::with_capacity(names.len());
     let mut graph = Vec::with_capacity(names.len());
     let mut statements = Vec::new();
@@ -422,8 +488,15 @@ pub fn resolve_program(program: LoweredProgram) -> Result<ResolvedProgram, Diagn
                         Some(function.name_span),
                     )
                 })?;
-                let (function, calls) =
-                    resolve_function(*function, id, statement.span, &names, &models, None)?;
+                let (function, calls) = resolve_function(
+                    *function,
+                    id,
+                    statement.span,
+                    &names,
+                    &models,
+                    None,
+                    &function_returns,
+                )?;
                 functions.push(function);
                 graph.push(calls);
             }
@@ -514,10 +587,46 @@ pub(crate) fn resolve_linked_modules(
                     ));
                 }
                 let qualified = format!("{}.{}", entry.name, model.name);
-                let id = models.register_named(model, &qualified)?;
+                let id = models.reserve_named(model, &qualified)?;
                 model_names[module].insert(model.name.clone(), id);
             }
         }
+    }
+    for (module, entry) in modules.iter().enumerate() {
+        for statement in &entry.program.statements {
+            if let LoweredStmtKind::Model(model) = &statement.kind {
+                let id = model_names[module][&model.name];
+                models.set_fields(id, model, |annotation| {
+                    field_type(annotation, |name, span| {
+                        model_names[module]
+                            .get(name)
+                            .copied()
+                            .ok_or_else(|| unknown_field_model(name, span))
+                    })
+                })?;
+            }
+        }
+    }
+    models.validate_composition()?;
+    let mut function_returns = HashMap::new();
+    for (module, entry) in modules.iter().enumerate() {
+        let mut signature_resolver = Resolver::new(&names[module], &models, false);
+        signature_resolver.model_names = Some(&model_names[module]);
+        for statement in &entry.program.statements {
+            if let LoweredStmtKind::Function(function) | LoweredStmtKind::PublicFunction(function) =
+                &statement.kind
+            {
+                let id = names[module][&function.name];
+                let ty = function
+                    .return_type
+                    .clone()
+                    .map(|annotation| signature_resolver.signature_type(annotation))
+                    .transpose()?;
+                function_returns.insert(id.index(), ty);
+            }
+        }
+    }
+    for (module, entry) in modules.iter().enumerate() {
         for &dependency in &entry.imports {
             let imported = modules.get(dependency).ok_or_else(|| {
                 Diagnostic::error(
@@ -546,6 +655,7 @@ pub(crate) fn resolve_linked_modules(
                     &names[module],
                     &models,
                     Some(&model_names[module]),
+                    &function_returns,
                 )?;
                 function.name = format!("{}.{}", entry.name, function.name);
                 functions.push(function);
@@ -573,11 +683,13 @@ fn resolve_function(
     names: &HashMap<String, FunctionId>,
     models: &ModelRegistry,
     model_names: Option<&HashMap<String, ModelId>>,
+    function_returns: &HashMap<usize, Option<Type>>,
 ) -> Result<(ResolvedFunction, Vec<(FunctionId, Span)>), Diagnostic> {
     // A fresh resolver creates a separate slot space. No top-level
     // variables or variables from other function frames are captured.
     let mut resolver = Resolver::new(names, models, true);
     resolver.model_names = model_names;
+    resolver.function_returns = function_returns.clone();
     let mut parameters = Vec::with_capacity(function.parameters.len());
     let result = function
         .return_type
@@ -636,6 +748,9 @@ fn resolve_function(
             }
             _ => LocalBinding::Value(slot),
         };
+        if let Some(ty) = annotation {
+            resolver.slot_types.insert(slot.index(), ty);
+        }
         resolver.scopes[0].insert(parameter.name.clone(), binding);
         parameters.push(ResolvedParameter {
             name: parameter.name,
@@ -753,6 +868,8 @@ impl<'a> Resolver<'a> {
             scopes: vec![HashMap::new()],
             slot_count: 0,
             functions,
+            function_returns: HashMap::new(),
+            slot_types: HashMap::new(),
             models,
             model_names: None,
             in_function,
@@ -764,6 +881,81 @@ impl<'a> Resolver<'a> {
         match self.model_names {
             Some(names) => self.models.get(*names.get(name)?),
             None => self.models.find(name),
+        }
+    }
+
+    fn lowered_nominal_type(&self, expression: &LoweredExpr) -> Option<Type> {
+        match &expression.kind {
+            LoweredExprKind::Name(name) => match self.lookup_binding(name) {
+                Some(LocalBinding::Model { schema, .. })
+                | Some(LocalBinding::IterationModel { schema, .. }) => Some(Type::Model(*schema)),
+                Some(LocalBinding::ModelList { schema, .. }) => Some(Type::ModelList(*schema)),
+                Some(LocalBinding::NominalWrapper { kind, .. }) => Some(kind.ty()),
+                _ => None,
+            },
+            LoweredExprKind::ModelField(access) => {
+                let Some(Type::Model(model)) = self.lowered_nominal_type(&access.target) else {
+                    return None;
+                };
+                self.models
+                    .get(model)?
+                    .field(&access.field)
+                    .map(|field| field.ty())
+            }
+            LoweredExprKind::Index { target, .. } => match self.lowered_nominal_type(target) {
+                Some(Type::ModelList(model)) => Some(Type::Model(model)),
+                _ => None,
+            },
+            LoweredExprKind::ModelConstruction(construction) => self
+                .find_model(&construction.model)
+                .map(|schema| Type::Model(schema.id())),
+            LoweredExprKind::Call { callee, .. } => {
+                if matches!(callee.as_str(), "has" | "is_ok") {
+                    return Some(Type::Bool);
+                }
+                // value/error on a field or nominal binding.
+                let LoweredExprKind::Call { args, .. } = &expression.kind else {
+                    return None;
+                };
+                if matches!(callee.as_str(), "value" | "error")
+                    && args.len() == 1
+                    && let Some(ty) = self.lowered_nominal_type(&args[0])
+                    && let Some(kind) = ty.nominal_wrapper()
+                {
+                    return Some(if callee == "error" {
+                        Type::Text
+                    } else {
+                        kind.success().ty()
+                    });
+                }
+                let id = self.functions.get(callee)?;
+                self.function_returns.get(&id.index()).copied().flatten()
+            }
+            _ => None,
+        }
+    }
+
+    fn resolved_nominal_type(&self, expression: &ResolvedExpr) -> Option<Type> {
+        match &expression.kind {
+            ResolvedExprKind::Variable(slot) => self.slot_types.get(&slot.index()).copied(),
+            ResolvedExprKind::ModelField(projection) => Some(projection.ty),
+            ResolvedExprKind::WrapperAccess(access) => Some(access.ty),
+            ResolvedExprKind::GuardedSlot(guard) => Some(guard.ty),
+            ResolvedExprKind::ModelConstruction(construction) => {
+                Some(Type::Model(construction.model))
+            }
+            ResolvedExprKind::ModelListLiteral { model, .. } => Some(Type::ModelList(*model)),
+            ResolvedExprKind::OptionalValue { kind, .. } => Some(kind.ty()),
+            ResolvedExprKind::Index { target, .. } => match self.resolved_nominal_type(target) {
+                Some(Type::ModelList(model)) => Some(Type::Model(model)),
+                _ => None,
+            },
+            ResolvedExprKind::FunctionCall { callee, .. } => self
+                .function_returns
+                .get(&callee.index())
+                .copied()
+                .flatten(),
+            _ => None,
         }
     }
 
@@ -920,6 +1112,9 @@ impl<'a> Resolver<'a> {
 
         let slot = SlotId(self.slot_count);
         self.slot_count += 1;
+        if let Some(schema) = model {
+            self.slot_types.insert(slot.index(), Type::Model(schema));
+        }
         let binding = model.map_or(LocalBinding::Value(slot), |schema| {
             LocalBinding::IterationModel { schema, slot }
         });
@@ -1099,11 +1294,8 @@ impl<'a> Resolver<'a> {
                 iterable,
                 body,
             } => {
-                let model = match &iterable.kind {
-                    LoweredExprKind::Name(name) => match self.lookup_binding(name) {
-                        Some(LocalBinding::ModelList { schema, .. }) => Some(*schema),
-                        _ => None,
-                    },
+                let model = match self.lowered_nominal_type(&iterable) {
+                    Some(Type::ModelList(schema)) => Some(schema),
                     _ => None,
                 };
                 let iterable = self.expression(iterable)?;
@@ -1173,6 +1365,7 @@ impl<'a> Resolver<'a> {
         };
         let slot = SlotId(self.slot_count);
         self.slot_count += 1;
+        self.slot_types.insert(slot.index(), kind.ty());
         self.scopes
             .last_mut()
             .ok_or_else(|| {
@@ -1311,7 +1504,7 @@ impl<'a> Resolver<'a> {
         let mut resolved = Vec::with_capacity(fields.len());
         for (field, (position, ty)) in fields.into_iter().zip(positions) {
             // The instance is not visible to any of its own initializers.
-            let value = self.expression(field.value)?;
+            let value = self.field_initializer(field.value, ty)?;
             resolved.push(ResolvedModelField {
                 position,
                 name_span: field.name_span,
@@ -1320,6 +1513,46 @@ impl<'a> Resolver<'a> {
             });
         }
         Ok((id, resolved))
+    }
+
+    fn field_initializer(
+        &mut self,
+        value: LoweredExpr,
+        expected: Type,
+    ) -> Result<ResolvedExpr, Diagnostic> {
+        let span = value.span;
+        if let Some(kind @ NominalWrapper::Optional(_)) = expected.nominal_wrapper() {
+            if matches!(&value.kind, LoweredExprKind::Name(name) if name == "none") {
+                return Ok(ResolvedExpr {
+                    kind: ResolvedExprKind::OptionalValue { kind, value: None },
+                    span,
+                });
+            }
+            if self.lowered_nominal_type(&value) == Some(expected) {
+                return self.expression(value);
+            }
+            let payload = self.field_initializer(value, kind.success().ty())?;
+            return Ok(ResolvedExpr {
+                kind: ResolvedExprKind::OptionalValue {
+                    kind,
+                    value: Some(Box::new(payload)),
+                },
+                span,
+            });
+        }
+        if let Type::ModelList(model) = expected
+            && let LoweredExprKind::List(items) = value.kind
+        {
+            let items = items
+                .into_iter()
+                .map(|item| self.expression(item))
+                .collect::<Result<Vec<_>, _>>()?;
+            return Ok(ResolvedExpr {
+                kind: ResolvedExprKind::ModelListLiteral { model, items },
+                span,
+            });
+        }
+        self.expression(value)
     }
 
     #[inline(never)]
@@ -1358,6 +1591,7 @@ impl<'a> Resolver<'a> {
                 Some(binding.name_span),
             )
         })?;
+        self.slot_types.insert(slot.index(), Type::Model(id));
         scope.insert(binding.name, LocalBinding::Model { schema: id, slot });
         Ok(ResolvedStmtKind::ModelBinding(Box::new(
             ResolvedModelBinding {
@@ -1397,6 +1631,8 @@ impl<'a> Resolver<'a> {
             ResolvedExprKind::FunctionCall { .. }
                 | ResolvedExprKind::WrapperAccess(_)
                 | ResolvedExprKind::Variable(_)
+                | ResolvedExprKind::ModelField(_)
+                | ResolvedExprKind::Index { .. }
         );
         if !supported {
             return Err(Diagnostic::error(
@@ -1425,6 +1661,14 @@ impl<'a> Resolver<'a> {
                 slot,
             }
         };
+        self.slot_types.insert(
+            slot.index(),
+            if binding.list {
+                Type::ModelList(model)
+            } else {
+                Type::Model(model)
+            },
+        );
         scope.insert(binding.name, local);
         Ok(ResolvedStmtKind::ModelValueBinding(Box::new(
             ResolvedModelValueBinding {
@@ -1474,6 +1718,7 @@ impl<'a> Resolver<'a> {
                 Some(binding.name_span),
             )
         })?;
+        self.slot_types.insert(slot.index(), Type::ModelList(model));
         scope.insert(
             binding.name,
             LocalBinding::ModelList {
@@ -1488,24 +1733,23 @@ impl<'a> Resolver<'a> {
 
     #[inline(never)]
     fn resolve_model_field(
-        &self,
-        access: &ModelFieldAccess,
+        &mut self,
+        access: ModelFieldAccess<LoweredExpr>,
     ) -> Result<ResolvedExprKind, Diagnostic> {
-        let Some(
-            LocalBinding::Model { schema, slot } | LocalBinding::IterationModel { schema, slot },
-        ) = self.lookup_binding(&access.target)
-        else {
+        let target_span = access.target.span;
+        let target = self.expression(*access.target)?;
+        let Some(Type::Model(model)) = self.resolved_nominal_type(&target) else {
             return Err(Diagnostic::error(
                 DiagnosticCode::UndefinedName,
-                format!("'{}' is not a visible model instance", access.target),
-                Some(access.target_span),
+                "field access requires a visible model value",
+                Some(target_span),
             ));
         };
-        let schema = self.models.get(*schema).ok_or_else(|| {
+        let schema = self.models.get(model).ok_or_else(|| {
             Diagnostic::error(
                 DiagnosticCode::InternalError,
                 "missing model schema",
-                Some(access.target_span),
+                Some(target_span),
             )
         })?;
         let position = schema
@@ -1524,7 +1768,7 @@ impl<'a> Resolver<'a> {
                 )
             })?;
         Ok(ResolvedExprKind::ModelField(Box::new(ModelProjection {
-            slot: *slot,
+            target: Box::new(target),
             model: schema.id(),
             position,
             ty: schema.fields()[position].ty(),
@@ -1751,9 +1995,10 @@ impl<'a> Resolver<'a> {
     ) -> Result<ResolvedExprKind, Diagnostic> {
         // Inspection names are contextual, not global reserved builtins.
         if matches!(callee.as_str(), "has" | "is_ok" | "value" | "error")
-            && let [argument] = args.as_slice()
-            && let LoweredExprKind::Name(name) = &argument.kind
-            && let Some(LocalBinding::NominalWrapper { kind, slot }) = self.lookup_binding(name)
+            && args.len() == 1
+            && let Some(kind) = self
+                .lowered_nominal_type(&args[0])
+                .and_then(Type::nominal_wrapper)
         {
             let (inspection, ty) = match (callee.as_str(), kind) {
                 ("has", NominalWrapper::Optional(_)) | ("is_ok", NominalWrapper::Result(_)) => {
@@ -1769,9 +2014,16 @@ impl<'a> Resolver<'a> {
                     ));
                 }
             };
+            let target = self.expression(args.into_iter().next().ok_or_else(|| {
+                Diagnostic::error(
+                    DiagnosticCode::InternalError,
+                    "missing wrapper inspection argument",
+                    Some(span),
+                )
+            })?)?;
             return Ok(ResolvedExprKind::WrapperAccess(Box::new(WrapperAccess {
-                slot: *slot,
-                kind: *kind,
+                target: Box::new(target),
+                kind,
                 inspection,
                 ty,
             })));
@@ -1955,7 +2207,7 @@ impl<'a> Resolver<'a> {
                         .collect::<Result<Vec<_>, _>>()?,
                 ),
 
-                LoweredExprKind::ModelField(access) => self.resolve_model_field(&access)?,
+                LoweredExprKind::ModelField(access) => self.resolve_model_field(*access)?,
                 LoweredExprKind::ModelConstruction(construction) => {
                     let (model, fields) = self.resolve_model_fields(
                         &construction.model,

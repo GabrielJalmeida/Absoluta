@@ -337,6 +337,22 @@ pub enum CheckedStmtKind {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub struct CheckedWrapperAccess {
+    pub target: Box<CheckedExpr>,
+    pub kind: crate::types::NominalWrapper,
+    pub inspection: crate::resolve::WrapperInspection,
+    pub ty: Type,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct CheckedModelProjection {
+    pub target: Box<CheckedExpr>,
+    pub model: crate::model_schema::ModelId,
+    pub position: usize,
+    pub ty: Type,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub struct CheckedExpr {
     pub kind: CheckedExprKind,
     pub ty: Type,
@@ -380,8 +396,16 @@ pub enum CheckedExprKind {
     },
     Variable(SlotId),
     GuardedSlot(Box<crate::resolve::GuardedSlot>),
-    WrapperAccess(Box<crate::resolve::WrapperAccess>),
-    ModelField(Box<crate::resolve::ModelProjection>),
+    WrapperAccess(Box<CheckedWrapperAccess>),
+    ModelField(Box<CheckedModelProjection>),
+    OptionalValue {
+        kind: crate::types::NominalWrapper,
+        value: Option<Box<CheckedExpr>>,
+    },
+    ModelListLiteral {
+        model: crate::model_schema::ModelId,
+        items: Vec<CheckedExpr>,
+    },
     ModelConstruction(Box<CheckedModelConstruction>),
 
     Unary {
@@ -879,7 +903,12 @@ impl TypeChecker<'_> {
                 let iterable = self.expression(iterable)?;
                 let element_type = match iterable.ty {
                     Type::ModelList(model)
-                        if matches!(&iterable.kind, CheckedExprKind::Variable(_)) =>
+                        if matches!(
+                            &iterable.kind,
+                            CheckedExprKind::Variable(_)
+                                | CheckedExprKind::ModelField(_)
+                                | CheckedExprKind::WrapperAccess(_)
+                        ) =>
                     {
                         Type::Model(model)
                     }
@@ -1020,6 +1049,8 @@ impl TypeChecker<'_> {
             CheckedExprKind::FunctionCall { .. }
                 | CheckedExprKind::WrapperAccess(_)
                 | CheckedExprKind::Variable(_)
+                | CheckedExprKind::ModelField(_)
+                | CheckedExprKind::Index { .. }
         );
         if !supported || value.ty != ty {
             return Err(type_error(
@@ -1619,8 +1650,12 @@ impl TypeChecker<'_> {
             }
 
             ResolvedExprKind::ModelField(projection) => {
-                if self.slot_type(projection.slot, span)? != Type::Model(projection.model) {
-                    return Err(internal_error("invalid model projection slot", Some(span)));
+                let target = self.expression(*projection.target)?;
+                if target.ty != Type::Model(projection.model) {
+                    return Err(type_error(
+                        "field access requires a model value",
+                        target.span,
+                    ));
                 }
                 let declared = self
                     .models
@@ -1631,7 +1666,15 @@ impl TypeChecker<'_> {
                     return Err(internal_error("invalid model projection type", Some(span)));
                 }
                 let ty = projection.ty;
-                (CheckedExprKind::ModelField(projection), ty)
+                (
+                    CheckedExprKind::ModelField(Box::new(CheckedModelProjection {
+                        target: Box::new(target),
+                        model: projection.model,
+                        position: projection.position,
+                        ty,
+                    })),
+                    ty,
+                )
             }
             ResolvedExprKind::ModelConstruction(construction) => {
                 let model = construction.model;
@@ -1645,8 +1688,27 @@ impl TypeChecker<'_> {
                 )
             }
             ResolvedExprKind::WrapperAccess(access) => {
-                if self.slot_type(access.slot, span)? != access.kind.ty() {
-                    return Err(internal_error("invalid nominal wrapper access", Some(span)));
+                let crate::resolve::WrapperAccess {
+                    target,
+                    kind,
+                    inspection,
+                    ty: access_ty,
+                } = *access;
+                let access = crate::resolve::WrapperAccess {
+                    target: Box::new(ResolvedExpr {
+                        kind: ResolvedExprKind::Bool(false),
+                        span,
+                    }),
+                    kind,
+                    inspection,
+                    ty: access_ty,
+                };
+                let target = self.expression(*target)?;
+                if target.ty != access.kind.ty() {
+                    return Err(type_error(
+                        "inspection requires an optional/result value",
+                        target.span,
+                    ));
                 }
                 let expected = match access.inspection {
                     crate::resolve::WrapperInspection::Active => Type::Bool,
@@ -1664,7 +1726,49 @@ impl TypeChecker<'_> {
                         Some(span),
                     ));
                 }
-                (CheckedExprKind::WrapperAccess(access), expected)
+                (
+                    CheckedExprKind::WrapperAccess(Box::new(CheckedWrapperAccess {
+                        target: Box::new(target),
+                        kind: access.kind,
+                        inspection: access.inspection,
+                        ty: expected,
+                    })),
+                    expected,
+                )
+            }
+            ResolvedExprKind::OptionalValue { kind, value } => {
+                let value = value
+                    .map(|value| self.expression(*value).map(Box::new))
+                    .transpose()?;
+                if let Some(value) = &value
+                    && value.ty != kind.success().ty()
+                {
+                    return Err(type_error(
+                        "optional field initializer has incompatible type",
+                        value.span,
+                    ));
+                }
+                (CheckedExprKind::OptionalValue { kind, value }, kind.ty())
+            }
+            ResolvedExprKind::ModelListLiteral { model, items } => {
+                let mut checked = Vec::with_capacity(items.len());
+                for item in items {
+                    let item = self.expression(item)?;
+                    if item.ty != Type::Model(model) {
+                        return Err(type_error(
+                            "model list element has a different nominal type",
+                            item.span,
+                        ));
+                    }
+                    checked.push(item);
+                }
+                (
+                    CheckedExprKind::ModelListLiteral {
+                        model,
+                        items: checked,
+                    },
+                    Type::ModelList(model),
+                )
             }
             ResolvedExprKind::GuardedSlot(guard) => {
                 if guard.ty.as_scalar().is_none() || self.slot_type(guard.flag, span)? != Type::Bool

@@ -446,9 +446,23 @@ where
             | CheckedExprKind::Text(_)
             | CheckedExprKind::Bool(_)
             | CheckedExprKind::Variable(_)
-            | CheckedExprKind::GuardedSlot(_)
-            | CheckedExprKind::WrapperAccess(_)
-            | CheckedExprKind::ModelField(_) => {}
+            | CheckedExprKind::GuardedSlot(_) => {}
+            CheckedExprKind::WrapperAccess(access) => {
+                self.expression(&access.target, condition)?;
+            }
+            CheckedExprKind::ModelField(projection) => {
+                self.expression(&projection.target, condition)?;
+            }
+            CheckedExprKind::OptionalValue { value, .. } => {
+                if let Some(value) = value {
+                    self.expression(value, condition)?;
+                }
+            }
+            CheckedExprKind::ModelListLiteral { items, .. } => {
+                for item in items {
+                    self.expression(item, condition)?;
+                }
+            }
             CheckedExprKind::ModelConstruction(construction) => {
                 for field in &construction.fields {
                     self.expression(&field.value, condition)?;

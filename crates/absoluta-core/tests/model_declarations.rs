@@ -111,9 +111,10 @@ fn malformed_and_unsupported_model_fields_are_rejected() {
         "model Produto:",
         "model Produto:\n    int id = 1",
         "model Produto:\n    int id; text nome",
-        "model Produto:\n    optional text telefone",
+        "model Produto:\n    optional optional text telefone",
         "model Produto:\n    list Produto filhos",
         "model Produto:\n    Produto pai",
+        "model Produto:\n    Inexistente pai",
         "if true:\n    model Produto:\n        int id",
         "fn f():\n    model Produto:\n        int id",
     ] {

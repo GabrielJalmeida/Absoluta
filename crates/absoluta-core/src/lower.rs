@@ -111,7 +111,7 @@ pub enum LoweredExprKind {
         index: Box<LoweredExpr>,
     },
     Name(String),
-    ModelField(Box<ModelFieldAccess>),
+    ModelField(Box<ModelFieldAccess<LoweredExpr>>),
     ModelConstruction(Box<ModelConstruction<LoweredExpr>>),
 
     Unary {
@@ -428,6 +428,7 @@ fn lower_expression(mut expression: Expr) -> LoweredExpr {
     enum Pending {
         Binary(BinaryOp, Box<Expr>, Span),
         Index(Box<Expr>, Span),
+        ModelField(String, Span, Span),
         Unary(UnaryOp, Span),
     }
 
@@ -448,6 +449,11 @@ fn lower_expression(mut expression: Expr) -> LoweredExpr {
             ExprKind::Unary { op, operand } => {
                 pending.push(Pending::Unary(op, span));
                 expression = *operand;
+                continue;
+            }
+            ExprKind::ModelField(access) => {
+                pending.push(Pending::ModelField(access.field, access.field_span, span));
+                expression = *access.target;
                 continue;
             }
             ExprKind::Group(inner) => {
@@ -478,7 +484,6 @@ fn lower_expression(mut expression: Expr) -> LoweredExpr {
             }
 
             ExprKind::Name(name) => LoweredExprKind::Name(name),
-            ExprKind::ModelField(access) => LoweredExprKind::ModelField(access),
             ExprKind::ModelConstruction(construction) => {
                 LoweredExprKind::ModelConstruction(Box::new(ModelConstruction {
                     model: construction.model,
@@ -545,6 +550,14 @@ fn lower_expression(mut expression: Expr) -> LoweredExpr {
                     target: Box::new(lowered),
                     index: Box::new(lower_expression(*index)),
                 },
+                span,
+            ),
+            Pending::ModelField(field, field_span, span) => (
+                LoweredExprKind::ModelField(Box::new(ModelFieldAccess {
+                    target: Box::new(lowered),
+                    field,
+                    field_span,
+                })),
                 span,
             ),
             Pending::Unary(op, span) => (
