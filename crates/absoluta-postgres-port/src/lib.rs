@@ -346,7 +346,9 @@ impl ConnectionPort {
             .spawn(move || snapshot_wire::read_snapshot(&mut output, scope, limits));
         match reader {
             Ok(reader) => self.reader = Some(reader),
-            Err(_) => return Err(self.abort_read(ReadError::Connection(CheckOutcome::WorkerFailed))),
+            Err(_) => {
+                return Err(self.abort_read(ReadError::Connection(CheckOutcome::WorkerFailed)));
+            }
         }
         let mut status = None;
         let mut decoded = None;
@@ -358,13 +360,18 @@ impl ConnectionPort {
                 match self.poll_child() {
                     Ok(value) => status = value,
                     Err(()) => {
-                        return Err(self.abort_read(ReadError::Connection(CheckOutcome::WorkerFailed)));
+                        return Err(
+                            self.abort_read(ReadError::Connection(CheckOutcome::WorkerFailed))
+                        );
                     }
                 }
             }
             // is_finished is the prerequisite: never block in join on a
             // reader whose pipe is still open.
-            if self.reader.as_ref().is_some_and(thread::JoinHandle::is_finished)
+            if self
+                .reader
+                .as_ref()
+                .is_some_and(thread::JoinHandle::is_finished)
                 && let Some(reader) = self.reader.take()
             {
                 decoded = Some(reader.join().unwrap_or(Err(WireError::Io)));
@@ -426,7 +433,10 @@ impl ConnectionPort {
             // EOF or a decoding error must have terminated the reader, even
             // when the child has already been reaped. Keep a stuck reader
             // quarantined rather than detaching it to admit another operation.
-            if self.reader.as_ref().is_some_and(thread::JoinHandle::is_finished)
+            if self
+                .reader
+                .as_ref()
+                .is_some_and(thread::JoinHandle::is_finished)
                 && let Some(reader) = self.reader.take()
             {
                 let _ = reader.join();
@@ -504,7 +514,13 @@ mod tests {
             CheckOutcome::CleanupUnconfirmed
         );
         assert_eq!(
-            port.read_with_cancel(&config, FixtureScope::A, SnapshotLimits::default(), deadline, || false),
+            port.read_with_cancel(
+                &config,
+                FixtureScope::A,
+                SnapshotLimits::default(),
+                deadline,
+                || false
+            ),
             Err(ReadError::Connection(CheckOutcome::CleanupUnconfirmed))
         );
         assert_eq!(port.counters(), PortCounters::default());
