@@ -18,6 +18,7 @@ and conditions required for the issue.
 
 ## Boundaries
 
+- Experimental backend fixtures are local and unauthenticated. Loopback, Host checks, fixed fixture scope and language grants are not end-user authentication or tenant authorization. Do not expose these fixtures or use real credentials/data.
 - File and AI grants are explicit; policy restricts the operator's authorization.
 - Simulation does not use the script's real files or services. Real effects
   are experimental, not general system isolation.

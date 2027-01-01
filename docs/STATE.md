@@ -1,5 +1,7 @@
 # ABSOLUTA — Estado de desenvolvimento
 
+**Checkpoint F6f.0 (01/01/2027):** F6e encerrada no recorte local aprovado: #94 (`408f51c`), #95 (`44f91e6`), #96 (`7f3aec0`) mergeados na main com 21/21 jobs obrigatórios em cada head exato; #96 também preview 4/4 e 454/454 dirigidos. [F6f.0 — inventário de confiança e regressão local](backend/F6F_0_SECURITY_BASELINE.md) em revisão: testes de metadados não confiáveis, separação de instâncias e rejeição estrutural sem mutação; não constituem autenticação/autorização ou isolamento de tenants. F6f em desenvolvimento; decisões de segurança/identidade/contrato ainda sujeitas a aceite, CI estrito pendente.
+
 **Checkpoint F6e.2d (01/01/2027):** [Revisão final da persistência experimental](backend/F6E_2D_FINAL_GATE_REVIEW.md). F6e.1a–1f e F6e.2a integradas; #94 (journal/restore), #95 (checked/reconciliação) e #96 (outbox e gate) são candidatos sucessivos. Prova preliminar completa #96 454/454 dirigidos (286 Linux, 168 Windows), 3/3 probe. **A F6e só fica concluída quando os três PRs estiverem mergeados com 21/21 jobs estritos no SHA exato** (ver relatório e situação dos PRs). Esta condição, quando cumprida na main, abre F6f — autenticação/autorização/segurança web, ainda sem sintaxe ou contrato público aprovado. Sem deploy, dados reais ou promessas de produção.
 
 

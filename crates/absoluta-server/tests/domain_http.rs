@@ -47,9 +47,20 @@ impl Server {
     }
 }
 async fn request_at(addr: SocketAddr, method: &str, path: &str, body: &str, media: &str) -> String {
+    request_with_headers(addr, method, path, body, media, "").await
+}
+
+async fn request_with_headers(
+    addr: SocketAddr,
+    method: &str,
+    path: &str,
+    body: &str,
+    media: &str,
+    extra_headers: &str,
+) -> String {
     let mut socket = TcpStream::connect(addr).await.unwrap();
     let raw = format!(
-        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nContent-Type: {media}\r\nContent-Length: {}\r\n\r\n{body}",
+        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nContent-Type: {media}\r\nContent-Length: {}\r\n{extra_headers}\r\n{body}",
         body.len()
     );
     socket.write_all(raw.as_bytes()).await.unwrap();
@@ -366,5 +377,141 @@ async fn concurrent_writes_are_serialized_without_lost_updates() {
         payload(&listed)
     );
 
+    server.stop().await;
+}
+
+// Characterization of the legacy, deliberately unauthenticated local fixture.
+// These headers are test data, not accepted credential formats. A future
+// authenticated fixture must have a separate, explicitly reviewed policy.
+const UNTRUSTED_METADATA: &str = concat!(
+    "Authorization: Fixture synthetic-marker\r\n",
+    "Cookie: fixture=synthetic-marker\r\n",
+    "X-User-Id: synthetic-marker\r\n",
+    "X-Tenant-Id: synthetic-marker\r\n",
+    "X-Role: synthetic-marker\r\n",
+    "X-Capabilities: synthetic-marker\r\n",
+    "X-Forwarded-Host: synthetic-marker\r\n",
+);
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn legacy_fixture_metadata_is_not_identity_or_instance_selection() {
+    let first = Server::start().await;
+    let second = Server::start().await;
+    let body = r#"[{"id":1,"nome":"caderno","quantidade":4}]"#;
+    let response = request_with_headers(
+        first.addr,
+        "POST",
+        "/produtos/criar",
+        body,
+        "application/json",
+        UNTRUSTED_METADATA,
+    )
+    .await;
+    assert_status(&response, 200);
+    assert_eq!(
+        payload(&response),
+        r#"{"ok":[{"id":1,"nome":"caderno","quantidade":4}]}"#
+    );
+    assert!(!response.contains("synthetic-marker"));
+
+    // A caller without these headers sees the same instance. This is
+    // intentionally NOT proof of authentication or tenant isolation.
+    let plain = first
+        .request("POST", "/produtos/listar", "[]", "application/json")
+        .await;
+    assert_status(&plain, 200);
+    assert_eq!(payload(&plain), body);
+    for (addr, expected) in [(first.addr, body), (second.addr, "[]")] {
+        let response = request_with_headers(
+            addr,
+            "POST",
+            "/produtos/listar",
+            "[]",
+            "application/json",
+            UNTRUSTED_METADATA,
+        )
+        .await;
+        assert_status(&response, 200);
+        assert_eq!(payload(&response), expected);
+        assert!(!response.contains("synthetic-marker"));
+        let headers = response.to_ascii_lowercase();
+        assert!(headers.contains("cache-control: no-store\r\n"));
+    }
+    first.stop().await;
+    second.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn legacy_fixture_rejects_scope_and_root_injection_without_state_change() {
+    let server = Server::start().await;
+    let response = server
+        .request(
+            "POST",
+            "/produtos/criar",
+            r#"[{"id":1,"nome":"caderno","quantidade":4}]"#,
+            "application/json",
+        )
+        .await;
+    assert_status(&response, 200);
+    let before = r#"[{"id":1,"nome":"caderno","quantidade":4}]"#;
+    for (path, body, status, expected) in [
+        (
+            "/produtos/criar?tenant=synthetic-marker",
+            r#"[{"id":2,"nome":"caneta","quantidade":1}]"#,
+            404,
+            r#"{"error":"route"}"#,
+        ),
+        (
+            "/produtos/excluir?root=synthetic-marker",
+            "[1]",
+            404,
+            r#"{"error":"route"}"#,
+        ),
+        (
+            "/produtos/synthetic-marker",
+            "[1]",
+            404,
+            r#"{"error":"route"}"#,
+        ),
+        (
+            "/produtos/criar",
+            r#"[{"id":2,"nome":"caneta","quantidade":1,"tenant":"synthetic-marker"}]"#,
+            400,
+            r#"{"error":"input"}"#,
+        ),
+        (
+            "/produtos/excluir",
+            r#"[1,{"role":"synthetic-marker","root":"excluir"}]"#,
+            400,
+            r#"{"error":"input"}"#,
+        ),
+        (
+            "/produtos/listar",
+            r#"[{"capabilities":["synthetic-marker"]}]"#,
+            400,
+            r#"{"error":"input"}"#,
+        ),
+    ] {
+        let response = request_with_headers(
+            server.addr,
+            "POST",
+            path,
+            body,
+            "application/json",
+            UNTRUSTED_METADATA,
+        )
+        .await;
+        assert_status(&response, status);
+        assert_eq!(payload(&response), expected);
+        assert!(!response.contains("synthetic-marker"));
+        let headers = response.to_ascii_lowercase();
+        assert!(headers.contains("cache-control: no-store\r\n"));
+
+        let listed = server
+            .request("POST", "/produtos/listar", "[]", "application/json")
+            .await;
+        assert_status(&listed, 200);
+        assert_eq!(payload(&listed), before);
+    }
     server.stop().await;
 }
