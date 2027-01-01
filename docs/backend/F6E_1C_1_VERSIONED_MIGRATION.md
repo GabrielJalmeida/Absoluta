@@ -20,6 +20,11 @@ Estado: implementação experimental em revisão. Base: F6e.1b.2 mergeada no rec
 - Regressões de probe 1a/1b1/1b2: debug/release, PG real Linux e testes TCP sintéticos no Windows; sem alegar PostgreSQL real Windows. Lockfiles inalterados e root sem drivers; fmt, Clippy, auditoria. Gates aprovados somente com evidência do head definitivo. 
 - Limites não homologados: TLS, secret vault, autenticação/escopos reais, execução DDL maliciosa/não cooperante, falha de processo/SO na coleta, capacidade global, commit incerto provocado, backups, upgrades reais, performance/operacional produção. Fingerprint não substitui constraints nem validação nominal/UTF-8/ledger de materialização, que entram na F6e.1d. 
 
+## Prova preliminar executada no banco real (não é o gate do SHA definitivo)
+
+Run [53097558423](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53097558423) no draft `a9fa5422b18802bd38038f21cfeb3cf8458bf72d`: três jobs verdes. Linux 46/46 (12 novas execuções reais de migração + 34 regressões anteriores), Windows 18/18 (regressões TCP e host; sem servidor PG real), total 64/64 debug/release. Além dessas execuções, o CI confirmou explicitamente: falha DDL em GRANT tardio deixou zero namespace; legado recusado e sem reparo; aplicação 0001 mais duas reaplicações no-op. 
+Migração 0001 SHA-256 `3187f4efe42df04df17fe1aed073a8b857acffa2551fc94458a8e342de2a66f6` igual no conteúdo remoto; lock principal e isolado idênticos ao base. Auditoria verde. Formatação do draft capturada em job 164422897447, sete arquivos conferidos por SHA-256 e leitura de volta. Restaurado fmt --check estrito; gates completos do SHA final ainda necessários. Sem migração real Windows, sem teste de falha depois de enviar COMMIT e sem prova de crash recovery do serviço.
+
 ## Continuação
 
 Ao passar os gates e revisar o merge, avançar para F6e.1d (read/write queries nomeadas e mapping, binds, ordenação e limites); F6e.1e transações de negócio e F6e.1f CRUD persistente são etapas separadas. Atualizar site/documentação pública só no gate do recorte validado, sem adiantar contrato ou sintaxe. 
