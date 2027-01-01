@@ -1,6 +1,6 @@
 # F6e.1d.1 — consulta nomeada e DTO limitado
 
-Status: desenvolvimento em PR draft; evidência de CI ainda pendente.
+Status: PR #81, revisão estrita pendente no head definitivo. Draft `95d65207` aprovado.
 
 ## Recorte
 - F6e.1c.1 foi integrada em `39370dae` (PR #80, CI 15/15 e probe 3/3).
@@ -13,7 +13,12 @@ Status: desenvolvimento em PR draft; evidência de CI ainda pendente.
 - Nenhuma alteração em migration 0001, lockfiles, dependências, sintaxe, interfaces de rede, distribuição ou gateway de negócios.
 
 ## Gates
-5 testes unitários novos (Linux e Windows debug/release) e 5 testes reais novos (Linux PostgreSQL 18.7 debug/release): escopo/vazio/limites exatos, 8 MiB e excesso, 1000 linhas e excesso por limite apertado, UTF-8 corrompido e recuperação, contenção da migração. Cobertura anterior deve continuar verde. Windows sem PG real. Draft pode formatar no runner; revisão final exigirá fmt --check, Clippy, auditoria e CI verde no head exato.
+5 testes unitários novos (Linux e Windows debug/release) e 5 testes reais novos (Linux PostgreSQL 18.7 debug/release): escopo/vazio/limites exatos, 8 MiB e excesso, 1000 linhas e excesso por limite apertado, UTF-8 corrompido e recuperação, contenção da migração. Cobertura anterior deve continuar verde. Windows sem PG real. A revisão preliminar formatou no runner; os arquivos resultantes tiveram SHA-256 conferido e somente ajustes de formatação/vírgulas finais. Agora `cargo fmt --all -- --check` obrigatório, Clippy, auditoria e CI verde no head exato.
 
 ## Continuidade
 F6e.1d.2: ponte checked para o model nominal Produto, orçamento ativo do invocador, transporte host-only supervisionado e contratos de consulta/escrita com binds. Não confundir DTO com instância nominal e não ampliar acesso ao DB antes de teste. F6e.1e trata transação de negócio, commit/rollback/incerteza; F6e.1f CRUD persistente. A distribuição e site público permanecem inalterados.
+
+## Evidências preliminares
+- [Probe 53109617828](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53109617828): 3/3 jobs aprovados, incluindo PostgreSQL real Linux, Windows sintético e auditoria isolada. 94/94 execuções dirigidas (66 Linux, 28 Windows; 30 acréscimos = 5 unitários × 2 perfis × 2 plataformas + 5 reais × 2 perfis Linux). Em Linux, live 11/11 debug + 11/11 release; 8 MiB exatos aceitos e excesso rejeitado, 1000 linhas em ordem, recuperação após rejeição, isolamento e lock compartilhado. No Windows não houve banco real.
+- [CI geral 53109617857](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53109617857): sucesso. Estes resultados pertencem ao draft, não substituem a validação estrita do novo head.
+- A leitura aceita um Client fornecido pelo Rust confiável no ensaio; não é uma porta de conexão pública. A fixture real de CI usa apenas loopback e não há IPC de dados na ponte de prontidão atual.
