@@ -25,6 +25,8 @@ Estado: implementação experimental em revisão. Base: F6e.1b.2 mergeada no rec
 Run [53097558423](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53097558423) no draft `a9fa5422b18802bd38038f21cfeb3cf8458bf72d`: três jobs verdes. Linux 46/46 (12 novas execuções reais de migração + 34 regressões anteriores), Windows 18/18 (regressões TCP e host; sem servidor PG real), total 64/64 debug/release. Além dessas execuções, o CI confirmou explicitamente: falha DDL em GRANT tardio deixou zero namespace; legado recusado e sem reparo; aplicação 0001 mais duas reaplicações no-op. 
 Migração 0001 SHA-256 `3187f4efe42df04df17fe1aed073a8b857acffa2551fc94458a8e342de2a66f6` igual no conteúdo remoto; lock principal e isolado idênticos ao base. Auditoria verde. Formatação do draft capturada em job 164422897447, sete arquivos conferidos por SHA-256 e leitura de volta. Restaurado fmt --check estrito; gates completos do SHA final ainda necessários. Sem migração real Windows, sem teste de falha depois de enviar COMMIT e sem prova de crash recovery do serviço.
 
+Comparação do candidato contra `main` em `747c4439`: 14 arquivos, ancestral corrente, sem mudanças em lockfiles, servidor, Core, CLI ou distribuição. O head definitivo deve repetir todos os gates antes do merge.
+
 ## Continuação
 
 Ao passar os gates e revisar o merge, avançar para F6e.1d (read/write queries nomeadas e mapping, binds, ordenação e limites); F6e.1e transações de negócio e F6e.1f CRUD persistente são etapas separadas. Atualizar site/documentação pública só no gate do recorte validado, sem adiantar contrato ou sintaxe. 
