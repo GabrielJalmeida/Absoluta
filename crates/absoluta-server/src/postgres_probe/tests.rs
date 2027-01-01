@@ -535,19 +535,35 @@ fn preflight_mapping_cancel_deadline_and_empty_snapshot() {
     reaped(&gate, 0);
 }
 
-
 #[test]
 fn preflight_read_snapshot_control_and_drain_never_spawn() {
     use absoluta_core::RuntimeLimits;
     let project = project();
-    let mut gate = bridge(&project, std::env::current_exe().unwrap(), fake_config(1), FixtureScope::A);
+    let mut gate = bridge(
+        &project,
+        std::env::current_exe().unwrap(),
+        fake_config(1),
+        FixtureScope::A,
+    );
     let token = CancellationToken::new();
     let runtime = RuntimeLimits::default();
-    assert_eq!(gate.read_product_snapshot(runtime, &token, Instant::now()).unwrap_err(), ProductReadError::Control(ControlExit::DeadlineExceeded));
+    assert_eq!(
+        gate.read_product_snapshot(runtime, &token, Instant::now())
+            .unwrap_err(),
+        ProductReadError::Control(ControlExit::DeadlineExceeded)
+    );
     token.cancel();
-    assert_eq!(gate.read_product_snapshot(runtime, &token, later()).unwrap_err(), ProductReadError::Control(ControlExit::Cancelled));
+    assert_eq!(
+        gate.read_product_snapshot(runtime, &token, later())
+            .unwrap_err(),
+        ProductReadError::Control(ControlExit::Cancelled)
+    );
     gate.begin_drain();
-    assert_eq!(gate.read_product_snapshot(runtime, &CancellationToken::new(), later()).unwrap_err(), ProductReadError::NotReady);
+    assert_eq!(
+        gate.read_product_snapshot(runtime, &CancellationToken::new(), later())
+            .unwrap_err(),
+        ProductReadError::NotReady
+    );
     assert!(gate.try_stop());
     reaped(&gate, 0);
 }
@@ -560,7 +576,11 @@ fn synthetic_read_cancel_closes_connection_and_reaps_reader() {
     let (number, server) = peer(true, Some(token.clone()));
     let project = project();
     let mut gate = bridge(&project, worker(), fake_config(number), FixtureScope::B);
-    assert_eq!(gate.read_product_snapshot(RuntimeLimits::default(), &token, later()).unwrap_err(), ProductReadError::Control(ControlExit::Cancelled));
+    assert_eq!(
+        gate.read_product_snapshot(RuntimeLimits::default(), &token, later())
+            .unwrap_err(),
+        ProductReadError::Control(ControlExit::Cancelled)
+    );
     assert!(server.join().unwrap());
     reaped(&gate, 1);
 }
@@ -572,15 +592,32 @@ fn real_read_snapshot_reconstructs_checked_products_and_preserves_scope() {
     let project = project();
     let token = CancellationToken::new();
     let runtime = RuntimeLimits::default();
-    for (scope, name, quantity) in [(FixtureScope::A, "A\0", i64::MAX), (FixtureScope::B, "B", 2)] {
+    for (scope, name, quantity) in [
+        (FixtureScope::A, "A\0", i64::MAX),
+        (FixtureScope::B, "B", 2),
+    ] {
         let config = FixtureConfig::from_fixture_env().unwrap();
         let mut gate = bridge(&project, worker(), config, scope);
         let deadline = later();
-        let value = gate.read_product_snapshot(runtime, &token, deadline).unwrap();
+        let value = gate
+            .read_product_snapshot(runtime, &token, deadline)
+            .unwrap();
         let mapper = gate.product_mapper().unwrap();
-        assert_eq!(mapper.encode_rows(&value, runtime, &token, deadline).unwrap(), vec![storage_row(i64::MAX, 0, name, quantity)]);
-        let runtime = RuntimeLimits { max_total_list_items: 0, ..runtime };
-        assert_eq!(gate.read_product_snapshot(runtime, &token, later()).unwrap_err(), ProductReadError::Connection(ReadError::RowLimit));
+        assert_eq!(
+            mapper
+                .encode_rows(&value, runtime, &token, deadline)
+                .unwrap(),
+            vec![storage_row(i64::MAX, 0, name, quantity)]
+        );
+        let runtime = RuntimeLimits {
+            max_total_list_items: 0,
+            ..runtime
+        };
+        assert_eq!(
+            gate.read_product_snapshot(runtime, &token, later())
+                .unwrap_err(),
+            ProductReadError::Connection(ReadError::RowLimit)
+        );
         reaped(&gate, 2);
         assert!(gate.try_stop());
     }
