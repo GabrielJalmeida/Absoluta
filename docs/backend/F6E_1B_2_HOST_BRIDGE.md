@@ -25,6 +25,8 @@ Estado: implementação experimental em revisão. Base: F6e.1b.1 (PR #78), porta
 - Run preliminar [53095341074](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53095341074), SHA `089cac0d69960bf49a7be4b0fa2b19800a81fb29`: Linux 34 execuções aprovadas (24 regressões + 10 novas); Windows 18 (10 regressões + 8 novas); total 52, debug/release. Novas provas do bridge: 1/1 preflight/drain em cada perfil/OS, 3/3 falhas TCP em cada perfil/OS e 1/1 PG real em cada perfil Linux. Root lock sem postgres/tokio-postgres; Clippy de ambos os workspaces e auditoria isolada verdes. PostgreSQL real Windows permanece não testado.
 - Captura do rustfmt de cinco arquivos Rust em job Linux 164415952810, descompressão conferida por SHA-256, conteúdo remoto idêntico; etapa temporária removida, `fmt --check` restaurado. Repetir todos os gates no head definitivo.
 
+Comparação com `main` após merge #78: base `f247109d`, ancestral comum `dd86e286`, apenas 14 arquivos da nova ponte; `main` contém somente um merge a mais, nenhum delta de código anterior pendente. O PR #79 só deve ser integrado após os gates completos do seu head definitivo.
+
 ## Próxima entrega
 
 Após validação do head e merge, revisar fechamento da fronteira **no recorte local** da F6e.1b. Depois F6e.1c: migrations versionadas, papel DDL separado, assinatura/versão verificável, constraints e teste de schema incompatível em serviço descartável. Não avançar para operação de negócio sem gate; sem decisão de sintaxe, documentação pública de persistência ou mudança no contrato HTTP.
