@@ -10,11 +10,11 @@ use crate::backend_compound::{
 use crate::backend_contract::ScalarKind;
 use crate::backend_control::InvocationControl;
 use crate::backend_invoke::InvokeError;
-use crate::backend_model::ModelValue;
+use crate::backend_model::{FieldValue, ModelValue};
 use crate::backend_usage::InvocationUsage;
 use crate::effects::analyze_function_effects;
 use crate::interpreter::{ScalarExecutionError, execute_domain_function};
-use crate::model_schema::ModelSchema;
+use crate::model_schema::{ModelRegistry, ModelSchema};
 use crate::types::{NominalPayload, NominalWrapper};
 use crate::value::{RuntimeModel, RuntimeModelList, RuntimeWrapper};
 use crate::{CheckedFunction, CheckedProgram, RuntimeLimits, Span, Type, Value};
@@ -22,27 +22,44 @@ use crate::{CheckedFunction, CheckedProgram, RuntimeLimits, Span, Type, Value};
 /// Nominal identity is the actual checked schema, not its program-local index
 /// or a structurally equal field list.
 #[derive(Clone, Copy)]
-pub struct ModelKind<'a>(&'a ModelSchema);
+pub struct ModelKind<'a> {
+    schema: &'a ModelSchema,
+    registry: Option<&'a ModelRegistry>,
+}
 
 impl<'a> ModelKind<'a> {
     pub fn new(schema: &'a ModelSchema) -> Self {
-        Self(schema)
+        Self {
+            schema,
+            registry: None,
+        }
+    }
+
+    pub fn in_registry(schema: &'a ModelSchema, registry: &'a ModelRegistry) -> Self {
+        Self {
+            schema,
+            registry: Some(registry),
+        }
     }
 
     pub fn schema(self) -> &'a ModelSchema {
-        self.0
+        self.schema
+    }
+
+    pub fn registry(self) -> Option<&'a ModelRegistry> {
+        self.registry
     }
 }
 
 impl fmt::Debug for ModelKind<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_tuple("ModelKind").field(&self.0.id()).finish()
+        f.debug_tuple("ModelKind").field(&self.schema.id()).finish()
     }
 }
 
 impl PartialEq for ModelKind<'_> {
     fn eq(&self, other: &Self) -> bool {
-        std::ptr::eq(self.0, other.0)
+        std::ptr::eq(self.schema, other.schema)
     }
 }
 
@@ -81,7 +98,10 @@ impl AtomValue<'_> {
     pub fn kind(&self) -> AtomKind<'_> {
         match self {
             Self::Data(data) => AtomKind::Data(data.kind()),
-            Self::Model(model) => AtomKind::Model(ModelKind::new(model.schema())),
+            Self::Model(model) => AtomKind::Model(match model.registry() {
+                Some(registry) => ModelKind::in_registry(model.schema(), registry),
+                None => ModelKind::new(model.schema()),
+            }),
             Self::ModelList { element, .. } => AtomKind::ModelList(*element),
         }
     }
@@ -207,11 +227,11 @@ fn atom_from_checked(program: &CheckedProgram, ty: Type) -> Option<AtomKind<'_>>
         Type::ModelList(id) => program
             .models()
             .get(id)
-            .map(|schema| AtomKind::ModelList(ModelKind::new(schema))),
+            .map(|schema| AtomKind::ModelList(ModelKind::in_registry(schema, program.models()))),
         Type::Model(id) => program
             .models()
             .get(id)
-            .map(|schema| AtomKind::Model(ModelKind::new(schema))),
+            .map(|schema| AtomKind::Model(ModelKind::in_registry(schema, program.models()))),
         other => DataKind::from_type(other).map(AtomKind::Data),
     }
 }
@@ -360,20 +380,68 @@ pub(crate) fn validate_exports(
     Ok(())
 }
 
+fn to_runtime_field(
+    value: FieldValue<'_>,
+    ty: Type,
+    span: Span,
+    control: &InvocationControl,
+) -> Result<Value, DataError> {
+    checkpoint(control)?;
+    match value {
+        FieldValue::Data(data) => runtime_argument(data, span, control),
+        FieldValue::Model(model) => to_runtime_model(*model, span, control),
+        FieldValue::ModelList { element, items } => {
+            let mut values = Vec::new();
+            values
+                .try_reserve_exact(items.len())
+                .map_err(|_| DataError::Allocation)?;
+            for item in items {
+                checkpoint(control)?;
+                values.push(to_runtime_model(item, span, control)?);
+            }
+            let list = RuntimeModelList::new(element.id(), values, span)
+                .map_err(|_| DataError::InvalidRuntimeValue)?;
+            Ok(Value::ModelList(Box::new(list)))
+        }
+        FieldValue::Optional(payload) => {
+            let Some(NominalWrapper::Optional(payload_kind)) = ty.nominal_wrapper() else {
+                return Err(DataError::InvalidRuntimeValue);
+            };
+            let active = payload.is_some();
+            let payload = payload
+                .map(|value| to_runtime_field(*value, payload_kind.ty(), span, control))
+                .transpose()?;
+            Ok(Value::Wrapper(Box::new(
+                RuntimeWrapper::new(
+                    NominalWrapper::Optional(payload_kind),
+                    active,
+                    payload,
+                    span,
+                )
+                .map_err(|_| DataError::InvalidRuntimeValue)?,
+            )))
+        }
+    }
+}
+
 fn to_runtime_model(
     model: ModelValue<'_>,
     span: Span,
     control: &InvocationControl,
 ) -> Result<Value, DataError> {
     let schema = model.schema();
+    let field_types: Vec<Type> = schema.fields().iter().map(|field| field.ty()).collect();
     let fields = model.into_ordered();
+    if fields.len() != field_types.len() {
+        return Err(DataError::InvalidRuntimeValue);
+    }
     let mut values = Vec::new();
     values
         .try_reserve_exact(fields.len())
         .map_err(|_| DataError::Allocation)?;
-    for field in fields {
+    for (field, ty) in fields.into_iter().zip(field_types) {
         checkpoint(control)?;
-        values.push(runtime_argument(field, span, control)?);
+        values.push(to_runtime_field(field, ty, span, control)?);
     }
     let model =
         RuntimeModel::new(schema, values, span).map_err(|_| DataError::InvalidRuntimeValue)?;
@@ -409,7 +477,13 @@ fn nominal_payload(kind: AtomKind<'_>) -> Result<NominalPayload, DataError> {
     match kind {
         AtomKind::Model(kind) => Ok(NominalPayload::Model(kind.schema().id())),
         AtomKind::ModelList(kind) => Ok(NominalPayload::List(kind.schema().id())),
-        _ => Err(DataError::InvalidRuntimeValue),
+        AtomKind::Data(DataKind::Scalar(kind)) => Ok(NominalPayload::Scalar(match kind {
+            ScalarKind::Int => crate::ScalarType::Int,
+            ScalarKind::Float => crate::ScalarType::Float,
+            ScalarKind::Text => crate::ScalarType::Text,
+            ScalarKind::Bool => crate::ScalarType::Bool,
+        })),
+        AtomKind::Data(DataKind::List(_)) => Err(DataError::InvalidRuntimeValue),
     }
 }
 
@@ -467,6 +541,84 @@ fn from_runtime_data(
     }
 }
 
+fn from_runtime_field<'a>(
+    value: Value,
+    ty: Type,
+    registry: Option<&'a ModelRegistry>,
+    limits: RuntimeLimits,
+    control: &InvocationControl,
+) -> Result<FieldValue<'a>, DataError> {
+    checkpoint(control)?;
+    if let Some(kind) = DataKind::from_type(ty) {
+        return Ok(FieldValue::Data(from_runtime_data(
+            value, kind, limits, control,
+        )?));
+    }
+    match ty {
+        Type::Model(id) => {
+            let registry = registry.ok_or(DataError::InvalidRuntimeValue)?;
+            let schema = registry.get(id).ok_or(DataError::InvalidRuntimeValue)?;
+            Ok(FieldValue::Model(Box::new(from_runtime_model(
+                value,
+                ModelKind::in_registry(schema, registry),
+                limits,
+                control,
+            )?)))
+        }
+        Type::ModelList(id) => {
+            let registry = registry.ok_or(DataError::InvalidRuntimeValue)?;
+            let schema = registry.get(id).ok_or(DataError::InvalidRuntimeValue)?;
+            let Value::ModelList(list) = value else {
+                return Err(DataError::InvalidRuntimeValue);
+            };
+            if list.schema() != id {
+                return Err(DataError::InvalidRuntimeValue);
+            }
+            DataBudget::new(limits).check_list_size(0, list.items().len())?;
+            let mut items = Vec::new();
+            items
+                .try_reserve_exact(list.items().len())
+                .map_err(|_| DataError::Allocation)?;
+            for item in list.into_items() {
+                checkpoint(control)?;
+                items.push(from_runtime_model(
+                    item,
+                    ModelKind::in_registry(schema, registry),
+                    limits,
+                    control,
+                )?);
+            }
+            Ok(FieldValue::ModelList {
+                element: schema,
+                items,
+            })
+        }
+        _ => {
+            let Some(NominalWrapper::Optional(payload_kind)) = ty.nominal_wrapper() else {
+                return Err(DataError::InvalidRuntimeValue);
+            };
+            let Value::Wrapper(wrapper) = value else {
+                return Err(DataError::InvalidRuntimeValue);
+            };
+            if wrapper.kind() != NominalWrapper::Optional(payload_kind) {
+                return Err(DataError::InvalidRuntimeValue);
+            }
+            let active = wrapper.active();
+            let payload = wrapper.into_payload();
+            if active != payload.is_some() {
+                return Err(DataError::InvalidRuntimeValue);
+            }
+            let payload = payload
+                .map(|value| {
+                    from_runtime_field(value, payload_kind.ty(), registry, limits, control)
+                })
+                .transpose()?
+                .map(Box::new);
+            Ok(FieldValue::Optional(payload))
+        }
+    }
+}
+
 fn from_runtime_model<'a>(
     value: Value,
     kind: ModelKind<'a>,
@@ -491,10 +643,15 @@ fn from_runtime_model<'a>(
         .map_err(|_| DataError::Allocation)?;
     for (field, expected) in fields.into_iter().zip(schema.fields()) {
         checkpoint(control)?;
-        let kind = DataKind::from_type(expected.ty()).ok_or(DataError::InvalidRuntimeValue)?;
-        values.push(from_runtime_data(field, kind, limits, control)?);
+        values.push(from_runtime_field(
+            field,
+            expected.ty(),
+            kind.registry(),
+            limits,
+            control,
+        )?);
     }
-    Ok(ModelValue::from_ordered(schema, values))
+    Ok(ModelValue::from_ordered_in(schema, kind.registry(), values))
 }
 
 fn from_runtime_atom<'a>(

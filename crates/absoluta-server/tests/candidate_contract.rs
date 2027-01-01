@@ -39,6 +39,7 @@ fn openapi_candidate_is_structurally_bound_to_crud_routes() {
         "/consulta",
         "/resultado",
         "/estoque",
+        "/pedido",
     ] {
         assert!(!paths.contains_key(probe), "probe leaked: {probe}");
     }
@@ -111,6 +112,7 @@ fn typescript_client_exposes_candidate_types_and_routes() {
         "/consulta",
         "/resultado",
         "/estoque",
+        "/pedido",
     ] {
         assert!(!client.contains(probe), "probe leaked: {probe}");
     }

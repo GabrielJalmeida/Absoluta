@@ -6,7 +6,6 @@ use super::{
     BoundedWriter, CodecError, CodecLimits, Cursor, MAX_ARGUMENTS, MAX_REQUEST_BYTES,
     MAX_RESPONSE_BYTES, checkpoint,
 };
-use crate::RuntimeLimits;
 use crate::backend_compound::{DataBudget, DataError, DataKind, DataValue};
 use crate::backend_contract::ScalarKind;
 use crate::backend_control::InvocationControl;
@@ -14,7 +13,10 @@ use crate::backend_domain::{
     AtomKind, AtomValue, DomainContract, DomainError, DomainKind, DomainReturn, DomainValue,
     ModelKind,
 };
-use crate::backend_model::{ModelValue, ModelValueError, NamedField};
+use crate::backend_model::{FieldValue, ModelValue, ModelValueError, NamedField};
+use crate::model_schema::{MAX_MODEL_DEPTH, ModelRegistry};
+use crate::types::NominalWrapper;
+use crate::{RuntimeLimits, Type};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DomainCodecError {
@@ -136,9 +138,8 @@ impl Decoder<'_, '_> {
                         field: position,
                     });
                 }
-                let kind = DataKind::from_type(schema.fields()[position].ty())
-                    .ok_or(DataError::InvalidRuntimeValue)?;
-                let value = self.data(index, kind)?;
+                let value =
+                    self.field(index, schema.fields()[position].ty(), kind.registry(), 1)?;
                 seen[position] = true;
                 fields.push(NamedField { name, value });
                 self.whitespace()?;
@@ -152,12 +153,86 @@ impl Decoder<'_, '_> {
         if let Some(field) = seen.iter().position(|value| !value) {
             return Err(DomainCodecError::MissingField { index, field });
         }
-        Ok(ModelValue::construct_named(
+        Ok(ModelValue::construct_named_in(
             schema,
+            kind.registry(),
             fields,
             self.runtime,
             self.control,
         )?)
+    }
+
+    fn field<'a>(
+        &mut self,
+        index: usize,
+        ty: Type,
+        registry: Option<&'a ModelRegistry>,
+        depth: usize,
+    ) -> Result<FieldValue<'a>, DomainCodecError> {
+        checkpoint(self.control)?;
+        if depth > MAX_MODEL_DEPTH {
+            return Err(DataError::InvalidRuntimeValue.into());
+        }
+        self.whitespace()?;
+        if let Some(kind) = DataKind::from_type(ty) {
+            return Ok(FieldValue::Data(self.data(index, kind)?));
+        }
+        match ty {
+            Type::Model(id) => {
+                let registry = registry.ok_or(DataError::InvalidRuntimeValue)?;
+                let schema = registry.get(id).ok_or(DataError::InvalidRuntimeValue)?;
+                Ok(FieldValue::Model(Box::new(
+                    self.model(index, ModelKind::in_registry(schema, registry))?,
+                )))
+            }
+            Type::ModelList(id) => {
+                let registry = registry.ok_or(DataError::InvalidRuntimeValue)?;
+                let schema = registry.get(id).ok_or(DataError::InvalidRuntimeValue)?;
+                if self.cursor.peek() != Some(b'[') {
+                    return Err(DomainCodecError::ExpectedArray { index });
+                }
+                self.expect(b'[')?;
+                let mut items = Vec::new();
+                if self.cursor.peek() != Some(b']') {
+                    loop {
+                        checkpoint(self.control)?;
+                        self.budget.check_list_size(index, items.len() + 1)?;
+                        self.budget.list_items(index, 1)?;
+                        let item = self.model(index, ModelKind::in_registry(schema, registry))?;
+                        items.try_reserve(1).map_err(|_| CodecError::Allocation)?;
+                        items.push(item);
+                        self.whitespace()?;
+                        if self.cursor.peek() == Some(b']') {
+                            break;
+                        }
+                        self.expect(b',')?;
+                    }
+                }
+                self.expect(b']')?;
+                Ok(FieldValue::ModelList {
+                    element: schema,
+                    items,
+                })
+            }
+            _ => {
+                let Some(NominalWrapper::Optional(payload)) = ty.nominal_wrapper() else {
+                    return Err(DataError::InvalidRuntimeValue.into());
+                };
+                if self.cursor.peek() == Some(b'n') {
+                    let token = self.cursor.token(index, ScalarKind::Bool, self.control)?;
+                    if token != b"null" {
+                        return Err(CodecError::InvalidJson.into());
+                    }
+                    return Ok(FieldValue::Optional(None));
+                }
+                Ok(FieldValue::Optional(Some(Box::new(self.field(
+                    index,
+                    payload.ty(),
+                    registry,
+                    depth,
+                )?))))
+            }
+        }
     }
 
     fn atom<'a>(
@@ -319,6 +394,31 @@ fn write_data(writer: &mut BoundedWriter<'_>, value: &DataValue) -> Result<(), D
     Ok(())
 }
 
+fn write_field(
+    writer: &mut BoundedWriter<'_>,
+    value: &FieldValue<'_>,
+) -> Result<(), DomainCodecError> {
+    checkpoint(writer.control)?;
+    match value {
+        FieldValue::Data(data) => write_data(writer, data),
+        FieldValue::Model(model) => write_model(writer, model),
+        FieldValue::ModelList { items, .. } => {
+            bytes(writer, b"[")?;
+            for (index, item) in items.iter().enumerate() {
+                checkpoint(writer.control)?;
+                if index != 0 {
+                    bytes(writer, b",")?;
+                }
+                write_model(writer, item)?;
+            }
+            bytes(writer, b"]")?;
+            Ok(())
+        }
+        FieldValue::Optional(None) => Ok(bytes(writer, b"null")?),
+        FieldValue::Optional(Some(payload)) => write_field(writer, payload),
+    }
+}
+
 fn write_model(
     writer: &mut BoundedWriter<'_>,
     value: &ModelValue<'_>,
@@ -332,10 +432,10 @@ fn write_model(
         serde_json::to_writer(&mut *writer, field.name())
             .map_err(|_| writer.failure.unwrap_or(CodecError::Encoding))?;
         bytes(writer, b":")?;
-        let field = value
+        let field_value = value
             .field(field.name())
             .ok_or(DataError::InvalidRuntimeValue)?;
-        write_data(writer, field)?;
+        write_field(writer, field_value)?;
     }
     bytes(writer, b"}")?;
     Ok(())

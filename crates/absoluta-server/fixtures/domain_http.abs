@@ -3,6 +3,19 @@ model Produto:
     text nome
     int quantidade
 
+model Cliente:
+    text nome
+
+model Pedido:
+    Cliente cliente
+    list Produto itens
+    optional text observacao
+    optional Produto principal
+    optional list Produto brindes
+
+pub fn pedido(Pedido item) -> Pedido:
+    return item
+
 pub fn produto(Produto item) -> Produto:
     return item
 

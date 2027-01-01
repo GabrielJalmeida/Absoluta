@@ -8,7 +8,7 @@ use absoluta_core::backend_control::{CancellationToken, InvocationControl};
 use absoluta_core::backend_domain::{
     AtomKind, AtomValue, DomainKind, DomainReturn, DomainValue, ModelKind,
 };
-use absoluta_core::backend_model::{ModelValue, NamedField};
+use absoluta_core::backend_model::{FieldValue, ModelValue, NamedField};
 use absoluta_core::backend_project::ModuleProject;
 use absoluta_core::{
     Builtin, CheckedProgram, Diagnostic, DiagnosticCode, Effect, RuntimeHost, RuntimeLimits,
@@ -355,15 +355,17 @@ fn product<'a>(kind: ModelKind<'a>, id: i64) -> ModelValue<'a> {
         vec![
             NamedField {
                 name: "id".into(),
-                value: DataValue::Scalar(ScalarValue::Int(id)),
+                value: FieldValue::Data(DataValue::Scalar(ScalarValue::Int(id))),
             },
             NamedField {
                 name: "nome".into(),
-                value: DataValue::Scalar(ScalarValue::Text(format!("Produto {id}"))),
+                value: FieldValue::Data(DataValue::Scalar(ScalarValue::Text(format!(
+                    "Produto {id}"
+                )))),
             },
             NamedField {
                 name: "quantidade".into(),
-                value: DataValue::Scalar(ScalarValue::Int(1)),
+                value: FieldValue::Data(DataValue::Scalar(ScalarValue::Int(1))),
             },
         ],
         RuntimeLimits::default(),

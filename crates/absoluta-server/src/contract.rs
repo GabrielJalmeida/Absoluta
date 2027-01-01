@@ -11,7 +11,7 @@ use absoluta_core::backend_contract::ScalarKind;
 use serde_json::{Map, Value, json};
 
 use crate::domain::{
-    AtomSpec, DomainManifestRoute, DomainOperation, KindSpec, ModelSpec, ReturnSpec,
+    AtomSpec, DomainManifestRoute, DomainOperation, FieldSpec, KindSpec, ModelSpec, ReturnSpec,
 };
 
 pub const CANDIDATE_CONTRACT_VERSION: &str = "0.1.0-candidate.1";
@@ -20,11 +20,32 @@ pub const CANDIDATE_CONTRACT_ID: &str = "f6d4-produtos-rpc-candidate-1";
 const PRODUCT: ModelSpec<'static> = ModelSpec {
     name: "estoque.Produto",
     fields: &[
-        ("id", DataKind::Scalar(ScalarKind::Int)),
-        ("nome", DataKind::Scalar(ScalarKind::Text)),
-        ("quantidade", DataKind::Scalar(ScalarKind::Int)),
+        ("id", FieldSpec::Data(DataKind::Scalar(ScalarKind::Int))),
+        ("nome", FieldSpec::Data(DataKind::Scalar(ScalarKind::Text))),
+        (
+            "quantidade",
+            FieldSpec::Data(DataKind::Scalar(ScalarKind::Int)),
+        ),
     ],
 };
+const CLIENT: ModelSpec<'static> = ModelSpec {
+    name: "estoque.Cliente",
+    fields: &[("nome", FieldSpec::Data(DataKind::Scalar(ScalarKind::Text)))],
+};
+const OPTIONAL_TEXT: FieldSpec<'static> = FieldSpec::Data(DataKind::Scalar(ScalarKind::Text));
+const OPTIONAL_PRODUCT: FieldSpec<'static> = FieldSpec::Model(PRODUCT);
+const OPTIONAL_PRODUCT_LIST: FieldSpec<'static> = FieldSpec::ModelList(PRODUCT);
+const ORDER: ModelSpec<'static> = ModelSpec {
+    name: "estoque.Pedido",
+    fields: &[
+        ("cliente", FieldSpec::Model(CLIENT)),
+        ("itens", FieldSpec::ModelList(PRODUCT)),
+        ("observacao", FieldSpec::Optional(&OPTIONAL_TEXT)),
+        ("principal", FieldSpec::Optional(&OPTIONAL_PRODUCT)),
+        ("brindes", FieldSpec::Optional(&OPTIONAL_PRODUCT_LIST)),
+    ],
+};
+const ORDER_VALUE: KindSpec<'static> = KindSpec::Atom(AtomSpec::Model(ORDER));
 const PRODUCT_VALUE: KindSpec<'static> = KindSpec::Atom(AtomSpec::Model(PRODUCT));
 const CATALOG: KindSpec<'static> = KindSpec::Atom(AtomSpec::ModelList(PRODUCT));
 const OPTIONAL: KindSpec<'static> = KindSpec::Optional(AtomSpec::Model(PRODUCT));
@@ -41,7 +62,7 @@ const INT: KindSpec<'static> = KindSpec::Atom(AtomSpec::Data(DataKind::Scalar(Sc
 /// Complete domain fixture manifest. Stateless routes are internal codec
 /// probes and are intentionally excluded from the candidate contract; only
 /// stateful Produto CRUD operations are published as candidate operations.
-pub(crate) const DOMAIN_ROUTES: [DomainManifestRoute<'static>; 9] = [
+pub(crate) const DOMAIN_ROUTES: [DomainManifestRoute<'static>; 10] = [
     DomainManifestRoute {
         path: "/produto",
         caller: "estoque",
@@ -85,6 +106,15 @@ pub(crate) const DOMAIN_ROUTES: [DomainManifestRoute<'static>; 9] = [
         root: "verificar",
         parameters: &[PRODUCT_VALUE],
         result: ReturnSpec::Value(RESULT_PRODUCT),
+        operation: DomainOperation::Stateless,
+    },
+    DomainManifestRoute {
+        path: "/pedido",
+        caller: "estoque",
+        target: "estoque",
+        root: "pedido",
+        parameters: &[ORDER_VALUE],
+        result: ReturnSpec::Value(ORDER_VALUE),
         operation: DomainOperation::Stateless,
     },
     DomainManifestRoute {
@@ -202,6 +232,70 @@ fn kind_schema(kind: KindSpec<'_>) -> Value {
     }
 }
 
+fn field_schema(field: FieldSpec<'_>) -> Value {
+    match field {
+        FieldSpec::Data(kind) => data_schema(kind),
+        FieldSpec::Model(model) => {
+            json!({"$ref": format!("#/components/schemas/{}", component_name(model))})
+        }
+        FieldSpec::ModelList(model) => json!({
+            "type": "array",
+            "items": {"$ref": format!("#/components/schemas/{}", component_name(model))}
+        }),
+        FieldSpec::Optional(payload) => {
+            json!({"anyOf": [field_schema(*payload), {"type": "null"}]})
+        }
+    }
+}
+
+fn collect_field_models<'a>(field: FieldSpec<'a>, models: &mut Vec<ModelSpec<'a>>) {
+    match field {
+        FieldSpec::Data(_) => {}
+        FieldSpec::Model(model) | FieldSpec::ModelList(model) => collect_model(model, models),
+        FieldSpec::Optional(payload) => collect_field_models(*payload, models),
+    }
+}
+
+fn collect_model<'a>(model: ModelSpec<'a>, models: &mut Vec<ModelSpec<'a>>) {
+    if models.iter().any(|known| known.name == model.name) {
+        return;
+    }
+    models.push(model);
+    for (_, field) in model.fields {
+        collect_field_models(*field, models);
+    }
+}
+
+fn collect_atom_models<'a>(atom: AtomSpec<'a>, models: &mut Vec<ModelSpec<'a>>) {
+    match atom {
+        AtomSpec::Data(_) => {}
+        AtomSpec::Model(model) | AtomSpec::ModelList(model) => collect_model(model, models),
+    }
+}
+
+fn collect_kind_models<'a>(kind: KindSpec<'a>, models: &mut Vec<ModelSpec<'a>>) {
+    match kind {
+        KindSpec::Atom(atom) | KindSpec::Optional(atom) => collect_atom_models(atom, models),
+        KindSpec::Result { success, failure } => {
+            collect_atom_models(success, models);
+            collect_atom_models(failure, models);
+        }
+    }
+}
+
+fn candidate_models() -> Vec<ModelSpec<'static>> {
+    let mut models = Vec::new();
+    for route in candidate_routes() {
+        for parameter in wire_parameters(route) {
+            collect_kind_models(*parameter, &mut models);
+        }
+        if let ReturnSpec::Value(kind) = route.result {
+            collect_kind_models(kind, &mut models);
+        }
+    }
+    models
+}
+
 fn model_schema(model: ModelSpec<'_>) -> Value {
     let required: Vec<Value> = model
         .fields
@@ -210,7 +304,7 @@ fn model_schema(model: ModelSpec<'_>) -> Value {
         .collect();
     let mut properties = Map::new();
     for (name, kind) in model.fields {
-        properties.insert((*name).to_owned(), data_schema(*kind));
+        properties.insert((*name).to_owned(), field_schema(*kind));
     }
     json!({
         "type": "object",
@@ -399,10 +493,38 @@ pub fn candidate_openapi_json() -> String {
         );
     }
 
+    let mut schemas = Map::new();
+    for model in candidate_models() {
+        schemas.insert(component_name(model).to_owned(), model_schema(model));
+    }
+    schemas.insert("ProdutoList".to_owned(), kind_schema(CATALOG));
+    schemas.insert("ProdutoListResult".to_owned(), kind_schema(RESULT_LIST));
+    schemas.insert(
+        "Health".to_owned(),
+        json!({
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["status"],
+            "properties": {
+                "status": {"type": "string", "const": "ok"}
+            }
+        }),
+    );
     let transport_codes: Vec<Value> = TRANSPORT_ERRORS
         .iter()
         .map(|(code, _)| Value::String((*code).to_owned()))
         .collect();
+    schemas.insert(
+        "TransportError".to_owned(),
+        json!({
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["error"],
+            "properties": {
+                "error": {"type": "string", "enum": transport_codes}
+            }
+        }),
+    );
     let document = json!({
         "openapi": "3.1.0",
         "info": {
@@ -426,27 +548,7 @@ pub fn candidate_openapi_json() -> String {
         }],
         "paths": paths,
         "components": {
-            "schemas": {
-                "Produto": model_schema(PRODUCT),
-                "ProdutoList": kind_schema(CATALOG),
-                "ProdutoListResult": kind_schema(RESULT_LIST),
-                "Health": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": ["status"],
-                    "properties": {
-                        "status": {"type": "string", "const": "ok"}
-                    }
-                },
-                "TransportError": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": ["error"],
-                    "properties": {
-                        "error": {"type": "string", "enum": transport_codes}
-                    }
-                }
-            }
+            "schemas": Value::Object(schemas)
         }
     });
     let mut rendered = serde_json::to_string_pretty(&document)
@@ -474,13 +576,36 @@ fn ts_data(kind: DataKind) -> String {
     }
 }
 
-pub fn candidate_typescript_client() -> String {
-    let fields = PRODUCT
-        .fields
+fn ts_field(field: FieldSpec<'_>) -> String {
+    match field {
+        FieldSpec::Data(kind) => ts_data(kind),
+        FieldSpec::Model(model) => component_name(model).to_owned(),
+        FieldSpec::ModelList(model) => format!("{}[]", component_name(model)),
+        FieldSpec::Optional(payload) => format!("{} | null", ts_field(*payload)),
+    }
+}
+
+fn ts_interfaces(models: &[ModelSpec<'_>]) -> String {
+    models
         .iter()
-        .map(|(name, kind)| format!("  {name}: {};", ts_data(*kind)))
+        .map(|model| {
+            let fields = model
+                .fields
+                .iter()
+                .map(|(name, kind)| format!("  {name}: {};", ts_field(*kind)))
+                .collect::<Vec<_>>()
+                .join("\n");
+            format!(
+                "export interface {} {{\n{fields}\n}}",
+                component_name(*model)
+            )
+        })
         .collect::<Vec<_>>()
-        .join("\n");
+        .join("\n\n")
+}
+
+pub fn candidate_typescript_client() -> String {
+    let interfaces = ts_interfaces(&candidate_models());
     let codes = TRANSPORT_ERRORS
         .iter()
         .map(|(code, _)| format!("  | {}", json_string(code)))
@@ -499,9 +624,7 @@ pub fn candidate_typescript_client() -> String {
 // Candidate and unstable F6d.4 contract: {version} ({id}).
 // Local loopback RPC only. This is not a stable public API or npm package.
 
-export interface Produto {{
-{fields}
-}}
+{interfaces}
 
 export type Result<T> = {{ ok: T }} | {{ fail: string }};
 export type ProdutoListResult = Result<Produto[]>;
@@ -636,11 +759,46 @@ export class ProdutoClient {{
 "#,
         version = CANDIDATE_CONTRACT_VERSION,
         id = CANDIDATE_CONTRACT_ID,
-        fields = fields,
+        interfaces = interfaces,
         codes = codes,
         criar = route_path("criar"),
         listar = route_path("listar"),
         atualizar = route_path("atualizar"),
         excluir = route_path("excluir"),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn composite_field_specs_generate_openapi_and_typescript() {
+        let schema = model_schema(ORDER);
+        assert_eq!(
+            schema["properties"]["cliente"]["$ref"],
+            "#/components/schemas/Cliente"
+        );
+        assert_eq!(
+            schema["properties"]["itens"]["items"]["$ref"],
+            "#/components/schemas/Produto"
+        );
+        assert_eq!(
+            schema["properties"]["observacao"]["anyOf"][1]["type"],
+            "null"
+        );
+        assert_eq!(
+            schema["properties"]["principal"]["anyOf"][0]["$ref"],
+            "#/components/schemas/Produto"
+        );
+        let mut models = Vec::new();
+        collect_model(ORDER, &mut models);
+        let interfaces = ts_interfaces(&models);
+        assert!(interfaces.contains("export interface Pedido"));
+        assert!(interfaces.contains("cliente: Cliente;"));
+        assert!(interfaces.contains("itens: Produto[];"));
+        assert!(interfaces.contains("observacao: string | null;"));
+        assert!(interfaces.contains("principal: Produto | null;"));
+        assert!(interfaces.contains("brindes: Produto[] | null;"));
+    }
 }

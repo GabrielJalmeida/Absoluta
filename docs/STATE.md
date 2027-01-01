@@ -1,5 +1,7 @@
 # ABSOLUTA — Estado de desenvolvimento
 
+**Checkpoint F6d.6c2 (31/12/2026):** [domínio e codec JSON de valores compostos](backend/F6D_6C2_COMPOSITE_DOMAIN_CODEC.md): `Pedido` composto atravessa export de domínio e JSON estrito aninhado, com identidade nominal por registry também aninhada, orçamento/ledger contando texto e listas internos e probe stateless `/pedido` fora do candidato. Manifesto/OpenAPI/cliente sabem gerar campo composto; candidato continua só CRUD `Produto` instável. Erro nominal em `result` segue como próxima subfatia C. F6d continua aberta; site da documentação intocado.
+
 **Checkpoint F6d.6c1 (31/12/2026):** [campos compostos finitos](backend/F6D_6C1_COMPOSITE_FIELDS.md): autor aprovou campo model, `list` de model, optional de escalar/model/lista e leitura encadeada somente leitura, sem recursão, sem `optional optional`, sem `list list`, sem `result` em campo e sem construção parentizada. Cópia profunda sem aliasing e ledger preservados. Backend/codec/contrato composto e erro nominal em `result` seguem em subfatias da decisão C. F6d continua aberta; site da documentação intocado.
 
 **Checkpoint F6d.6b (31/12/2026):** [cópia e reatribuição por valor](backend/F6D_6B_VALUE_COPY_REASSIGNMENT.md): autor aprovou `Produto copia = caderno`, `list Produto outra_lista = produtos` e reatribuição do valor inteiro sem aliasing e sem `.copy()`. Tipo nominal exato, campos imutáveis, parâmetro local, variável de iteração somente leitura, igualdade estrutural fora e custo no ledger. F6d continua aberta; site da documentação intocado.
