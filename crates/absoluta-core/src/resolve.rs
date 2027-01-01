@@ -563,10 +563,11 @@ pub(crate) fn resolve_linked_modules(
                     }
                 }
                 LoweredStmtKind::Model(_) => {}
+                _ if module == 0 => {}
                 _ => {
                     return Err(Diagnostic::error(
                         DiagnosticCode::UnexpectedSyntax,
-                        "linked module may contain only declarations",
+                        "imported module may contain only declarations",
                         Some(statement.span),
                     ));
                 }
@@ -642,31 +643,56 @@ pub(crate) fn resolve_linked_modules(
     }
     let mut functions = Vec::with_capacity(function_count);
     let mut graph = Vec::with_capacity(function_count);
+    let mut root_statements = Vec::new();
+    let mut root_slot_count = 0;
     for (module, entry) in modules.into_iter().enumerate() {
+        let mut root_resolver = (module == 0).then(|| {
+            let mut resolver = Resolver::new(&names[module], &models, false);
+            resolver.model_names = Some(&model_names[module]);
+            resolver.function_returns = function_returns.clone();
+            resolver
+        });
         for statement in entry.program.statements {
-            if let LoweredStmtKind::Function(function) | LoweredStmtKind::PublicFunction(function) =
-                statement.kind
-            {
-                let id = names[module][&function.name];
-                let (mut function, calls) = resolve_function(
-                    *function,
-                    id,
-                    statement.span,
-                    &names[module],
-                    &models,
-                    Some(&model_names[module]),
-                    &function_returns,
-                )?;
-                function.name = format!("{}.{}", entry.name, function.name);
-                functions.push(function);
-                graph.push(calls);
+            match statement.kind {
+                LoweredStmtKind::Function(function) | LoweredStmtKind::PublicFunction(function) => {
+                    let id = names[module][&function.name];
+                    let (mut function, calls) = resolve_function(
+                        *function,
+                        id,
+                        statement.span,
+                        &names[module],
+                        &models,
+                        Some(&model_names[module]),
+                        &function_returns,
+                    )?;
+                    function.name = format!("{}.{}", entry.name, function.name);
+                    functions.push(function);
+                    graph.push(calls);
+                }
+                LoweredStmtKind::Model(_) => {}
+                kind => {
+                    let resolver = root_resolver.as_mut().ok_or_else(|| {
+                        Diagnostic::error(
+                            DiagnosticCode::UnexpectedSyntax,
+                            "imported module may contain only declarations",
+                            Some(statement.span),
+                        )
+                    })?;
+                    root_statements.push(resolver.statement(LoweredStmt {
+                        kind,
+                        span: statement.span,
+                    })?);
+                }
             }
+        }
+        if let Some(resolver) = root_resolver {
+            root_slot_count = resolver.slot_count;
         }
     }
     let function_order = dependency_order(&functions, &graph)?;
     Ok(ResolvedProgram {
-        statements: Vec::new(),
-        slot_count: 0,
+        statements: root_statements,
+        slot_count: root_slot_count,
         functions,
         function_order,
         models,

@@ -51,6 +51,10 @@ fn check(path: &Path) -> Output {
     cli(&[Path::new("check"), path])
 }
 
+fn run(path: &Path) -> Output {
+    cli(&[Path::new("run"), path])
+}
+
 fn write_valid_project(dir: &TempDir) -> PathBuf {
     dir.write(
         "estoque.abs",
@@ -103,11 +107,47 @@ fn check_loads_contained_sibling_modules_and_adapter_invokes_export() {
 }
 
 #[test]
-fn versioned_multi_file_example_checks() {
+fn versioned_multi_file_example_checks_and_runs_root_top_level() {
     let app = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/projects/modulos/app.abs");
     let output = check(&app);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "Check OK");
+    let output = run(&app);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "12");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn run_executes_only_root_top_level_and_check_does_not_execute() {
+    let dir = TempDir::new();
+    dir.write(
+        "estoque.abs",
+        "pub fn total() -> int:\r\n    40\r\n\r\nfn interna() -> int:\r\n    2\r\n",
+    );
+    let app = dir.write("app.abs", "use estoque\r\nshow estoque.total() + 2\r\n");
+    let output = check(&app);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "Check OK");
+    let output = run(&app);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "42");
+
+    // Private imported functions stay private from the root top level.
+    let private = dir.write("app.abs", "use estoque\nshow estoque.interna()\n");
+    let output = run(&private);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(output.stdout.is_empty());
+
+    // An explicit policy without console write denies the effect before
+    // any root statement executes.
+    let app = dir.write("app.abs", "use estoque\nshow estoque.total()\n");
+    let policy = dir.write("policy.toml", "policy_version = 1\n");
+    let output = cli(&[Path::new("run"), &app, Path::new("--policy"), &policy]);
+    assert_eq!(output.status.code(), Some(4), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    let output = cli(&[Path::new("check"), &app, Path::new("--policy"), &policy]);
+    assert_eq!(output.status.code(), Some(4), "{output:?}");
 }
 
 #[test]
@@ -156,10 +196,19 @@ fn missing_cycle_private_top_level_and_subdirectory_imports_are_rejected() {
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     assert!(String::from_utf8_lossy(&output.stderr).contains("cycle"));
 
+    // Root top level is valid; imported top level is not, and importing
+    // never executes the imported module.
     dir.write("estoque.abs", "pub fn total() -> int:\n    1\n");
     let top_level = dir.write("app.abs", "use estoque\nshow estoque.total()\n");
     let output = check(&top_level);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    dir.write(
+        "estoque.abs",
+        "pub fn total() -> int:\n    1\n\nshow total()\n",
+    );
+    let output = run(&top_level);
     assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
     assert!(
         String::from_utf8_lossy(&output.stderr).contains("only declarations"),
         "{output:?}"

@@ -176,11 +176,15 @@ fn source_and_name_collisions_and_paths_are_rejected() {
 #[test]
 fn imports_never_run_top_level_or_admit_effectful_exports() {
     let top = source(1, "show 1");
+    let app = source(4, "use b\nshow b.f()");
+    let imported_top = source(5, "pub fn f() -> int:\n    1\n\nshow f()");
     let effect = source(2, "pub fn f():\n    show 1");
     let valid = source(3, "pub fn f() -> int:\n    1");
+    // Root top level is the program; imported top level is rejected.
+    assert!(ModuleProject::load(&[module("a", &top, &[])]).is_ok());
     assert!(matches!(
-        ModuleProject::load(&[module("a", &top, &[])]),
-        Err(ProjectError::ExecutableTopLevel { .. })
+        ModuleProject::load(&[module("a", &app, &[]), module("b", &imported_top, &[])]),
+        Err(ProjectError::ExecutableTopLevel { module: 1 })
     ));
     assert!(matches!(
         ModuleProject::load(&[module("a", &effect, &["f"])]),

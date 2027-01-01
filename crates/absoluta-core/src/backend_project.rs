@@ -232,6 +232,10 @@ impl ModuleProject {
                     StmtKind::Function(_) | StmtKind::PublicFunction(_) | StmtKind::Model(_) => {
                         declarations.push(statement);
                     }
+                    // Decision D: only the root module (index 0) may carry
+                    // executable top-level statements. Importing a module
+                    // never executes it.
+                    _ if module == 0 => declarations.push(statement),
                     _ => return Err(ProjectError::ExecutableTopLevel { module }),
                 }
             }
@@ -304,6 +308,13 @@ impl ModuleProject {
                 .map_err(|error| ProjectError::InvalidExport { module, error })?;
         }
         Ok(Self { modules, program })
+    }
+
+    /// Checked program whose statements are exactly the root module top
+    /// level. Imported modules contribute declarations only. The caller
+    /// still owes effect analysis and capability preflight before running.
+    pub fn program(&self) -> &CheckedProgram {
+        &self.program
     }
 
     fn index(&self, name: &str) -> Result<usize, ProjectError> {
