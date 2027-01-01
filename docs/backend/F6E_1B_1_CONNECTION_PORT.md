@@ -24,6 +24,10 @@ Estado: implementação experimental em revisão; não equivale a adapter de arm
 
 A CI executa testes sintéticos debug/release em Linux e Windows, testes reais Linux somente. Não alegar teste real Windows, recuperação de falha do SO na coleta, integração de domínio, pool reutilizável, segurança de produção, operação de escrita cancelável ou sucesso de gate até os resultados do SHA final.
 
+## Evidência preliminar executada (não é o gate do SHA final)
+
+Run [53093823167](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53093823167), SHA de draft c315fb28e9d58f828e00beb6a47f20c10e7b60df, job Linux 164411207957: build e Clippy aprovados após rustfmt; 5/5 falhas sintéticas debug e 5/5 release; 6/6 regressões reais debug e 6/6 release; 1/1 novo teste de prontidão/autenticação real em cada perfil. Docker PostgreSQL 18.7 descartável removido. Os quatro arquivos Rust foram capturados, validados por SHA-256 e conferidos no branch final; a etapa temporária de formatação automática foi removida em favor de `cargo fmt --all -- --check`. Aguardando validação do head definitivo (inclusive Windows e auditoria) antes de qualquer merge.
+
 ## Continuidade
 
 F6e.1b ainda depende da confirmação dos gates, contrato da fronteira de integração com o host de domínio, gestão global de capacidade/shutdown e revisão de comportamento em Windows real. F6e.1c (migrações versionadas) e seguintes não iniciadas. Não promover a dependência até revisão; não alterar sintaxe sem homologação.
