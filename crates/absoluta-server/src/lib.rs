@@ -13,6 +13,9 @@ pub mod postgres_probe;
 #[cfg(feature = "local-http")]
 pub mod http;
 
+#[cfg(feature = "local-http")]
+pub mod local_security;
+
 use std::time::Instant;
 
 use absoluta_core::backend_codec::{CodecError, CodecLimits, decode_arguments, encode_return};
