@@ -94,6 +94,12 @@ impl PipeSession {
 }
 
 impl ConnectionPort {
+    /// Share the supervisor's ceiling with cooperative domain work before
+    /// opening the child, so callbacks never receive a renewed budget.
+    pub fn transaction_deadline(deadline: Instant) -> Instant {
+        deadline.min(Instant::now() + MAX_OPERATION)
+    }
+
     /// Open the fixed scope, transform its locked snapshot, verify the exact
     /// staged readback, and authorize COMMIT only at the last host checkpoint.
     /// Returning None from transition or false from authorize requests rollback.
@@ -104,14 +110,14 @@ impl ConnectionPort {
         request: TransactionRequest<'_>,
         cancelled: impl Fn() -> bool,
         transition: impl FnOnce(Vec<ProductRow>) -> Option<Vec<ProductRow>>,
-        authorize: impl FnOnce(&[ProductRow]) -> bool,
+        authorize: impl FnOnce(Vec<ProductRow>) -> bool,
     ) -> TransactionResult {
         if self.occupied() {
             return TransactionResult::NotCommitted(TransactionFailure::Connection(
                 CheckOutcome::CleanupUnconfirmed,
             ));
         }
-        let deadline = request.deadline.min(Instant::now() + MAX_OPERATION);
+        let deadline = Self::transaction_deadline(request.deadline);
         if let Some(reason) = stop_reason(deadline, &cancelled) {
             return TransactionResult::NotCommitted(TransactionFailure::Connection(reason));
         }
@@ -221,7 +227,7 @@ impl ConnectionPort {
                     if worker_status.is_some() {
                         break Err(worker_failed());
                     }
-                    let approved = check(&rows);
+                    let approved = check(rows);
                     if let Some(reason) = stop_reason(deadline, &cancelled) {
                         break Err(TransactionFailure::Connection(reason));
                     }
