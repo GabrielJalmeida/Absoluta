@@ -74,8 +74,10 @@ jobs:
           set -euo pipefail
           admin_password=$(openssl rand -hex 24)
           app_password=$(openssl rand -hex 24)
+          migration_password=$(openssl rand -hex 24)
           echo "::add-mask::$admin_password"
           echo "::add-mask::$app_password"
+          echo "::add-mask::$migration_password"
           export POSTGRES_PASSWORD="$admin_password"
           container="abs-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           image=postgres@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
@@ -90,12 +92,74 @@ jobs:
           done
           docker exec "$container" pg_isready -h 127.0.0.1 -U abs_probe_admin -d abs_probe
           docker exec -i "$container" psql -X -U abs_probe_admin -d abs_probe \
-            --set=ON_ERROR_STOP=1 --set=app_password="$app_password" < tooling/postgres-poc/setup.sql
+            --set=ON_ERROR_STOP=1 --set=app_password="$app_password" --set=migration_password="$migration_password" < tooling/postgres-poc/setup.sql
           mapping=$(docker port "$container" 5432/tcp)
           [[ "$mapping" =~ ^127\.0\.0\.1:([0-9]+)$ ]]
+          port=${BASH_REMATCH[1]}
+          export ABS_PG_MIGRATE_ENABLE=disposable-v1
+          export ABS_PG_MIGRATE_PORT="$port"
+          export ABS_PG_MIGRATE_PASSWORD="$migration_password"
+          export ABS_PG_PROBE_ENABLE=disposable-v1
+          export ABS_PG_PROBE_PORT="$port"
+          export ABS_PG_PROBE_PASSWORD="$app_password"
+          cargo build --manifest-path tooling/postgres-poc/Cargo.toml --locked --offline --bin abs-pg-migrate
+          cargo build --manifest-path tooling/postgres-poc/Cargo.toml --release --locked --offline --bin abs-pg-migrate
+          migrate_debug="$GITHUB_WORKSPACE/tooling/postgres-poc/target/debug/abs-pg-migrate"
+          migrate_release="$GITHUB_WORKSPACE/tooling/postgres-poc/target/release/abs-pg-migrate"
+
+          # Deliberately fail late in static DDL: the application role is absent
+          # only for this disposable test. All DDL preceding GRANT must roll back.
+          docker exec "$container" psql -X -U abs_probe_admin -d abs_probe -v ON_ERROR_STOP=1 \
+            -c 'ALTER ROLE abs_probe_app RENAME TO abs_probe_app_blocked'
+          if failed=$(timeout 20s "$migrate_debug" 2>&1); then
+            echo "migration unexpectedly succeeded without application role"
+            exit 1
+          else
+            code=$?
+            [[ "$code" == 1 && "$failed" == "migration: ExecutionFailed" ]]
+          fi
+          [[ "$(docker exec "$container" psql -X -U abs_probe_admin -d abs_probe -Atc "SELECT to_regnamespace('abs_probe') IS NULL")" == t ]]
+          echo "Atomic DDL failure: no namespace survived"
+          docker exec -i "$container" psql -X -U abs_probe_admin -d abs_probe -v ON_ERROR_STOP=1 --set=app_password="$app_password" <<'SQL'
+          ALTER ROLE abs_probe_app_blocked RENAME TO abs_probe_app;
+          ALTER ROLE abs_probe_app PASSWORD :'app_password';
+          SQL
+
+          # A legacy/incomplete namespace is incompatible; never adopt or repair.
+          docker exec -i "$container" psql -X -U abs_probe_admin -d abs_probe -v ON_ERROR_STOP=1 <<'SQL'
+          SET ROLE abs_probe_migrator;
+          CREATE SCHEMA abs_probe;
+          CREATE TABLE abs_probe.fixture_marker (version integer PRIMARY KEY);
+          INSERT INTO abs_probe.fixture_marker VALUES (1);
+          SQL
+          if failed=$(timeout 20s "$migrate_debug" 2>&1); then
+            echo "legacy unversioned schema unexpectedly accepted"
+            exit 1
+          else
+            code=$?
+            [[ "$code" == 1 && "$failed" == "migration: SchemaRejected" ]]
+          fi
+          [[ "$(docker exec "$container" psql -X -U abs_probe_admin -d abs_probe -Atc "SELECT version FROM abs_probe.fixture_marker")" == 1 ]]
+          [[ "$(docker exec "$container" psql -X -U abs_probe_admin -d abs_probe -Atc "SELECT to_regclass('abs_probe.item') IS NULL")" == t ]]
+          docker exec -i "$container" psql -X -U abs_probe_admin -d abs_probe -v ON_ERROR_STOP=1 <<'SQL'
+          SET ROLE abs_probe_migrator;
+          DROP TABLE abs_probe.fixture_marker;
+          DROP SCHEMA abs_probe;
+          SQL
+
+          echo "Legacy namespace rejected without repair"
+          [[ "$(timeout 20s "$migrate_debug")" == Applied ]]
+          [[ "$(timeout 20s "$migrate_debug")" == AlreadyCurrent ]]
+          [[ "$(timeout 20s "$migrate_release")" == AlreadyCurrent ]]
+          echo "Migration 0001 applied and verified no-op on repeat (debug/release)"
+          cargo test --manifest-path tooling/postgres-poc/Cargo.toml --locked --offline --test migrations -- --ignored --test-threads=1
+          cargo test --manifest-path tooling/postgres-poc/Cargo.toml --release --locked --offline --test migrations -- --ignored --test-threads=1
+
+          # Migration credentials remain scoped to this step. Only the ordinary
+          # application fixture environment reaches subsequent regression steps.
           {
             echo 'ABS_PG_PROBE_ENABLE=disposable-v1'
-            echo "ABS_PG_PROBE_PORT=${BASH_REMATCH[1]}"
+            echo "ABS_PG_PROBE_PORT=$port"
             echo "ABS_PG_PROBE_PASSWORD=$app_password"
           } >> "$GITHUB_ENV"
       - name: Real PostgreSQL tests (debug and release)

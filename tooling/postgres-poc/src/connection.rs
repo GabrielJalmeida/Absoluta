@@ -1,6 +1,7 @@
 //! Isolated driver worker; the supervisor and status protocol are shared
 //! with the experimental host without moving the PostgreSQL driver into it.
 
+use crate::schema::{SchemaError, verify_application};
 use absoluta_postgres_port::{INVALID, REJECTED, UNAVAILABLE};
 use postgres::{Client, Config, NoTls};
 use std::time::Duration;
@@ -39,25 +40,9 @@ fn readiness(config: &FixtureConfig, scope: FixtureScope) -> Result<(), u8> {
         .application_name("absoluta-postgres-connection-poc")
         .connect(NoTls)
         .map_err(|_| UNAVAILABLE)?;
-    db.batch_execute("SET statement_timeout='1500ms'; SET lock_timeout='200ms'; SET idle_in_transaction_session_timeout='5s'; SET transaction_timeout='8s';").map_err(|_| UNAVAILABLE)?;
-    let role = db.query_one("SELECT current_database()='abs_probe' AND current_user='abs_probe_app' AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreatedb AND NOT rolcreaterole FROM pg_roles WHERE rolname=current_user", &[]).map_err(|_| REJECTED)?;
-    if !role.try_get::<_, bool>(0).map_err(|_| REJECTED)? {
-        return Err(REJECTED);
-    }
-    let marker = db
-        .query_one("SELECT version FROM abs_probe.fixture_marker", &[])
-        .map_err(|_| REJECTED)?;
-    if marker.try_get::<_, i32>(0).map_err(|_| REJECTED)? != 1 {
-        return Err(REJECTED);
-    }
-    let found = db
-        .query_opt("SELECT id FROM abs_probe.scope WHERE id=$1", &[&scope.id()])
-        .map_err(|_| REJECTED)?;
-    let Some(row) = found else {
-        return Err(REJECTED);
-    };
-    if row.try_get::<_, i64>(0).map_err(|_| REJECTED)? != scope.id() {
-        return Err(REJECTED);
-    }
+    verify_application(&mut db, scope).map_err(|error| match error {
+        SchemaError::Rejected => REJECTED,
+        SchemaError::Busy | SchemaError::Unavailable => UNAVAILABLE,
+    })?;
     db.close().map_err(|_| UNAVAILABLE)
 }

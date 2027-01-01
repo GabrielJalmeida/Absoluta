@@ -2,3 +2,5 @@
 //! No SQL, network or database capability is exposed to `.abs`.
 
 pub mod connection;
+pub mod migration;
+pub mod schema;
