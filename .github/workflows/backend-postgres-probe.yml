@@ -40,14 +40,7 @@ jobs:
           cargo --version
           rustup component add rustfmt clippy
           cargo fetch --locked
-          cargo fmt --all
-          python3 - <<'PY'
-          import base64, gzip, hashlib
-          from pathlib import Path
-          for name in ["src/connection.rs","src/bin/abs-pg-wire-test-worker.rs","tests/snapshot_transport.rs","tests/live.rs"]:
-              data = Path(name).read_bytes()
-              print("ABS_FMT_OUT", name, hashlib.sha256(data).hexdigest(), base64.b64encode(gzip.compress(data)).decode())
-          PY
+          cargo fmt --all -- --check
           cargo clippy --all-targets --locked --offline -- -D warnings
           cargo test --locked --offline --no-run
       - name: Host connection fault tests (debug and release)
@@ -64,14 +57,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo fetch --locked
-          cargo fmt --all
-          python3 - <<'PY'
-          import base64, gzip, hashlib
-          from pathlib import Path
-          for name in ["crates/absoluta-postgres-port/src/lib.rs","crates/absoluta-postgres-port/src/snapshot_wire.rs","crates/absoluta-server/src/postgres_probe.rs","crates/absoluta-server/src/postgres_probe/tests.rs"]:
-              data = Path(name).read_bytes()
-              print("ABS_FMT_OUT", name, hashlib.sha256(data).hexdigest(), base64.b64encode(gzip.compress(data)).decode())
-          PY
+          cargo fmt --all -- --check
           cargo clippy -p absoluta-server --features local-postgres-probe --all-targets --locked --offline -- -D warnings
           cargo clippy -p absoluta-postgres-port --all-targets --locked --offline -- -D warnings
           cargo test -p absoluta-postgres-port --lib --locked --offline
@@ -250,7 +236,7 @@ jobs:
           cargo --version
           rustup component add rustfmt clippy
           cargo fetch --locked
-          cargo fmt --all
+          cargo fmt --all -- --check
           cargo clippy --all-targets --locked --offline -- -D warnings
           cargo test --locked --offline --no-run
           cargo test --release --locked --offline --no-run
@@ -265,7 +251,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo fetch --locked
-          cargo fmt --all
+          cargo fmt --all -- --check
           cargo clippy -p absoluta-server --features local-postgres-probe --all-targets --locked --offline -- -D warnings
           cargo clippy -p absoluta-postgres-port --all-targets --locked --offline -- -D warnings
           cargo test -p absoluta-postgres-port --lib --locked --offline
