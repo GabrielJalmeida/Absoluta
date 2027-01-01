@@ -171,6 +171,38 @@ jobs:
           cargo test --manifest-path tooling/postgres-poc/Cargo.toml --locked --offline --test migrations -- --ignored --test-threads=1
           cargo test --manifest-path tooling/postgres-poc/Cargo.toml --release --locked --offline --test migrations -- --ignored --test-threads=1
 
+          # Separate reservation proof, not an upgrade to abs_probe migration 0001.
+          cargo build --manifest-path tooling/postgres-poc/Cargo.toml --locked --offline --bin abs-pg-reservation-migrate
+          cargo build --manifest-path tooling/postgres-poc/Cargo.toml --release --locked --offline --bin abs-pg-reservation-migrate
+          reservation_debug="$GITHUB_WORKSPACE/tooling/postgres-poc/target/debug/abs-pg-reservation-migrate"
+          reservation_release="$GITHUB_WORKSPACE/tooling/postgres-poc/target/release/abs-pg-reservation-migrate"
+          docker exec -i "$container" psql -X -U abs_probe_admin -d abs_probe -v ON_ERROR_STOP=1 <<'SQL'
+          SET ROLE abs_probe_migrator;
+          CREATE SCHEMA abs_probe_reservation;
+          CREATE TABLE abs_probe_reservation.fixture_marker (version integer PRIMARY KEY);
+          INSERT INTO abs_probe_reservation.fixture_marker VALUES (9);
+          SQL
+          if failed=$(timeout 20s "$reservation_debug" 2>&1); then
+            echo "unknown reservation namespace unexpectedly adopted"
+            exit 1
+          else
+            code=$?
+            [[ "$code" == 1 && "$failed" == "reservation migration: SchemaRejected" ]]
+          fi
+          [[ "$(docker exec "$container" psql -X -U abs_probe_admin -d abs_probe -Atc 'SELECT version FROM abs_probe_reservation.fixture_marker')" == 9 ]]
+          [[ "$(docker exec "$container" psql -X -U abs_probe_admin -d abs_probe -Atc "SELECT to_regclass('abs_probe_reservation.hold') IS NULL")" == t ]]
+          docker exec -i "$container" psql -X -U abs_probe_admin -d abs_probe -v ON_ERROR_STOP=1 <<'SQL'
+          SET ROLE abs_probe_migrator;
+          DROP TABLE abs_probe_reservation.fixture_marker;
+          DROP SCHEMA abs_probe_reservation;
+          SQL
+          [[ "$(timeout 20s "$reservation_debug")" == Applied ]]
+          [[ "$(timeout 20s "$reservation_debug")" == AlreadyCurrent ]]
+          [[ "$(timeout 20s "$reservation_release")" == AlreadyCurrent ]]
+          echo "Separate versioned reservation schema applied; verified no-op in debug/release"
+          cargo test --manifest-path tooling/postgres-poc/Cargo.toml --locked --offline --test reservation_schema -- --ignored --test-threads=1
+          cargo test --manifest-path tooling/postgres-poc/Cargo.toml --release --locked --offline --test reservation_schema -- --ignored --test-threads=1
+
           # Migration credentials remain scoped to this step. Only the ordinary
           # application fixture environment reaches subsequent regression steps.
           {

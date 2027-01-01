@@ -3,7 +3,7 @@
 -- (policy role OIDs would be included if a policy were added; no policies now).
 WITH namespace AS (
     SELECT oid, nspname, nspowner, nspacl
-    FROM pg_catalog.pg_namespace WHERE nspname = 'abs_probe'
+    FROM pg_catalog.pg_namespace WHERE nspname::text = $1
 ), relations AS (
     SELECT c.* FROM pg_catalog.pg_class c JOIN namespace n ON n.oid = c.relnamespace
 ), parts AS (

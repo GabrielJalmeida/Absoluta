@@ -52,7 +52,14 @@ pub(crate) fn check_embedded_digest(db: &mut impl GenericClient) -> Result<(), S
 }
 
 pub(crate) fn fingerprint(db: &mut impl GenericClient) -> Result<String, SchemaError> {
-    db.query_one(FINGERPRINT_SQL, &[])
+    fingerprint_namespace(db, "abs_probe")
+}
+
+pub(crate) fn fingerprint_namespace(
+    db: &mut impl GenericClient,
+    namespace: &str,
+) -> Result<String, SchemaError> {
+    db.query_one(FINGERPRINT_SQL, &[&namespace])
         .and_then(|row| row.try_get(0))
         .map_err(|_| SchemaError::Rejected)
 }
