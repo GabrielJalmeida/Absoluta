@@ -433,6 +433,18 @@ impl Graph {
                 self.require(model, MODEL, span, "invalid model projection")?;
                 self.variable(domain(projection.ty))
             }
+            ResolvedExprKind::ModelConstruction(construction) => {
+                for field in &construction.fields {
+                    let value = self.expression(&field.value, frame, functions)?;
+                    self.require(
+                        value,
+                        domain(field.ty),
+                        field.value.span,
+                        "model initializer type mismatch",
+                    )?;
+                }
+                self.variable(MODEL)
+            }
             ResolvedExprKind::WrapperAccess(access) => {
                 let slot = frame.slot(access.slot, span)?;
                 self.require(slot, WRAPPER, span, "invalid nominal wrapper inspection")?;

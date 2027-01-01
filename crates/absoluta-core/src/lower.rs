@@ -1,9 +1,9 @@
 use crate::source::Span;
 use crate::syntax::{
-    BinaryOp, ColumnDecl, Expr, ExprKind, ListActionKind, ModelBinding, ModelDecl,
-    ModelFieldAccess, ModelListBinding, ModelValueBinding, NamedArgument, NominalWrapperBinding,
-    Parameter, Program, ScalarType, SignatureAnnotation, Stmt, StmtKind, TextPart, TypeAnnotation,
-    UnaryOp, WrapperBinding,
+    BinaryOp, ColumnDecl, Expr, ExprKind, ListActionKind, ModelBinding, ModelConstruction,
+    ModelDecl, ModelFieldAccess, ModelListBinding, ModelValueBinding, NamedArgument,
+    NominalWrapperBinding, Parameter, Program, ScalarType, SignatureAnnotation, Stmt, StmtKind,
+    TextPart, TypeAnnotation, UnaryOp, WrapperBinding,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -112,6 +112,7 @@ pub enum LoweredExprKind {
     },
     Name(String),
     ModelField(Box<ModelFieldAccess>),
+    ModelConstruction(Box<ModelConstruction<LoweredExpr>>),
 
     Unary {
         op: UnaryOp,
@@ -478,6 +479,21 @@ fn lower_expression(mut expression: Expr) -> LoweredExpr {
 
             ExprKind::Name(name) => LoweredExprKind::Name(name),
             ExprKind::ModelField(access) => LoweredExprKind::ModelField(access),
+            ExprKind::ModelConstruction(construction) => {
+                LoweredExprKind::ModelConstruction(Box::new(ModelConstruction {
+                    model: construction.model,
+                    model_span: construction.model_span,
+                    fields: construction
+                        .fields
+                        .into_iter()
+                        .map(|field| NamedArgument {
+                            name: field.name,
+                            name_span: field.name_span,
+                            value: lower_expression(field.value),
+                        })
+                        .collect(),
+                }))
+            }
 
             ExprKind::Filter {
                 table,

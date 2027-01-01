@@ -896,27 +896,21 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
     /// Evaluate once in source order under the same ledger as scalar/list assignments.
     /// Do not publish any field before all initializer expressions have succeeded.
     #[inline(never)]
-    fn construct_local_model(
+    fn construct_model(
         &mut self,
-        binding: &crate::checker::CheckedModelBinding,
+        model: crate::model_schema::ModelId,
+        fields: &[crate::checker::CheckedModelField],
         span: Span,
         depth: usize,
-    ) -> Result<(), Diagnostic> {
-        if !self
-            .slots
-            .get(binding.slot.index())
-            .is_some_and(Option::is_none)
-        {
-            return Err(internal_error("invalid model slot", span));
-        }
+    ) -> Result<Value, Diagnostic> {
         let mut values = Vec::new();
         values
-            .try_reserve_exact(binding.fields.len())
+            .try_reserve_exact(fields.len())
             .map_err(|_| limit_error("model field allocation failed", Some(span)))?;
         // Unit is only a private, unobservable initialization sentinel.
         // The checked schema contains no Unit fields.
-        values.resize_with(binding.fields.len(), || Value::Unit);
-        for field in &binding.fields {
+        values.resize_with(fields.len(), || Value::Unit);
+        for field in fields {
             self.control.checkpoint(field.name_span)?;
             let value = self.expression(&field.value, depth)?;
             if value.ty() != field.value.ty {
@@ -939,16 +933,29 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
         let schema = self
             .program
             .models()
-            .get(binding.model)
+            .get(model)
             .ok_or_else(|| internal_error("invalid model schema", span))?;
         let value = RuntimeModel::new(schema, values, span)?;
         self.control.checkpoint(span)?;
-        self.store_slot(
-            binding.slot,
-            AssignmentKind::Create,
-            span,
-            Value::Model(Box::new(value)),
-        )
+        Ok(Value::Model(Box::new(value)))
+    }
+
+    #[inline(never)]
+    fn construct_local_model(
+        &mut self,
+        binding: &crate::checker::CheckedModelBinding,
+        span: Span,
+        depth: usize,
+    ) -> Result<(), Diagnostic> {
+        if !self
+            .slots
+            .get(binding.slot.index())
+            .is_some_and(Option::is_none)
+        {
+            return Err(internal_error("invalid model slot", span));
+        }
+        let value = self.construct_model(binding.model, &binding.fields, span, depth)?;
+        self.store_slot(binding.slot, AssignmentKind::Create, span, value)
     }
 
     #[inline(never)]
@@ -1212,6 +1219,9 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
             CheckedExprKind::Index { target, index } => self.read_index(target, index, depth)?,
 
             CheckedExprKind::ModelField(projection) => self.read_model_field(projection, span)?,
+            CheckedExprKind::ModelConstruction(construction) => {
+                self.construct_model(construction.model, &construction.fields, span, depth)?
+            }
             CheckedExprKind::WrapperAccess(access) => self.read_wrapper(access, span)?,
             CheckedExprKind::GuardedSlot(guard) => {
                 let Value::Bool(active) = self.read_slot(guard.flag, span)? else {

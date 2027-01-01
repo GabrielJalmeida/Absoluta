@@ -449,6 +449,11 @@ where
             | CheckedExprKind::GuardedSlot(_)
             | CheckedExprKind::WrapperAccess(_)
             | CheckedExprKind::ModelField(_) => {}
+            CheckedExprKind::ModelConstruction(construction) => {
+                for field in &construction.fields {
+                    self.expression(&field.value, condition)?;
+                }
+            }
             CheckedExprKind::Interpolated(parts) => {
                 for part in parts {
                     if let TextPart::Value(value) = part {

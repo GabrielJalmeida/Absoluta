@@ -243,6 +243,12 @@ pub struct CheckedModelBinding {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub struct CheckedModelConstruction {
+    pub model: crate::model_schema::ModelId,
+    pub fields: Vec<CheckedModelField>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub struct CheckedModelValueBinding {
     pub ty: Type,
     pub slot: SlotId,
@@ -376,6 +382,7 @@ pub enum CheckedExprKind {
     GuardedSlot(Box<crate::resolve::GuardedSlot>),
     WrapperAccess(Box<crate::resolve::WrapperAccess>),
     ModelField(Box<crate::resolve::ModelProjection>),
+    ModelConstruction(Box<CheckedModelConstruction>),
 
     Unary {
         op: UnaryOp,
@@ -1058,21 +1065,21 @@ impl TypeChecker<'_> {
         )))
     }
 
-    #[inline(never)]
-    fn check_model_binding(
-        &mut self,
-        binding: crate::resolve::ResolvedModelBinding,
-    ) -> Result<CheckedStmtKind, Diagnostic> {
+    fn check_model_fields(
+        &self,
+        model: crate::model_schema::ModelId,
+        fields: Vec<crate::resolve::ResolvedModelField>,
+    ) -> Result<Vec<CheckedModelField>, Diagnostic> {
         let schema = self
             .models
-            .get(binding.model)
+            .get(model)
             .ok_or_else(|| internal_error("invalid model schema", None))?;
-        if binding.fields.len() != schema.fields().len() {
+        if fields.len() != schema.fields().len() {
             return Err(internal_error("incomplete model construction", None));
         }
         let mut seen = vec![false; schema.fields().len()];
-        let mut fields = Vec::with_capacity(binding.fields.len());
-        for field in binding.fields {
+        let mut checked = Vec::with_capacity(fields.len());
+        for field in fields {
             let declared = schema
                 .fields()
                 .get(field.position)
@@ -1095,12 +1102,21 @@ impl TypeChecker<'_> {
                     value.span,
                 ));
             }
-            fields.push(CheckedModelField {
+            checked.push(CheckedModelField {
                 position: field.position,
                 name_span: field.name_span,
                 value,
             });
         }
+        Ok(checked)
+    }
+
+    #[inline(never)]
+    fn check_model_binding(
+        &mut self,
+        binding: crate::resolve::ResolvedModelBinding,
+    ) -> Result<CheckedStmtKind, Diagnostic> {
+        let fields = self.check_model_fields(binding.model, binding.fields)?;
         if binding.slot.index() != self.slot_types.len() {
             return Err(internal_error("invalid model slot", None));
         }
@@ -1614,6 +1630,17 @@ impl TypeChecker<'_> {
                 }
                 let ty = projection.ty;
                 (CheckedExprKind::ModelField(projection), ty)
+            }
+            ResolvedExprKind::ModelConstruction(construction) => {
+                let model = construction.model;
+                let fields = self.check_model_fields(model, construction.fields)?;
+                (
+                    CheckedExprKind::ModelConstruction(Box::new(CheckedModelConstruction {
+                        model,
+                        fields,
+                    })),
+                    Type::Model(model),
+                )
             }
             ResolvedExprKind::WrapperAccess(access) => {
                 if self.slot_type(access.slot, span)? != access.kind.ty() {

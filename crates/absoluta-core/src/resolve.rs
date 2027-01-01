@@ -101,6 +101,12 @@ pub struct ResolvedModelBinding {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub struct ResolvedModelConstruction {
+    pub model: ModelId,
+    pub fields: Vec<ResolvedModelField>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub struct ResolvedModelValueBinding {
     pub list: bool,
     pub model: ModelId,
@@ -276,6 +282,7 @@ pub enum ResolvedExprKind {
     GuardedSlot(Box<GuardedSlot>),
     WrapperAccess(Box<WrapperAccess>),
     ModelField(Box<ModelProjection>),
+    ModelConstruction(Box<ResolvedModelConstruction>),
 
     Unary {
         op: UnaryOp,
@@ -1235,39 +1242,25 @@ impl<'a> Resolver<'a> {
         )))
     }
 
-    #[inline(never)]
-    fn resolve_model_binding(
+    fn resolve_model_fields(
         &mut self,
-        binding: ModelBinding<LoweredExpr>,
-    ) -> Result<ResolvedStmtKind, Diagnostic> {
-        self.protect_callable_name(&binding.name, binding.name_span)?;
-        if self.lookup_binding(&binding.name).is_some() {
-            return Err(Diagnostic::error(
-                DiagnosticCode::NameConflict,
-                "model instance name is already bound",
-                Some(binding.name_span),
-            ));
-        }
-        // 'ai' is already the contextual namespace of qualified AI commands.
-        if binding.name == "ai" {
-            return Err(Diagnostic::error(
-                DiagnosticCode::NameConflict,
-                "model instance cannot use the AI command namespace",
-                Some(binding.name_span),
-            ));
-        }
-        let schema = self.find_model(&binding.model).ok_or_else(|| {
+        model: &str,
+        model_span: Span,
+        missing_span: Span,
+        fields: Vec<NamedArgument<LoweredExpr>>,
+    ) -> Result<(ModelId, Vec<ResolvedModelField>), Diagnostic> {
+        let schema = self.find_model(model).ok_or_else(|| {
             Diagnostic::error(
                 DiagnosticCode::UndefinedName,
-                format!("undefined model '{}'", binding.model),
-                Some(binding.model_span),
+                format!("undefined model '{model}'"),
+                Some(model_span),
             )
         })?;
         let id = schema.id();
-        let mut positions = Vec::with_capacity(binding.fields.len());
+        let mut positions = Vec::with_capacity(fields.len());
         let mut seen = vec![false; schema.fields().len()];
         // Check shape before resolving any initializer. Order of evaluation is source order.
-        for field in &binding.fields {
+        for field in &fields {
             let position = schema
                 .fields()
                 .iter()
@@ -1300,20 +1293,50 @@ impl<'a> Resolver<'a> {
                     "missing initializer for field '{}'",
                     schema.fields()[missing].name()
                 ),
-                Some(binding.name_span),
+                Some(missing_span),
             ));
         }
-        let mut fields = Vec::with_capacity(binding.fields.len());
-        for (field, (position, ty)) in binding.fields.into_iter().zip(positions) {
+        let mut resolved = Vec::with_capacity(fields.len());
+        for (field, (position, ty)) in fields.into_iter().zip(positions) {
             // The instance is not visible to any of its own initializers.
             let value = self.expression(field.value)?;
-            fields.push(ResolvedModelField {
+            resolved.push(ResolvedModelField {
                 position,
                 name_span: field.name_span,
                 ty,
                 value,
             });
         }
+        Ok((id, resolved))
+    }
+
+    #[inline(never)]
+    fn resolve_model_binding(
+        &mut self,
+        binding: ModelBinding<LoweredExpr>,
+    ) -> Result<ResolvedStmtKind, Diagnostic> {
+        self.protect_callable_name(&binding.name, binding.name_span)?;
+        if self.lookup_binding(&binding.name).is_some() {
+            return Err(Diagnostic::error(
+                DiagnosticCode::NameConflict,
+                "model instance name is already bound",
+                Some(binding.name_span),
+            ));
+        }
+        // 'ai' is already the contextual namespace of qualified AI commands.
+        if binding.name == "ai" {
+            return Err(Diagnostic::error(
+                DiagnosticCode::NameConflict,
+                "model instance cannot use the AI command namespace",
+                Some(binding.name_span),
+            ));
+        }
+        let (id, fields) = self.resolve_model_fields(
+            &binding.model,
+            binding.model_span,
+            binding.name_span,
+            binding.fields,
+        )?;
         let slot = SlotId(self.slot_count);
         self.slot_count += 1;
         let scope = self.scopes.last_mut().ok_or_else(|| {
@@ -1916,6 +1939,18 @@ impl<'a> Resolver<'a> {
                 ),
 
                 LoweredExprKind::ModelField(access) => self.resolve_model_field(&access)?,
+                LoweredExprKind::ModelConstruction(construction) => {
+                    let (model, fields) = self.resolve_model_fields(
+                        &construction.model,
+                        construction.model_span,
+                        construction.model_span,
+                        construction.fields,
+                    )?;
+                    ResolvedExprKind::ModelConstruction(Box::new(ResolvedModelConstruction {
+                        model,
+                        fields,
+                    }))
+                }
                 LoweredExprKind::Name(name) => {
                     if matches!(
                         self.lookup_binding(&name),
