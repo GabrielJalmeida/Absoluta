@@ -288,7 +288,11 @@ fn named_snapshot_empty_and_tight_budgets() {
     let mut db = connect();
     reset(&mut db);
     let zero = SnapshotLimits::new(0, 0, 0);
-    assert!(read_snapshot(&mut db, FixtureScope::A, zero).unwrap().is_empty());
+    assert!(
+        read_snapshot(&mut db, FixtureScope::A, zero)
+            .unwrap()
+            .is_empty()
+    );
     checked(insert(&mut db, Scope::A, &item(2, 2, "é", 2)));
     checked(insert(&mut db, Scope::A, &item(1, 9, "abc", 3)));
     checked(insert(&mut db, Scope::B, &item(2, 0, "isolated", 4)));
@@ -297,7 +301,10 @@ fn named_snapshot_empty_and_tight_budgets() {
         (SnapshotLimits::new(2, 2, 5), SnapshotError::NameLimit),
         (SnapshotLimits::new(2, 3, 4), SnapshotError::TotalTextLimit),
     ] {
-        assert_eq!(read_snapshot(&mut db, FixtureScope::A, limits), Err(expected));
+        assert_eq!(
+            read_snapshot(&mut db, FixtureScope::A, limits),
+            Err(expected)
+        );
     }
     let rows = read_snapshot(&mut db, FixtureScope::A, SnapshotLimits::new(2, 3, 5)).unwrap();
     assert_eq!(rows.iter().map(|row| row.id).collect::<Vec<_>>(), [2, 1]);
@@ -314,7 +321,11 @@ fn named_snapshot_default_total_budget() {
     let name = "x".repeat(1024 * 1024);
     let mut tx = checked(db.transaction());
     for ordinal in 0..8 {
-        checked(insert(&mut tx, Scope::A, &item(ordinal + 1, ordinal, &name, 0)));
+        checked(insert(
+            &mut tx,
+            Scope::A,
+            &item(ordinal + 1, ordinal, &name, 0),
+        ));
     }
     checked(tx.commit());
     let limit = SnapshotLimits::default();
@@ -322,7 +333,10 @@ fn named_snapshot_default_total_budget() {
     assert_eq!(rows.len(), 8);
     assert!(rows.iter().all(|row| row.name == name));
     checked(insert(&mut db, Scope::A, &item(9, 8, "x", 0)));
-    assert_eq!(read_snapshot(&mut db, FixtureScope::A, limit), Err(SnapshotError::TotalTextLimit));
+    assert_eq!(
+        read_snapshot(&mut db, FixtureScope::A, limit),
+        Err(SnapshotError::TotalTextLimit)
+    );
     assert!(snapshot(&mut db, Scope::B).is_empty());
 }
 
@@ -344,7 +358,10 @@ fn named_snapshot_capacity_and_scope() {
     assert_eq!(rows.len(), 1000);
     assert_eq!(rows.first().unwrap().id, 1);
     assert_eq!(rows.last().unwrap().ordinal, 999);
-    assert_eq!(read_snapshot(&mut db, FixtureScope::A, SnapshotLimits::new(999, 1, 1000)), Err(SnapshotError::RowLimit));
+    assert_eq!(
+        read_snapshot(&mut db, FixtureScope::A, SnapshotLimits::new(999, 1, 1000)),
+        Err(SnapshotError::RowLimit)
+    );
     assert_eq!(snapshot(&mut db, Scope::B), vec![item(1, 0, "B", 1)]);
 }
 
@@ -354,9 +371,24 @@ fn named_snapshot_corrupt_utf8_rejected_and_recovery() {
     let mut db = connect();
     reset(&mut db);
     checked(insert(&mut db, Scope::A, &item(1, 0, "valid", 1)));
-    checked(db.execute(INSERT, &[&Scope::A.id(), &2_i64, &1_i64, &[0xff_u8].as_slice(), &0_i64]));
-    assert_eq!(read_snapshot(&mut db, FixtureScope::A, SnapshotLimits::default()), Err(SnapshotError::InvalidData));
-    checked(db.execute("DELETE FROM abs_probe.item WHERE scope_id=$1 AND id=$2", &[&Scope::A.id(), &2_i64]));
+    checked(db.execute(
+        INSERT,
+        &[
+            &Scope::A.id(),
+            &2_i64,
+            &1_i64,
+            &[0xff_u8].as_slice(),
+            &0_i64,
+        ],
+    ));
+    assert_eq!(
+        read_snapshot(&mut db, FixtureScope::A, SnapshotLimits::default()),
+        Err(SnapshotError::InvalidData)
+    );
+    checked(db.execute(
+        "DELETE FROM abs_probe.item WHERE scope_id=$1 AND id=$2",
+        &[&Scope::A.id(), &2_i64],
+    ));
     assert_eq!(snapshot(&mut db, Scope::A), vec![item(1, 0, "valid", 1)]);
 }
 
@@ -367,7 +399,13 @@ fn named_snapshot_respects_cooperative_migration_lock() {
     reset(&mut reader);
     let mut blocker = connect();
     let mut tx = checked(blocker.transaction());
-    let locked: bool = checked(checked(tx.query_one("SELECT pg_catalog.pg_try_advisory_xact_lock($1)", &[&0x41425350474d4947_i64])).try_get(0));
+    let locked: bool = checked(
+        checked(tx.query_one(
+            "SELECT pg_catalog.pg_try_advisory_xact_lock($1)",
+            &[&0x41425350474d4947_i64],
+        ))
+        .try_get(0),
+    );
     assert!(locked);
     assert_eq!(
         read_snapshot(&mut reader, FixtureScope::A, SnapshotLimits::default()),
