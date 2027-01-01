@@ -905,3 +905,59 @@ fn transaction_sql_write_failure_rolls_back_and_releases_scope() {
         TransactionOutcome::RollbackConfirmed(AbortReason::ExplicitRollback)
     );
 }
+
+#[test]
+#[ignore = "requires disposable PostgreSQL fixture; CI runs explicitly"]
+fn supervised_transaction_commit_reopen_and_isolate() {
+    use absoluta_postgres_port::{ConnectionPort, FixtureConfig, TransactionRequest, TransactionResult};
+    use std::{path::PathBuf, time::Instant};
+    let mut db = connect();
+    reset(&mut db);
+    checked(insert(&mut db, Scope::A, &item(1, 0, "original", 4)));
+    checked(insert(&mut db, Scope::B, &item(1, 0, "independent", 7)));
+    let config = FixtureConfig::from_fixture_env().unwrap();
+    let mut port = ConnectionPort::new(PathBuf::from(env!("CARGO_BIN_EXE_abs-pg-connect-worker"))).unwrap();
+    let result = port.transact_with_cancel(
+        TransactionRequest { config: &config, scope: FixtureScope::A, limits: SnapshotLimits::default(), deadline: Instant::now() + Duration::from_secs(7) },
+        || false,
+        |rows| {
+            assert_eq!(rows, vec![product_row(1, 0, "original", 4)]);
+            Some(vec![product_row(i64::MAX, 3, "ação\0🚀", 10), product_row(2, 8, &"x".repeat(256 * 1024), 0)])
+        },
+        |rows| rows.len() == 2 && rows[0].quantity == 10 && rows[1].name.len() == 256 * 1024,
+    );
+    assert_eq!(result, TransactionResult::CommitConfirmed);
+    drop(db);
+    let mut reopened = connect();
+    assert_eq!(read_products(&mut reopened, FixtureScope::A), vec![product_row(i64::MAX, 3, "ação\0🚀", 10), product_row(2, 8, &"x".repeat(256 * 1024), 0)]);
+    assert_eq!(read_products(&mut reopened, FixtureScope::B), vec![product_row(1, 0, "independent", 7)]);
+    assert!(!port.occupied());
+    assert_eq!(port.counters().started, 1);
+    assert_eq!(port.counters().reaped, 1);
+}
+
+#[test]
+#[ignore = "requires disposable PostgreSQL fixture; CI runs explicitly"]
+fn supervised_transaction_rollback_invalid_candidate_and_cancel() {
+    use absoluta_postgres_port::{ConnectionPort, FixtureConfig, TransactionRequest, TransactionResult};
+    use std::{cell::Cell, path::PathBuf, time::Instant};
+    let mut db = connect();
+    reset(&mut db);
+    checked(insert(&mut db, Scope::A, &item(1, 0, "keep", 4)));
+    let config = FixtureConfig::from_fixture_env().unwrap();
+    let mut port = ConnectionPort::new(PathBuf::from(env!("CARGO_BIN_EXE_abs-pg-connect-worker"))).unwrap();
+    let request = || TransactionRequest { config: &config, scope: FixtureScope::A, limits: SnapshotLimits::default(), deadline: Instant::now() + Duration::from_secs(7) };
+    assert_eq!(port.transact_with_cancel(request(), || false, |_| None, |_| panic!("no stage")), TransactionResult::RollbackConfirmed);
+    assert_eq!(port.transact_with_cancel(request(), || false, |_| Some(vec![product_row(2, 8, "discard", 42)]), |_| false), TransactionResult::RollbackConfirmed);
+    assert!(matches!(port.transact_with_cancel(request(), || false, |_| Some(vec![product_row(0, 0, "invalid", 1)]), |_| panic!("invalid")), TransactionResult::NotCommitted(_)));
+    let cancelled = Cell::new(false);
+    assert!(matches!(port.transact_with_cancel(request(), || cancelled.get(), |_| Some(vec![product_row(3, 0, "cancel", 1)]), |_| { cancelled.set(true); true }), TransactionResult::NotCommitted(_)));
+    // Child reap alone isn't a server transaction ACK; the independent
+    // database connection verifies preserved state and a new scope lock.
+    assert_eq!(read_products(&mut db, FixtureScope::A), vec![product_row(1, 0, "keep", 4)]);
+    let tx = ProductTransaction::begin(&mut db, FixtureScope::A, SnapshotLimits::default()).unwrap();
+    assert_eq!(tx.rollback(), TransactionOutcome::RollbackConfirmed(AbortReason::ExplicitRollback));
+    assert!(!port.occupied());
+    assert_eq!(port.counters().started, 4);
+    assert_eq!(port.counters().reaped, 4);
+}
