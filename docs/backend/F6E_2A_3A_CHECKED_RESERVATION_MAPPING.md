@@ -16,3 +16,6 @@ F6e.2a.3b: adaptar o transporte supervisionado ao snapshot de reserva em protoco
 
 ## Preliminar e correção
 Draft `a541e79`: Linux probe [53170804234](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53170804234) 248/248 dirigidos (12 novos); Windows falhou no teste `mismatched_command_success_is_not_a_candidate` porque checkout CRLF não correspondia à busca com LF. Corrigida somente a substituição do source fictício para não depender da quebra de linha; a mesma asserção de candidato divergente permanece. CI geral preliminar falhou na formatação, como esperado para captura draft. Rustfmt Linux com digest conferido nos cinco arquivos, somente três alterados por formato; gate estrito restaurado. Repetir todos os testes no SHA novo antes de merge, sem antecipar aprovação Windows.
+
+## Homologação
+Head estrito `906e7ba15a1c526e53e81a57c45d3f1a6edc685d`, 21/21 gates (CI [53171389032](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53171389032), probe [53171389022](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53171389022), distribuição [53171389167](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53171389167)), 394/394 dirigidos (248 Linux, 146 Windows). PR #92 mergeado em `59fa2b1e7736b86ef750729c91469e1eeae841f5`; equivalência de árvore confirmada. Mapeamento aprovado, sem fechar a F6e.2a até integração supervisionada.
