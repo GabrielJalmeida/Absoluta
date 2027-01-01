@@ -19,3 +19,5 @@ Próxima fatia após gates: mapear o agregado persistido e integrar a chamada ch
 
 ## Evidência preliminar
 Head draft `94d5a2569d9bfed214a7691277cd3027096b593e`, probe [53168673540](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53168673540): Linux 236/236 dirigidos (20 novos, 5 unitários e 5 reais em debug/release). Os casos de duas conexões demonstraram lock busy, nova tentativa explícita observando saldo após commit, B independente, rollback invisível, retenção após cancelamento, e rejeição de corrupção sem reparo. Auditoria lock aprovada. Rustfmt foi recuperado do runner com SHA-256 verificado, revisado e congelado somente nos dois arquivos modificados; lib idêntico. Strict restaurado. Todos os gates no head estrito permanecem obrigatórios.
+
+Windows preliminar concluído: 134/134 dirigidos (10 novos unitários), total 370/370 dirigidos e probe 3/3 no draft. A validação estrita em novo SHA é obrigatória, inclusive CI geral e distribuição; não há evidência de invocação checked .abs no fluxo persistente ainda.
