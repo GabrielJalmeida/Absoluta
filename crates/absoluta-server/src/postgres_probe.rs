@@ -67,8 +67,12 @@ fn transition_mapping_error(error: MappingError) -> ProductTransitionError {
 
 fn transition_transport_error(error: TransactionFailure) -> ProductTransitionError {
     match error {
-        TransactionFailure::Connection(CheckOutcome::Cancelled) => ProductTransitionError::Control(ControlExit::Cancelled),
-        TransactionFailure::Connection(CheckOutcome::DeadlineExceeded) => ProductTransitionError::Control(ControlExit::DeadlineExceeded),
+        TransactionFailure::Connection(CheckOutcome::Cancelled) => {
+            ProductTransitionError::Control(ControlExit::Cancelled)
+        }
+        TransactionFailure::Connection(CheckOutcome::DeadlineExceeded) => {
+            ProductTransitionError::Control(ControlExit::DeadlineExceeded)
+        }
         _ => ProductTransitionError::Transaction(error),
     }
 }
@@ -184,27 +188,41 @@ impl<'a> PostgresProbeGateway<'a> {
             return Err(ProductTransitionError::WritesBlocked);
         }
         if self.port.occupied() {
-            return Err(ProductTransitionError::Transaction(TransactionFailure::Connection(CheckOutcome::CleanupUnconfirmed)));
+            return Err(ProductTransitionError::Transaction(
+                TransactionFailure::Connection(CheckOutcome::CleanupUnconfirmed),
+            ));
         }
         let deadline = ConnectionPort::transaction_deadline(deadline);
         checkpoint(token, deadline).map_err(transition_gateway_error)?;
         let mapper = self.product_mapper().map_err(transition_mapping_error)?;
-        let prepared = self.gateway.prepare_transition(request, runtime, token, deadline)
+        let prepared = self
+            .gateway
+            .prepare_transition(request, runtime, token, deadline)
             .map_err(transition_gateway_error)?;
         let error = Cell::new(None);
         let mut reply = None;
         let mut has_candidate = false;
         let resolution = self.port.transact_with_cancel(
-            TransactionRequest { config: &self.config, scope: self.scope, limits: ProductMapper::limits(runtime), deadline },
+            TransactionRequest {
+                config: &self.config,
+                scope: self.scope,
+                limits: ProductMapper::limits(runtime),
+                deadline,
+            },
             || token.is_cancelled(),
             |rows| {
                 let evaluate = || {
-                    let snapshot = mapper.decode_rows(rows, runtime, token, deadline)
+                    let snapshot = mapper
+                        .decode_rows(rows, runtime, token, deadline)
                         .map_err(transition_mapping_error)?;
-                    let evaluated = prepared.evaluate(snapshot, runtime, token, deadline)
+                    let evaluated = prepared
+                        .evaluate(snapshot, runtime, token, deadline)
                         .map_err(transition_gateway_error)?;
-                    let candidate = evaluated.candidate.map(|value| mapper.encode_rows(&value, runtime, token, deadline))
-                        .transpose().map_err(transition_mapping_error)?;
+                    let candidate = evaluated
+                        .candidate
+                        .map(|value| mapper.encode_rows(&value, runtime, token, deadline))
+                        .transpose()
+                        .map_err(transition_mapping_error)?;
                     Ok::<_, ProductTransitionError>((evaluated.body, candidate))
                 };
                 match evaluate() {
@@ -213,7 +231,10 @@ impl<'a> PostgresProbeGateway<'a> {
                         has_candidate = candidate.is_some();
                         candidate
                     }
-                    Err(reason) => { error.set(Some(reason)); None }
+                    Err(reason) => {
+                        error.set(Some(reason));
+                        None
+                    }
                 }
             },
             |staged| {
@@ -222,15 +243,21 @@ impl<'a> PostgresProbeGateway<'a> {
                 // without publishing any value or copying the staged buffer.
                 match mapper.decode_rows(staged, runtime, token, deadline) {
                     Ok(_) => true,
-                    Err(reason) => { error.set(Some(transition_mapping_error(reason))); false }
+                    Err(reason) => {
+                        error.set(Some(transition_mapping_error(reason)));
+                        false
+                    }
                 }
             },
         );
         match resolution {
-            TransactionResult::CommitConfirmed if has_candidate && error.get().is_none() =>
-                reply.ok_or(ProductTransitionError::Gateway(DispatchError::Internal)),
+            TransactionResult::CommitConfirmed if has_candidate && error.get().is_none() => {
+                reply.ok_or(ProductTransitionError::Gateway(DispatchError::Internal))
+            }
             TransactionResult::RollbackConfirmed => {
-                if let Some(reason) = error.get() { return Err(reason); }
+                if let Some(reason) = error.get() {
+                    return Err(reason);
+                }
                 if !has_candidate {
                     reply.ok_or(ProductTransitionError::Gateway(DispatchError::Internal))
                 } else {
