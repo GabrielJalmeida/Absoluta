@@ -123,8 +123,7 @@ fn verify_app_grants(db: &mut impl GenericClient) -> Result<(), SchemaError> {
 pub(crate) fn begin_application_read(db: &mut Client) -> Result<Transaction<'_>, SchemaError> {
     db.batch_execute("SET search_path=pg_catalog; SET statement_timeout='1500ms'; SET lock_timeout='200ms'; SET idle_in_transaction_session_timeout='5s'; SET transaction_timeout='8s';")
         .map_err(|_| SchemaError::Unavailable)?;
-    db
-        .build_transaction()
+    db.build_transaction()
         .isolation_level(IsolationLevel::RepeatableRead)
         .read_only(true)
         .start()
