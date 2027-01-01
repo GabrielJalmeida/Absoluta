@@ -1,6 +1,6 @@
 # F6e.2a.3a — Mapeamento nominal checked do agregado de reserva
 
-Data: 01/01/2027. Preparação dependente da aprovação e merge do PR #91, head candidato `bd97c8c92680d6bafd9bd9d20acde52188aa479f`. Não abrir PR para main antes de confirmar ancestralidade e gates do predecessor. Nenhuma execução nova confirmada.
+Data: 01/01/2027. Draft após merge do PR #91 em `345bbfd` (21/21 gates, 370/370 dirigidos). Ancestral `bd97c8c92680d6bafd9bd9d20acde52188aa479f` tem árvore idêntica ao merge em main. Nenhuma execução desta fatia confirmada.
 
 ## Fronteiras
 - A mesma DTO bounded `ReservationSnapshot` e `Hold` (com scope e ordinal metadados) foi movida para `absoluta-postgres-port::reservation`, sem driver ou dependência nova. Preserva invariantes anteriores e reexport do módulo do driver; não altera SQL, migração, limites ou lógica de transação. Snapshot não é um modelo checked, nem um contrato de cliente.
