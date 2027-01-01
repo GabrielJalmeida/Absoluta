@@ -19,27 +19,10 @@ const MODULE: &str = "reservas";
 const NUMBER: AtomKind<'static> = AtomKind::Data(DataKind::Scalar(ScalarKind::Int));
 const TEXT: AtomKind<'static> = AtomKind::Data(DataKind::Scalar(ScalarKind::Text));
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReservationCommand {
-    Reserve { id: i64, quantity: i64 },
-    Cancel { id: i64 },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReservationRejection {
-    InvalidCommand,
-    Duplicate,
-    Capacity,
-    InsufficientStock,
-    AlreadyCancelled,
-    NotFound,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ReservationEvaluation {
-    Candidate(ReservationSnapshot),
-    Rejected(ReservationRejection),
-}
+use absoluta_postgres_port::reservation_receipt::command_matches;
+pub use absoluta_postgres_port::reservation_receipt::{
+    ReservationCommand, ReservationEvaluation, ReservationRejection,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReservationEvaluationError {
@@ -124,49 +107,6 @@ fn nominal(item: &ModelValue<'_>, kind: ModelKind<'_>) -> Result<(), MappingErro
         return Err(MappingError::IncompatibleSchema);
     }
     Ok(())
-}
-
-fn command_matches(
-    old: &ReservationSnapshot,
-    next: &ReservationSnapshot,
-    command: ReservationCommand,
-) -> bool {
-    if old.scope != next.scope || old.product_id != next.product_id || old.total != next.total {
-        return false;
-    }
-    match command {
-        ReservationCommand::Reserve { id, quantity } => {
-            next.holds.len() == old.holds.len() + 1
-                && next.holds.starts_with(&old.holds)
-                && next
-                    .holds
-                    .last()
-                    .is_some_and(|h| h.id == id && h.quantity == quantity && h.active)
-        }
-        ReservationCommand::Cancel { id } => {
-            let mut changed = false;
-            if old.holds.len() != next.holds.len() {
-                return false;
-            }
-            for (before, after) in old.holds.iter().zip(&next.holds) {
-                if before == after {
-                    continue;
-                }
-                if changed
-                    || before.id != id
-                    || after.id != id
-                    || before.ordinal != after.ordinal
-                    || before.quantity != after.quantity
-                    || !before.active
-                    || after.active
-                {
-                    return false;
-                }
-                changed = true;
-            }
-            changed
-        }
-    }
 }
 
 /// Binds the exact model/registry from a trusted, already checked project.

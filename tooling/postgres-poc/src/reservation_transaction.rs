@@ -96,14 +96,14 @@ impl ReservationOutcome {
     }
 }
 
-fn abort(tx: Transaction<'_>, reason: ReservationAbort) -> ReservationOutcome {
+pub(crate) fn abort(tx: Transaction<'_>, reason: ReservationAbort) -> ReservationOutcome {
     match tx.rollback() {
         Ok(()) => ReservationOutcome::RollbackConfirmed(reason),
         Err(_) => ReservationOutcome::RollbackUnconfirmed(reason),
     }
 }
 
-fn stock(
+pub(crate) fn stock(
     tx: &mut Transaction<'_>,
     scope: FixtureScope,
     lock: bool,
@@ -123,7 +123,7 @@ fn stock(
     ))
 }
 
-fn read_holds(
+pub(crate) fn read_holds(
     tx: &mut Transaction<'_>,
     scope: FixtureScope,
     (product_id, total): (i64, i64),
@@ -159,7 +159,7 @@ fn read_holds(
     Ok(snapshot)
 }
 
-fn stage_transition(
+pub(crate) fn stage_transition(
     tx: &mut Transaction<'_>,
     old: &ReservationSnapshot,
     candidate: &ReservationSnapshot,

@@ -209,6 +209,80 @@ jobs:
           cargo test --manifest-path tooling/postgres-poc/Cargo.toml --locked --offline --test reservation_transaction -- --ignored --test-threads=1
           cargo test --manifest-path tooling/postgres-poc/Cargo.toml --release --locked --offline --test reservation_transaction -- --ignored --test-threads=1
 
+          # New operator-only journal, same database as the locked stock.
+          cargo build --manifest-path tooling/postgres-poc/Cargo.toml --locked --offline --bin abs-pg-idempotency-migrate
+          cargo build --manifest-path tooling/postgres-poc/Cargo.toml --release --locked --offline --bin abs-pg-idempotency-migrate
+          idem_debug="$GITHUB_WORKSPACE/tooling/postgres-poc/target/debug/abs-pg-idempotency-migrate"
+          idem_release="$GITHUB_WORKSPACE/tooling/postgres-poc/target/release/abs-pg-idempotency-migrate"
+          [[ "$(timeout 20s "$idem_debug")" == Applied ]]
+          [[ "$(timeout 20s "$idem_debug")" == AlreadyCurrent ]]
+          [[ "$(timeout 20s "$idem_release")" == AlreadyCurrent ]]
+          run_receipt() {
+            local name="$1" log
+            shift
+            log=$(mktemp)
+            cargo test --manifest-path tooling/postgres-poc/Cargo.toml --locked --offline "$@" --test idempotency_transaction "$name" -- --ignored --exact --test-threads=1 2>&1 | tee "$log"
+            grep -F "test $name ... ok" "$log"
+            rm -f "$log"
+          }
+          for profile in debug release; do
+            flags=()
+            if [[ "$profile" == release ]]; then flags+=(--release); fi
+            run_receipt exact_replay_after_cancel_and_fresh_connection_with_scope_and_conflict "${flags[@]}"
+            run_receipt rollback_of_stock_and_receipt_and_rejection_replay "${flags[@]}"
+            run_receipt rejects_divergent_transition_full_journal_and_mutable_receipt "${flags[@]}"
+          done
+          run_receipt recovery_seed
+          before=$(docker exec "$container" psql -X -U abs_probe_admin -d abs_probe -v ON_ERROR_STOP=1 -Atc 'SELECT pg_postmaster_start_time()')
+          container_id=$(docker inspect -f '{{.Id}}' "$container")
+          docker restart --timeout 10 "$container"
+          for attempt in $(seq 1 60); do
+            if docker exec "$container" pg_isready -h 127.0.0.1 -U abs_probe_admin -d abs_probe; then break; fi
+            sleep 1
+          done
+          docker exec "$container" pg_isready -h 127.0.0.1 -U abs_probe_admin -d abs_probe
+          after=$(docker exec "$container" psql -X -U abs_probe_admin -d abs_probe -v ON_ERROR_STOP=1 -Atc 'SELECT pg_postmaster_start_time()')
+          [[ -n "$before" && -n "$after" && "$before" != "$after" ]]
+          [[ "$(docker inspect -f '{{.Id}}' "$container")" == "$container_id" ]]
+          mapping=$(docker port "$container" 5432/tcp)
+          [[ "$mapping" =~ ^127\.0\.0\.1:([0-9]+)$ ]]
+          port=${BASH_REMATCH[1]}
+          export ABS_PG_PROBE_PORT="$port" ABS_PG_MIGRATE_PORT="$port"
+          run_receipt recovery_observe
+          run_receipt recovery_observe --release
+
+          # A consistent snapshot of three fixture namespaces, restored to a
+          # newly provisioned disposable instance. Never restore over original.
+          restored="$container-restored"
+          backup=$(mktemp)
+          trap 'rm -f "$backup"; docker rm -fv "$restored" >/dev/null 2>&1 || true' EXIT
+          docker exec "$container" pg_dump -U abs_probe_admin -d abs_probe -Fc -n abs_probe -n abs_probe_reservation -n abs_probe_idem > "$backup"
+          test -s "$backup"
+          docker run -d --name "$restored" --publish 127.0.0.1::5432 --env POSTGRES_PASSWORD --env POSTGRES_USER=abs_probe_admin --env POSTGRES_DB=abs_probe "$image"
+          for attempt in $(seq 1 60); do
+            if docker exec "$restored" pg_isready -h 127.0.0.1 -U abs_probe_admin -d abs_probe; then break; fi
+            sleep 1
+          done
+          docker exec "$restored" pg_isready -h 127.0.0.1 -U abs_probe_admin -d abs_probe
+          docker exec -i "$restored" psql -X -U abs_probe_admin -d abs_probe --set=ON_ERROR_STOP=1 --set=app_password="$app_password" --set=migration_password="$migration_password" < tooling/postgres-poc/setup.sql
+          docker exec -i "$restored" pg_restore --exit-on-error --single-transaction -U abs_probe_admin -d abs_probe < "$backup"
+          mapping=$(docker port "$restored" 5432/tcp)
+          [[ "$mapping" =~ ^127\.0\.0\.1:([0-9]+)$ ]]
+          restored_port=${BASH_REMATCH[1]}
+          [[ "$(docker inspect -f '{{.Id}}' "$restored")" != "$container_id" ]]
+          [[ "$restored_port" != "$port" ]]
+          export ABS_PG_PROBE_PORT="$restored_port"
+          run_receipt recovery_observe
+          run_receipt recovery_observe --release
+          export ABS_PG_PROBE_PORT="$port"
+          run_receipt recovery_observe
+          docker rm -fv "$restored"
+          rm -f "$backup"
+          trap - EXIT
+          # The operator alone cleans the original disposable stock and ledger.
+          docker exec "$container" psql -X -U abs_probe_admin -d abs_probe -v ON_ERROR_STOP=1 -c 'SET ROLE abs_probe_migrator; BEGIN; DELETE FROM abs_probe_idem.receipt; DELETE FROM abs_probe_reservation.hold; COMMIT;'
+          echo "Durable receipt observed after restart and isolated backup/restore"
+
           # Migration credentials remain scoped to this step. Only the ordinary
           # application fixture environment reaches subsequent regression steps.
           {
@@ -326,7 +400,7 @@ jobs:
           fi
       - name: Remove disposable service
         if: always()
-        run: docker rm -fv "abs-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" || true
+        run: docker rm -fv "abs-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" "abs-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-restored" || true
 
   windows-build:
     name: PostgreSQL driver build and synthetic failures / Windows
