@@ -372,3 +372,45 @@ fn boot_rejects_stateful_routes_with_the_wrong_checked_shape() {
         Err(BootError::SignatureMismatch)
     ));
 }
+
+#[cfg(feature = "local-http")]
+#[test]
+fn host_identity_probe_denies_before_checked_domain_dispatch() {
+    use absoluta_server::local_security::{
+        AccessDenied, Decision, FixtureIdentity, FixtureOperation, FixturePolicy, FixturePrincipal,
+        Rule,
+    };
+
+    let project = project();
+    let mut gateway = gateway(&project);
+    let a = FixturePrincipal::from_host(FixtureIdentity::A);
+    let b = FixturePrincipal::from_host(FixtureIdentity::B);
+    let policy = FixturePolicy::from_rules(&[Rule {
+        identity: FixtureIdentity::A,
+        operation: FixtureOperation::Mutation,
+        decision: Decision::Allow,
+    }])
+    .unwrap();
+    let body = r#"[{"id":1,"nome":"caderno","quantidade":4}]"#;
+
+    for principal in [None, Some(&b)] {
+        assert_eq!(
+            policy.run_if_allowed(principal, FixtureOperation::Mutation, || {
+                value(&mut gateway, "/produtos/criar", body)
+            }),
+            Err(AccessDenied)
+        );
+        assert_eq!(list(&mut gateway), "[]");
+    }
+    assert_eq!(
+        policy.run_if_allowed(Some(&a), FixtureOperation::Mutation, || {
+            value(&mut gateway, "/produtos/criar", body)
+        }),
+        Ok(r#"{"ok":[{"id":1,"nome":"caderno","quantidade":4}]}"#.to_owned())
+    );
+    assert_eq!(list(&mut gateway), body);
+
+    // This probe tests a host-owned call site, not an HTTP route, resource
+    // ownership or isolation between principals. The list above is a direct
+    // host inspection of the synthetic snapshot, outside the probe decision.
+}
