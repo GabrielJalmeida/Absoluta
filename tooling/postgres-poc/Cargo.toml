@@ -1,0 +1,17 @@
+[package]
+name = "absoluta-postgres-poc"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+# Deliberately isolated from the root workspace, distribution and lockfile.
+[workspace]
+resolver = "3"
+
+[dependencies]
+postgres = { version = "=0.19.15", default-features = false }
+
+[[test]]
+name = "live"
+path = "tests/live.rs"
