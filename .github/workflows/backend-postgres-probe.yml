@@ -1,0 +1,107 @@
+name: F6e PostgreSQL driver probe
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tooling/postgres-poc/**'
+      - '.github/workflows/backend-postgres-probe.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: absoluta-postgres-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-live:
+    name: PostgreSQL 18.7 real driver / Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Resolve isolated candidate, format and build
+        working-directory: tooling/postgres-poc
+        run: |
+          set -euo pipefail
+          rustc --version
+          cargo --version
+          rustup component add rustfmt clippy
+          # Temporary bootstrap in this draft only; removed before merge.
+          if [[ ! -f Cargo.lock ]]; then cargo generate-lockfile; fi
+          cargo fetch --locked
+          cargo fmt --all
+          cargo clippy --all-targets --locked --offline -- -D warnings
+          cargo test --locked --offline --no-run
+      - name: Emit candidate lock and formatted source for review
+        if: always()
+        working-directory: tooling/postgres-poc
+        run: |
+          python3 - <<'PY'
+          import base64, gzip, hashlib, pathlib
+          for name in ['Cargo.lock', 'tests/live.rs']:
+              p = pathlib.Path(name)
+              if p.is_file():
+                  data = p.read_bytes()
+                  print(name, hashlib.sha256(data).hexdigest(), base64.b64encode(gzip.compress(data, mtime=0)).decode())
+          PY
+      - name: Start disposable loopback service and migrate
+        run: |
+          set -euo pipefail
+          admin_password=$(openssl rand -hex 24)
+          app_password=$(openssl rand -hex 24)
+          echo "::add-mask::$admin_password"
+          echo "::add-mask::$app_password"
+          export POSTGRES_PASSWORD="$admin_password"
+          container="abs-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          image=postgres:18.7
+          docker pull "$image"
+          docker image inspect "$image" --format '{{join .RepoDigests " "}}'
+          docker run -d --name "$container" --publish 127.0.0.1::5432 \
+            --env POSTGRES_PASSWORD --env POSTGRES_USER=abs_probe_admin \
+            --env POSTGRES_DB=abs_probe "$image"
+          for attempt in $(seq 1 60); do
+            if docker exec "$container" pg_isready -h 127.0.0.1 -U abs_probe_admin -d abs_probe; then break; fi
+            sleep 1
+          done
+          docker exec "$container" pg_isready -h 127.0.0.1 -U abs_probe_admin -d abs_probe
+          docker exec -i "$container" psql -X -U abs_probe_admin -d abs_probe \
+            --set=ON_ERROR_STOP=1 --set=app_password="$app_password" < tooling/postgres-poc/setup.sql
+          mapping=$(docker port "$container" 5432/tcp)
+          [[ "$mapping" =~ ^127\.0\.0\.1:([0-9]+)$ ]]
+          {
+            echo 'ABS_PG_PROBE_ENABLE=disposable-v1'
+            echo "ABS_PG_PROBE_PORT=${BASH_REMATCH[1]}"
+            echo "ABS_PG_PROBE_PASSWORD=$app_password"
+          } >> "$GITHUB_ENV"
+      - name: Real PostgreSQL tests (debug and release)
+        working-directory: tooling/postgres-poc
+        run: |
+          set -euo pipefail
+          cargo test --locked --offline --test live -- --ignored --test-threads=1 --nocapture
+          cargo test --release --locked --offline --test live -- --ignored --test-threads=1 --nocapture
+      - name: Isolated dependency inventory
+        if: always()
+        working-directory: tooling/postgres-poc
+        run: |
+          if [[ -f Cargo.lock ]]; then
+            cargo metadata --locked --offline --format-version 1 > metadata.json
+            python3 - <<'PY'
+          import json
+          from pathlib import Path
+          m = json.loads(Path('metadata.json').read_text())
+          for p in sorted(m['packages'], key=lambda x: (x['name'], x['version'])):
+              print(p['name'], p['version'], p['license'], p.get('rust_version'))
+          PY
+          fi
+      - name: Remove disposable service
+        if: always()
+        run: docker rm -f "abs-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" || true
