@@ -7,7 +7,9 @@ pub mod snapshot;
 pub mod snapshot_wire;
 mod transaction_port;
 pub mod transaction_wire;
-pub use transaction_port::{ReservationRequest, TransactionFailure, TransactionRequest, TransactionResult};
+pub use transaction_port::{
+    ReservationRequest, TransactionFailure, TransactionRequest, TransactionResult,
+};
 
 use snapshot::{ProductRow, SnapshotLimits};
 use snapshot_wire::WireError;
@@ -139,8 +141,10 @@ pub fn worker_transaction_requested() -> bool {
 /// Separate closed reservation operation; product budgets must not be present.
 #[doc(hidden)]
 pub fn worker_reservation_requested() -> bool {
-    std::env::var_os(OPERATION).is_some_and(|value|value==RESERVATION_TRANSACTION)
-        && [ROWS,NAME_BYTES,TOTAL_BYTES].iter().all(|key|std::env::var_os(key).is_none())
+    std::env::var_os(OPERATION).is_some_and(|value| value == RESERVATION_TRANSACTION)
+        && [ROWS, NAME_BYTES, TOTAL_BYTES]
+            .iter()
+            .all(|key| std::env::var_os(key).is_none())
 }
 
 /// Only the two fixture scopes are representable; no principal or user input.
