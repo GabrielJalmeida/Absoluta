@@ -454,8 +454,12 @@ impl ConnectionPort {
             {
                 let _ = reader.join();
             }
-            if self.transaction_io.as_ref().is_some_and(thread::JoinHandle::is_finished)
-                && let Some(io) = self.transaction_io.take() {
+            if self
+                .transaction_io
+                .as_ref()
+                .is_some_and(thread::JoinHandle::is_finished)
+                && let Some(io) = self.transaction_io.take()
+            {
                 let _ = io.join();
             }
             if !self.occupied() {
@@ -558,13 +562,39 @@ mod tests {
         assert!(port.occupied());
         let config = FixtureConfig::new(1, "test-only".to_owned()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(3);
-        assert_eq!(port.check_with_cancel(&config, FixtureScope::A, deadline, || false), CheckOutcome::CleanupUnconfirmed);
-        assert_eq!(port.read_with_cancel(&config, FixtureScope::A, SnapshotLimits::default(), deadline, || false), Err(ReadError::Connection(CheckOutcome::CleanupUnconfirmed)));
-        assert_eq!(port.transact_with_cancel(TransactionRequest { config: &config, scope: FixtureScope::A, limits: SnapshotLimits::default(), deadline }, || false, |_| panic!("occupied"), |_| panic!("occupied")), TransactionResult::NotCommitted(TransactionFailure::Connection(CheckOutcome::CleanupUnconfirmed)));
+        assert_eq!(
+            port.check_with_cancel(&config, FixtureScope::A, deadline, || false),
+            CheckOutcome::CleanupUnconfirmed
+        );
+        assert_eq!(
+            port.read_with_cancel(
+                &config,
+                FixtureScope::A,
+                SnapshotLimits::default(),
+                deadline,
+                || false
+            ),
+            Err(ReadError::Connection(CheckOutcome::CleanupUnconfirmed))
+        );
+        assert_eq!(
+            port.transact_with_cancel(
+                TransactionRequest {
+                    config: &config,
+                    scope: FixtureScope::A,
+                    limits: SnapshotLimits::default(),
+                    deadline
+                },
+                || false,
+                |_| panic!("occupied"),
+                |_| panic!("occupied")
+            ),
+            TransactionResult::NotCommitted(TransactionFailure::Connection(
+                CheckOutcome::CleanupUnconfirmed
+            ))
+        );
         assert_eq!(port.counters(), PortCounters::default());
         send.send(()).unwrap();
         assert!(port.recover());
         assert!(!port.occupied());
     }
-
 }
