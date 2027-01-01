@@ -51,8 +51,10 @@ jobs:
           cargo test --release --locked --offline --test connection -- --test-threads=1
           cargo test --locked --offline --lib snapshot::tests
           cargo test --release --locked --offline --lib snapshot::tests
-          cargo test --locked --offline --lib transaction::tests
-          cargo test --release --locked --offline --lib transaction::tests
+          cargo test --locked --offline --lib transaction::tests -- --skip reservation_transaction::tests
+          cargo test --locked --offline --lib reservation_transaction::tests
+          cargo test --release --locked --offline --lib transaction::tests -- --skip reservation_transaction::tests
+          cargo test --release --locked --offline --lib reservation_transaction::tests
           cargo test --locked --offline --test snapshot_transport -- --test-threads=1
           cargo test --release --locked --offline --test snapshot_transport -- --test-threads=1
           cargo test --locked --offline --test transaction_transport -- --test-threads=1
@@ -202,6 +204,8 @@ jobs:
           echo "Separate versioned reservation schema applied; verified no-op in debug/release"
           cargo test --manifest-path tooling/postgres-poc/Cargo.toml --locked --offline --test reservation_schema -- --ignored --test-threads=1
           cargo test --manifest-path tooling/postgres-poc/Cargo.toml --release --locked --offline --test reservation_schema -- --ignored --test-threads=1
+          cargo test --manifest-path tooling/postgres-poc/Cargo.toml --locked --offline --test reservation_transaction -- --ignored --test-threads=1
+          cargo test --manifest-path tooling/postgres-poc/Cargo.toml --release --locked --offline --test reservation_transaction -- --ignored --test-threads=1
 
           # Migration credentials remain scoped to this step. Only the ordinary
           # application fixture environment reaches subsequent regression steps.
@@ -344,8 +348,10 @@ jobs:
           cargo test --release --locked --offline --test connection -- --test-threads=1
           cargo test --locked --offline --lib snapshot::tests
           cargo test --release --locked --offline --lib snapshot::tests
-          cargo test --locked --offline --lib transaction::tests
-          cargo test --release --locked --offline --lib transaction::tests
+          cargo test --locked --offline --lib transaction::tests -- --skip reservation_transaction::tests
+          cargo test --locked --offline --lib reservation_transaction::tests
+          cargo test --release --locked --offline --lib transaction::tests -- --skip reservation_transaction::tests
+          cargo test --release --locked --offline --lib reservation_transaction::tests
           cargo test --locked --offline --test snapshot_transport -- --test-threads=1
           cargo test --release --locked --offline --test snapshot_transport -- --test-threads=1
           cargo test --locked --offline --test transaction_transport -- --test-threads=1

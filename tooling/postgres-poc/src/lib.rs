@@ -4,6 +4,7 @@
 pub mod connection;
 pub mod migration;
 pub mod reservation_schema;
+pub mod reservation_transaction;
 pub mod schema;
 pub mod snapshot;
 pub mod transaction;
