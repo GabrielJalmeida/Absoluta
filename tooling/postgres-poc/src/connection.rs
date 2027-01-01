@@ -7,7 +7,8 @@ use crate::transaction::{ProductTransaction, TransactionOutcome};
 use absoluta_postgres_port::snapshot_wire::write_snapshot;
 use absoluta_postgres_port::transaction_wire::{self as wire, Candidate, Decision, Resolution};
 use absoluta_postgres_port::{
-    INVALID, NAME_LIMIT, REJECTED, ROW_LIMIT, TOTAL_TEXT_LIMIT, UNAVAILABLE, worker_snapshot_limits, worker_transaction_requested,
+    INVALID, NAME_LIMIT, REJECTED, ROW_LIMIT, TOTAL_TEXT_LIMIT, UNAVAILABLE,
+    worker_snapshot_limits, worker_transaction_requested,
 };
 use postgres::{Client, Config, NoTls};
 use std::time::Duration;
@@ -83,7 +84,11 @@ fn snapshot(config: &FixtureConfig, scope: FixtureScope, limits: SnapshotLimits)
     write_snapshot(&mut std::io::stdout().lock(), scope, limits, &rows).map_err(|_| 1)
 }
 
-fn transaction(config: &FixtureConfig, scope: FixtureScope, limits: SnapshotLimits) -> Result<(), u8> {
+fn transaction(
+    config: &FixtureConfig,
+    scope: FixtureScope,
+    limits: SnapshotLimits,
+) -> Result<(), u8> {
     let mut db = connect(config)?;
     let mut input = std::io::stdin().lock();
     let mut output = std::io::stdout().lock();
@@ -104,10 +109,16 @@ fn transaction(config: &FixtureConfig, scope: FixtureScope, limits: SnapshotLimi
             match wire::read_decision(&mut input) {
                 Ok(Decision::Commit) => staged.commit(),
                 Ok(Decision::Rollback) => staged.rollback(),
-                Err(_) => { let _ = staged.rollback(); return Err(INVALID); }
+                Err(_) => {
+                    let _ = staged.rollback();
+                    return Err(INVALID);
+                }
             }
         }
-        Err(_) => { let _ = tx.rollback(); return Err(INVALID); }
+        Err(_) => {
+            let _ = tx.rollback();
+            return Err(INVALID);
+        }
     };
     // Successful close is also required before publishing the end result.
     // If transport or cleanup fails, the host must preserve commit ambiguity.
