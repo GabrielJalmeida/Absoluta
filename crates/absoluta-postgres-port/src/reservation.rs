@@ -58,4 +58,3 @@ impl ReservationSnapshot {
         Ok(remaining)
     }
 }
-
