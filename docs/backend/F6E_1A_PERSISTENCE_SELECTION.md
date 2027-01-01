@@ -1,6 +1,6 @@
 # F6e.1a — seleção da persistência (E6a / B07)
 
-Data: 01/01/2027 (Brasil). Status: **proposta comparada em revisão; não homologada**.
+Data: 01/01/2027 (Brasil). Status: **candidatos aprovados para PoC pelo autor; integração definitiva não homologada**.
 Base: `5065e0eb96e098dc6511ac8614aad0b37f0f648c` (`main`, merge #76).
 Autor do projeto: Gabriel José de Almeida.
 
@@ -94,11 +94,11 @@ Gate duro de F6e.1: migrations/versões, binds e escopo fixo, identidade e tipos
 | F6e.2c | Reconciliação, falha/restart e restauração, outbox stub |
 | F6e.2d | Bateria integrada, auditoria/documentação e gate G4a |
 
-## 8. Decisão B07 solicitada
+## 8. Decisão B07 — proposta original e aceite
 
 Autor aprova PostgreSQL como banco **candidato prioritário**, `postgres` síncrono como driver **de PoC host-only**, mantendo executor A, com queries nomeadas/bind e transações escopadas, sem nova sintaxe pública? O aceite autoriza prova controlada com DB descartável e resolução/inspeção de dependências no PoC; **não** fixa versões, schema público, grants, API ou publicação, nem substitui gate de integração. O mapping UTF-8 binário para nome da fixture é proposta interna de compatibilidade; confirmar comportamento no PostgreSQL real antes de promovê-lo. Exposição, efeitos de DB na linguagem, mutabilidade, sintaxe e contrato público continuam dependendo de decisões explícitas.
 
-Situação: F6e.1a iniciada, pesquisa e ensaio SQLite concluídos no recorte descrito; seleção e prova PG/driver pendentes. F6e.1b bloqueada para dependência real até homologação. Nenhum arquivo Rust, Cargo.toml/Cargo.lock, sintaxe, grant ou comportamento de execução alterado neste PR. Não atualizar site/manual como se DB já existisse.
+Em 01/01/2027 o autor aprovou explicitamente PostgreSQL como candidato prioritário e `postgres` síncrono como primeiro driver experimental. A [prova real PostgreSQL](F6E_1A_POSTGRES_PROBE.md) foi executada e aprovada no Linux (6/6 debug + 6/6 release); a revisão congelada ainda deve validar CI, Windows e auditoria isolada. O workspace do ensaio é independente, sem alteração do Core, CLI, manifesto/lock do workspace principal, sintaxe, efeitos ou comportamento da distribuição. F6e.1a continua em validação; F6e.1b só integra após revisar evidência e limites. Não atualizar site/manual como se DB já existisse.
 
 ## Fontes primárias consultadas
 
