@@ -139,7 +139,10 @@ impl Decoder {
         if size > self.limits.name_bytes {
             return Err(SnapshotError::NameLimit);
         }
-        let total = self.total.checked_add(size).ok_or(SnapshotError::TotalTextLimit)?;
+        let total = self
+            .total
+            .checked_add(size)
+            .ok_or(SnapshotError::TotalTextLimit)?;
         if total > self.limits.total_bytes {
             return Err(SnapshotError::TotalTextLimit);
         }
@@ -147,7 +150,12 @@ impl Decoder {
         self.total = total;
         self.max = self.max.max(size);
         self.ids.insert(id);
-        self.rows.push(ProductRow { id, ordinal, name, quantity });
+        self.rows.push(ProductRow {
+            id,
+            ordinal,
+            name,
+            quantity,
+        });
         Ok(())
     }
 
@@ -170,7 +178,12 @@ fn query_snapshot(
     let rows = tx
         .query(
             READ_PRODUCT_SNAPSHOT,
-            &[&scope.id(), &limits.rows, &limits.name_bytes, &limits.total_bytes],
+            &[
+                &scope.id(),
+                &limits.rows,
+                &limits.name_bytes,
+                &limits.total_bytes,
+            ],
         )
         .map_err(|_| SnapshotError::Unavailable)?;
     let header = Header::from_row(rows.first().ok_or(SnapshotError::InvalidData)?)?;
@@ -201,7 +214,12 @@ fn query_snapshot(
         if Header::from_row(row)? != header {
             return Err(SnapshotError::InvalidData);
         }
-        decoder.push(field(row, 3)?, field(row, 4)?, field(row, 5)?, field(row, 6)?)?;
+        decoder.push(
+            field(row, 3)?,
+            field(row, 4)?,
+            field(row, 5)?,
+            field(row, 6)?,
+        )?;
     }
     decoder.finish(&header)
 }
@@ -247,19 +265,57 @@ mod tests {
     fn header_rejects_rows_name_total_and_inconsistent_metadata() {
         let limits = SnapshotLimits::new(2, 4, 6);
         for (header, expected) in [
-            (Header { count: 3, total: 3, max: 1 }, Some(SnapshotError::RowLimit)),
-            (Header { count: 1, total: 5, max: 5 }, Some(SnapshotError::NameLimit)),
-            (Header { count: 2, total: 8, max: 4 }, Some(SnapshotError::TotalTextLimit)),
-            (Header { count: 2, total: 6, max: 4 }, None),
+            (
+                Header {
+                    count: 3,
+                    total: 3,
+                    max: 1,
+                },
+                Some(SnapshotError::RowLimit),
+            ),
+            (
+                Header {
+                    count: 1,
+                    total: 5,
+                    max: 5,
+                },
+                Some(SnapshotError::NameLimit),
+            ),
+            (
+                Header {
+                    count: 2,
+                    total: 8,
+                    max: 4,
+                },
+                Some(SnapshotError::TotalTextLimit),
+            ),
+            (
+                Header {
+                    count: 2,
+                    total: 6,
+                    max: 4,
+                },
+                None,
+            ),
         ] {
             assert_eq!(header.rejected(limits), Ok(expected));
         }
         assert_eq!(
-            Header { count: 0, total: 1, max: 1 }.rejected(limits),
+            Header {
+                count: 0,
+                total: 1,
+                max: 1
+            }
+            .rejected(limits),
             Err(SnapshotError::InvalidData)
         );
         assert_eq!(
-            Header { count: 1, total: 0, max: 0 }.rejected(limits),
+            Header {
+                count: 1,
+                total: 0,
+                max: 0
+            }
+            .rejected(limits),
             Err(SnapshotError::InvalidData)
         );
     }
@@ -268,10 +324,26 @@ mod tests {
     fn decoder_accepts_exact_64_bit_and_utf8_without_normalization() {
         let mut decoder = Decoder::new(SnapshotLimits::default());
         let name = "  ação\0🚀  ";
-        decoder.push(i64::MAX, 12, i64::MAX, name.as_bytes().to_vec()).unwrap();
+        decoder
+            .push(i64::MAX, 12, i64::MAX, name.as_bytes().to_vec())
+            .unwrap();
         let size = name.len() as i64;
-        let rows = decoder.finish(&Header { count: 1, total: size, max: size }).unwrap();
-        assert_eq!(rows, vec![ProductRow { id: i64::MAX, ordinal: 12, name: name.to_owned(), quantity: i64::MAX }]);
+        let rows = decoder
+            .finish(&Header {
+                count: 1,
+                total: size,
+                max: size,
+            })
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![ProductRow {
+                id: i64::MAX,
+                ordinal: 12,
+                name: name.to_owned(),
+                quantity: i64::MAX
+            }]
+        );
     }
 
     #[test]
@@ -287,7 +359,10 @@ mod tests {
             (2, 10, 0, b"a".to_vec()),
             (1, 11, 0, b"a".to_vec()),
         ] {
-            assert_eq!(decoder.push(id, ordinal, quantity, bytes), Err(SnapshotError::InvalidData));
+            assert_eq!(
+                decoder.push(id, ordinal, quantity, bytes),
+                Err(SnapshotError::InvalidData)
+            );
         }
         assert_eq!(decoder.rows.len(), 1);
     }
@@ -295,11 +370,27 @@ mod tests {
     #[test]
     fn decoder_rechecks_limits_and_exact_header() {
         let mut decoder = Decoder::new(SnapshotLimits::new(2, 3, 4));
-        assert_eq!(decoder.push(1, 0, 0, b"four".to_vec()), Err(SnapshotError::NameLimit));
+        assert_eq!(
+            decoder.push(1, 0, 0, b"four".to_vec()),
+            Err(SnapshotError::NameLimit)
+        );
         decoder.push(1, 0, 0, b"abc".to_vec()).unwrap();
-        assert_eq!(decoder.push(2, 1, 0, b"ab".to_vec()), Err(SnapshotError::TotalTextLimit));
+        assert_eq!(
+            decoder.push(2, 1, 0, b"ab".to_vec()),
+            Err(SnapshotError::TotalTextLimit)
+        );
         decoder.push(2, 1, 0, b"d".to_vec()).unwrap();
-        assert_eq!(decoder.push(3, 2, 0, b"e".to_vec()), Err(SnapshotError::RowLimit));
-        assert_eq!(decoder.finish(&Header { count: 2, total: 4, max: 2 }), Err(SnapshotError::InvalidData));
+        assert_eq!(
+            decoder.push(3, 2, 0, b"e".to_vec()),
+            Err(SnapshotError::RowLimit)
+        );
+        assert_eq!(
+            decoder.finish(&Header {
+                count: 2,
+                total: 4,
+                max: 2
+            }),
+            Err(SnapshotError::InvalidData)
+        );
     }
 }
