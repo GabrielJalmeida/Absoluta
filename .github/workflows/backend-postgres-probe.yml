@@ -73,7 +73,9 @@ jobs:
             exit 1
           fi
           cargo test -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline postgres_probe::tests::preflight
+          cargo test -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline postgres_probe::reservation_mapping::tests
           cargo test --release -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline postgres_probe::tests::preflight
+          cargo test --release -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline postgres_probe::reservation_mapping::tests
           cargo test -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline http::persistent::tests::preflight_
           cargo test --release -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline http::persistent::tests::preflight_
           cargo test -p absoluta-server --test stock_reservation_fixture --locked --offline
@@ -371,7 +373,9 @@ jobs:
             exit 1
           fi
           cargo test -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline postgres_probe::tests::preflight
+          cargo test -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline postgres_probe::reservation_mapping::tests
           cargo test --release -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline postgres_probe::tests::preflight
+          cargo test --release -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline postgres_probe::reservation_mapping::tests
           cargo test -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline http::persistent::tests::preflight_
           cargo test --release -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline http::persistent::tests::preflight_
           cargo test -p absoluta-server --test stock_reservation_fixture --locked --offline

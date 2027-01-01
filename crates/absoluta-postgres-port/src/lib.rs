@@ -1,6 +1,7 @@
 //! One supervised direct child per host-owned port. Fixed fixture readiness,
 //! read-only snapshot and closed experimental transaction. No raw SQL transport.
 
+pub mod reservation;
 pub mod snapshot;
 pub mod snapshot_wire;
 mod transaction_port;
