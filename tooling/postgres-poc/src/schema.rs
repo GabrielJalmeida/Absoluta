@@ -5,7 +5,8 @@ use postgres::{Client, GenericClient, IsolationLevel};
 
 pub(crate) const VERSION: i32 = 1;
 pub(crate) const MIGRATION_SQL: &str = include_str!("../migrations/0001_initial.sql");
-pub(crate) const MIGRATION_SHA256: &str = "3187f4efe42df04df17fe1aed073a8b857acffa2551fc94458a8e342de2a66f6";
+pub(crate) const MIGRATION_SHA256: &str =
+    "3187f4efe42df04df17fe1aed073a8b857acffa2551fc94458a8e342de2a66f6";
 const FINGERPRINT_SQL: &str = include_str!("../migrations/schema_fingerprint.sql");
 pub(crate) const MIGRATION_LOCK: i64 = 0x41425350474d4947;
 
@@ -25,7 +26,10 @@ pub(crate) fn checked_role(db: &mut impl GenericClient, role: &str) -> Result<()
          FROM pg_catalog.pg_roles r WHERE rolname=current_user",
         &[&role],
     ).map_err(|_| SchemaError::Rejected)?;
-    if !row.try_get::<_, bool>(0).map_err(|_| SchemaError::Rejected)? {
+    if !row
+        .try_get::<_, bool>(0)
+        .map_err(|_| SchemaError::Rejected)?
+    {
         return Err(SchemaError::Rejected);
     }
     Ok(())
@@ -34,8 +38,13 @@ pub(crate) fn checked_role(db: &mut impl GenericClient, role: &str) -> Result<()
 pub(crate) fn check_embedded_digest(db: &mut impl GenericClient) -> Result<(), SchemaError> {
     // Pin exact migration bytes, including whitespace. The database computes
     // SHA-256 using its built-in function; no new Rust crypto dependency.
-    let digest: String = db.query_one("SELECT pg_catalog.encode(pg_catalog.sha256($1::bytea),'hex')", &[&MIGRATION_SQL.as_bytes()])
-        .and_then(|row| row.try_get(0)).map_err(|_| SchemaError::Rejected)?;
+    let digest: String = db
+        .query_one(
+            "SELECT pg_catalog.encode(pg_catalog.sha256($1::bytea),'hex')",
+            &[&MIGRATION_SQL.as_bytes()],
+        )
+        .and_then(|row| row.try_get(0))
+        .map_err(|_| SchemaError::Rejected)?;
     if digest != MIGRATION_SHA256 {
         return Err(SchemaError::Rejected);
     }
@@ -43,23 +52,30 @@ pub(crate) fn check_embedded_digest(db: &mut impl GenericClient) -> Result<(), S
 }
 
 pub(crate) fn fingerprint(db: &mut impl GenericClient) -> Result<String, SchemaError> {
-    db.query_one(FINGERPRINT_SQL, &[]).and_then(|row| row.try_get(0)).map_err(|_| SchemaError::Rejected)
+    db.query_one(FINGERPRINT_SQL, &[])
+        .and_then(|row| row.try_get(0))
+        .map_err(|_| SchemaError::Rejected)
 }
 
 pub(crate) fn verify_schema(db: &mut impl GenericClient) -> Result<(), SchemaError> {
     check_embedded_digest(db)?;
-    let owner = db.query_one(
-        "SELECT pg_catalog.pg_get_userbyid(nspowner)='abs_probe_migrator'
+    let owner = db
+        .query_one(
+            "SELECT pg_catalog.pg_get_userbyid(nspowner)='abs_probe_migrator'
          FROM pg_catalog.pg_namespace WHERE nspname='abs_probe'",
-        &[],
-    ).and_then(|row| row.try_get::<_, bool>(0)).map_err(|_| SchemaError::Rejected)?;
+            &[],
+        )
+        .and_then(|row| row.try_get::<_, bool>(0))
+        .map_err(|_| SchemaError::Rejected)?;
     if !owner {
         return Err(SchemaError::Rejected);
     }
-    let rows = db.query(
-        "SELECT version, migration_sha256, schema_sha256 FROM abs_probe.fixture_marker LIMIT 2",
-        &[],
-    ).map_err(|_| SchemaError::Rejected)?;
+    let rows = db
+        .query(
+            "SELECT version, migration_sha256, schema_sha256 FROM abs_probe.fixture_marker LIMIT 2",
+            &[],
+        )
+        .map_err(|_| SchemaError::Rejected)?;
     let [marker] = rows.as_slice() else {
         return Err(SchemaError::Rejected);
     };
@@ -69,9 +85,13 @@ pub(crate) fn verify_schema(db: &mut impl GenericClient) -> Result<(), SchemaErr
     if version != VERSION || migration != MIGRATION_SHA256 || recorded != fingerprint(db)? {
         return Err(SchemaError::Rejected);
     }
-    let scopes = db.query("SELECT id FROM abs_probe.scope ORDER BY id LIMIT 3", &[])
+    let scopes = db
+        .query("SELECT id FROM abs_probe.scope ORDER BY id LIMIT 3", &[])
         .map_err(|_| SchemaError::Rejected)?;
-    let ids = scopes.iter().map(|row| row.try_get::<_, i64>(0)).collect::<Result<Vec<_>, _>>()
+    let ids = scopes
+        .iter()
+        .map(|row| row.try_get::<_, i64>(0))
+        .collect::<Result<Vec<_>, _>>()
         .map_err(|_| SchemaError::Rejected)?;
     if ids != [1, 2] {
         return Err(SchemaError::Rejected);
@@ -89,7 +109,10 @@ fn verify_app_grants(db: &mut impl GenericClient) -> Result<(), SchemaError> {
          AND NOT pg_catalog.has_any_column_privilege(current_user,'abs_probe.fixture_marker','INSERT,UPDATE,REFERENCES')",
         &[],
     ).map_err(|_| SchemaError::Rejected)?;
-    if !row.try_get::<_, bool>(0).map_err(|_| SchemaError::Rejected)? {
+    if !row
+        .try_get::<_, bool>(0)
+        .map_err(|_| SchemaError::Rejected)?
+    {
         return Err(SchemaError::Rejected);
     }
     Ok(())
@@ -100,23 +123,37 @@ fn verify_app_grants(db: &mut impl GenericClient) -> Result<(), SchemaError> {
 pub fn verify_application(db: &mut Client, scope: FixtureScope) -> Result<(), SchemaError> {
     db.batch_execute("SET search_path=pg_catalog; SET statement_timeout='1500ms'; SET lock_timeout='200ms'; SET idle_in_transaction_session_timeout='5s'; SET transaction_timeout='8s';")
         .map_err(|_| SchemaError::Unavailable)?;
-    let mut tx = db.build_transaction().isolation_level(IsolationLevel::RepeatableRead).read_only(true).start()
+    let mut tx = db
+        .build_transaction()
+        .isolation_level(IsolationLevel::RepeatableRead)
+        .read_only(true)
+        .start()
         .map_err(|_| SchemaError::Unavailable)?;
     let result = (|| {
         checked_role(&mut tx, "abs_probe_app")?;
-        let locked = tx.query_one("SELECT pg_catalog.pg_try_advisory_xact_lock_shared($1)", &[&MIGRATION_LOCK])
-            .and_then(|row| row.try_get::<_, bool>(0)).map_err(|_| SchemaError::Unavailable)?;
+        let locked = tx
+            .query_one(
+                "SELECT pg_catalog.pg_try_advisory_xact_lock_shared($1)",
+                &[&MIGRATION_LOCK],
+            )
+            .and_then(|row| row.try_get::<_, bool>(0))
+            .map_err(|_| SchemaError::Unavailable)?;
         if !locked {
             return Err(SchemaError::Busy);
         }
         verify_schema(&mut tx)?;
         verify_app_grants(&mut tx)?;
-        let found = tx.query_opt("SELECT id FROM abs_probe.scope WHERE id=$1", &[&scope.id()])
+        let found = tx
+            .query_opt("SELECT id FROM abs_probe.scope WHERE id=$1", &[&scope.id()])
             .map_err(|_| SchemaError::Rejected)?;
         let Some(row) = found else {
             return Err(SchemaError::Rejected);
         };
-        if row.try_get::<_, i64>(0).map_err(|_| SchemaError::Rejected)? != scope.id() {
+        if row
+            .try_get::<_, i64>(0)
+            .map_err(|_| SchemaError::Rejected)?
+            != scope.id()
+        {
             return Err(SchemaError::Rejected);
         }
         Ok(())
