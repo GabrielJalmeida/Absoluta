@@ -1,7 +1,11 @@
-//! One supervised direct child per host-owned port. Only a fixed, read-only
-//! fixture readiness operation is allowed in this slice. No raw SQL transport.
+//! One supervised direct child per host-owned port. Fixed read-only fixture
+//! readiness and snapshot operations. No raw SQL transport.
 
 pub mod snapshot;
+pub mod snapshot_wire;
+
+use snapshot::{ProductRow, SnapshotLimits};
+use snapshot_wire::WireError;
 
 use std::num::NonZeroU16;
 use std::path::PathBuf;
@@ -15,6 +19,11 @@ const PORT: &str = "ABS_PG_PROBE_PORT";
 const PASSWORD: &str = "ABS_PG_PROBE_PASSWORD";
 const SCOPE: &str = "ABS_PG_PROBE_SCOPE";
 const OPT_IN: &str = "disposable-v1";
+const OPERATION: &str = "ABS_PG_PROBE_OPERATION";
+const READ_SNAPSHOT: &str = "read-snapshot-v1";
+const ROWS: &str = "ABS_PG_PROBE_ROWS";
+const NAME_BYTES: &str = "ABS_PG_PROBE_NAME_BYTES";
+const TOTAL_BYTES: &str = "ABS_PG_PROBE_TOTAL_BYTES";
 const POLL: Duration = Duration::from_millis(10);
 const CLEANUP_GRACE: Duration = Duration::from_secs(1);
 const MAX_OPERATION: Duration = Duration::from_secs(10);
@@ -25,6 +34,12 @@ pub const INVALID: u8 = 10;
 pub const UNAVAILABLE: u8 = 11;
 #[doc(hidden)]
 pub const REJECTED: u8 = 12;
+#[doc(hidden)]
+pub const ROW_LIMIT: u8 = 13;
+#[doc(hidden)]
+pub const NAME_LIMIT: u8 = 14;
+#[doc(hidden)]
+pub const TOTAL_TEXT_LIMIT: u8 = 15;
 
 /// Trusted host configuration; fixed IPv4 loopback address, role, database,
 /// bounded secret. No Debug or Display implementation for credentials.
@@ -76,6 +91,37 @@ impl FixtureConfig {
     }
 }
 
+/// Worker-only operation selector. Absence is the unchanged readiness path.
+/// The parent sets all read budgets; no fallback, clamping or arbitrary SQL.
+#[doc(hidden)]
+pub fn worker_snapshot_limits() -> Result<Option<SnapshotLimits>, ConfigError> {
+    let Some(operation) = std::env::var_os(OPERATION) else {
+        return Ok(None);
+    };
+    if operation != READ_SNAPSHOT {
+        return Err(ConfigError::Invalid);
+    }
+    let bound = |key| {
+        let raw = std::env::var(key).map_err(|_| ConfigError::Invalid)?;
+        let value = raw.parse::<usize>().map_err(|_| ConfigError::Invalid)?;
+        if value.to_string() != raw {
+            return Err(ConfigError::Invalid);
+        }
+        Ok(value)
+    };
+    let rows = bound(ROWS)?;
+    let name = bound(NAME_BYTES)?;
+    let total = bound(TOTAL_BYTES)?;
+    let limits = SnapshotLimits::new(rows, name, total);
+    if limits.rows() as usize != rows
+        || limits.name_bytes() as usize != name
+        || limits.total_bytes() as usize != total
+    {
+        return Err(ConfigError::Invalid);
+    }
+    Ok(Some(limits))
+}
+
 /// Only the two fixture scopes are representable; no principal or user input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FixtureScope {
@@ -123,6 +169,19 @@ pub enum CheckOutcome {
     CleanupUnconfirmed,
 }
 
+/// Read-only channel outcomes are sanitized; neither errors nor status codes
+/// contain submitted content, SQL, credentials or a partial snapshot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadError {
+    Connection(CheckOutcome),
+    RowLimit,
+    NameLimit,
+    TotalTextLimit,
+    Protocol(WireError),
+}
+
+type SnapshotReader = thread::JoinHandle<Result<Vec<ProductRow>, WireError>>;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PortCounters {
     pub started: u64,
@@ -135,6 +194,7 @@ pub struct PortCounters {
 pub struct ConnectionPort {
     worker: PathBuf,
     child: Option<Child>,
+    reader: Option<SnapshotReader>,
     counters: PortCounters,
 }
 
@@ -146,6 +206,7 @@ impl ConnectionPort {
         Ok(Self {
             worker,
             child: None,
+            reader: None,
             counters: PortCounters::default(),
         })
     }
@@ -154,7 +215,7 @@ impl ConnectionPort {
         self.counters
     }
     pub fn occupied(&self) -> bool {
-        self.child.is_some()
+        self.child.is_some() || self.reader.is_some()
     }
 
     /// Performs one read-only readiness check. The synchronous driver and
@@ -181,29 +242,14 @@ impl ConnectionPort {
         deadline: Instant,
         cancelled: impl Fn() -> bool,
     ) -> CheckOutcome {
-        if self.child.is_some() {
+        if self.occupied() {
             return CheckOutcome::CleanupUnconfirmed;
         }
         let deadline = deadline.min(Instant::now() + MAX_OPERATION);
         if let Some(reason) = stop_reason(deadline, &cancelled) {
             return reason;
         }
-        let mut command = Command::new(&self.worker);
-        command
-            .env_clear()
-            .env(ENABLE, OPT_IN)
-            .env(PORT, config.port.get().to_string())
-            .env(PASSWORD, &config.password)
-            .env(SCOPE, scope.wire())
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        // Windows system libraries can require SystemRoot. Never inherit
-        // DATABASE_URL, PG*, PATH, unrelated application secrets or stdio.
-        #[cfg(windows)]
-        if let Some(root) = std::env::var_os("SystemRoot") {
-            command.env("SystemRoot", root);
-        }
+        let mut command = self.command(config, scope);
         match command.spawn() {
             Ok(child) => {
                 self.child = Some(child);
@@ -239,6 +285,114 @@ impl ConnectionPort {
         }
     }
 
+    fn command(&self, config: &FixtureConfig, scope: FixtureScope) -> Command {
+        let mut command = Command::new(&self.worker);
+        command
+            .env_clear()
+            .env(ENABLE, OPT_IN)
+            .env(PORT, config.port.get().to_string())
+            .env(PASSWORD, &config.password)
+            .env(SCOPE, scope.wire())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        // Windows system libraries can require SystemRoot. Never inherit
+        // DATABASE_URL, PG*, PATH, unrelated application secrets or stdio.
+        #[cfg(windows)]
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            command.env("SystemRoot", root);
+        }
+        command
+    }
+
+    /// One bounded read-only snapshot, supervised by the same exclusive slot
+    /// as readiness. The pipe reader runs independently so a full pipe cannot
+    /// deadlock process completion. Neither child exit nor EOF alone is success.
+    pub fn read_with_cancel(
+        &mut self,
+        config: &FixtureConfig,
+        scope: FixtureScope,
+        limits: SnapshotLimits,
+        deadline: Instant,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Vec<ProductRow>, ReadError> {
+        if self.occupied() {
+            return Err(ReadError::Connection(CheckOutcome::CleanupUnconfirmed));
+        }
+        let deadline = deadline.min(Instant::now() + MAX_OPERATION);
+        if let Some(reason) = stop_reason(deadline, &cancelled) {
+            return Err(ReadError::Connection(reason));
+        }
+        let mut command = self.command(config, scope);
+        command
+            .env(OPERATION, READ_SNAPSHOT)
+            .env(ROWS, limits.rows().to_string())
+            .env(NAME_BYTES, limits.name_bytes().to_string())
+            .env(TOTAL_BYTES, limits.total_bytes().to_string())
+            .stdout(Stdio::piped());
+        let mut child = command.spawn().map_err(|_| {
+            ReadError::Connection(
+                stop_reason(deadline, &cancelled).unwrap_or(CheckOutcome::SpawnFailed),
+            )
+        })?;
+        let output = child.stdout.take();
+        self.child = Some(child);
+        self.counters.started += 1;
+        let Some(mut output) = output else {
+            return Err(self.abort_read(ReadError::Connection(CheckOutcome::WorkerFailed)));
+        };
+        let reader = thread::Builder::new()
+            .name("abs-pg-snapshot-reader".to_owned())
+            .spawn(move || snapshot_wire::read_snapshot(&mut output, scope, limits));
+        match reader {
+            Ok(reader) => self.reader = Some(reader),
+            Err(_) => return Err(self.abort_read(ReadError::Connection(CheckOutcome::WorkerFailed))),
+        }
+        let mut status = None;
+        let mut decoded = None;
+        loop {
+            if let Some(reason) = stop_reason(deadline, &cancelled) {
+                return Err(self.abort_read(ReadError::Connection(reason)));
+            }
+            if status.is_none() {
+                match self.poll_child() {
+                    Ok(value) => status = value,
+                    Err(()) => {
+                        return Err(self.abort_read(ReadError::Connection(CheckOutcome::WorkerFailed)));
+                    }
+                }
+            }
+            // is_finished is the prerequisite: never block in join on a
+            // reader whose pipe is still open.
+            if self.reader.as_ref().is_some_and(thread::JoinHandle::is_finished)
+                && let Some(reader) = self.reader.take()
+            {
+                decoded = Some(reader.join().unwrap_or(Err(WireError::Io)));
+            }
+            match (status.take(), decoded.take()) {
+                (Some(status), Some(frame)) => {
+                    if let Some(reason) = stop_reason(deadline, &cancelled) {
+                        return Err(ReadError::Connection(reason));
+                    }
+                    return decode_read(status, frame);
+                }
+                (pending_status, pending_frame) => {
+                    status = pending_status;
+                    decoded = pending_frame;
+                }
+            }
+            thread::sleep(POLL.min(deadline.saturating_duration_since(Instant::now())));
+        }
+    }
+
+    fn abort_read(&mut self, error: ReadError) -> ReadError {
+        if self.recover() {
+            error
+        } else {
+            ReadError::Connection(CheckOutcome::CleanupUnconfirmed)
+        }
+    }
+
     fn poll_child(&mut self) -> Result<Option<ExitStatus>, ()> {
         let Some(child) = self.child.as_mut() else {
             return Err(());
@@ -258,13 +412,26 @@ impl ConnectionPort {
     /// direct child's exit with try_wait, or keep the slot quarantined.
     /// Explicitly retry recover() before reusing a quarantined port.
     pub fn recover(&mut self) -> bool {
-        let Some(child) = self.child.as_mut() else {
+        if !self.occupied() {
             return true;
-        };
+        }
+        if let Some(child) = self.child.as_mut() {
+            let _ = child.kill();
+        }
         let until = Instant::now() + CLEANUP_GRACE;
-        let _ = child.kill();
         loop {
-            if let Ok(Some(_)) = self.poll_child() {
+            if self.child.is_some() {
+                let _ = self.poll_child();
+            }
+            // EOF or a decoding error must have terminated the reader, even
+            // when the child has already been reaped. Keep a stuck reader
+            // quarantined rather than detaching it to admit another operation.
+            if self.reader.as_ref().is_some_and(thread::JoinHandle::is_finished)
+                && let Some(reader) = self.reader.take()
+            {
+                let _ = reader.join();
+            }
+            if !self.occupied() {
                 return true;
             }
             if Instant::now() >= until {
@@ -300,5 +467,49 @@ fn decode(status: ExitStatus) -> CheckOutcome {
         Some(code) if code == i32::from(UNAVAILABLE) => CheckOutcome::DatabaseUnavailable,
         Some(code) if code == i32::from(REJECTED) => CheckOutcome::FixtureRejected,
         _ => CheckOutcome::WorkerFailed,
+    }
+}
+
+fn decode_read(
+    status: ExitStatus,
+    frame: Result<Vec<ProductRow>, WireError>,
+) -> Result<Vec<ProductRow>, ReadError> {
+    match status.code() {
+        Some(0) => frame.map_err(ReadError::Protocol),
+        Some(code) if code == i32::from(ROW_LIMIT) => Err(ReadError::RowLimit),
+        Some(code) if code == i32::from(NAME_LIMIT) => Err(ReadError::NameLimit),
+        Some(code) if code == i32::from(TOTAL_TEXT_LIMIT) => Err(ReadError::TotalTextLimit),
+        _ => Err(ReadError::Connection(decode(status))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reader_without_eof_quarantines_the_shared_slot_until_join() {
+        let mut port = ConnectionPort::new(std::env::current_exe().unwrap()).unwrap();
+        let (send, receive) = std::sync::mpsc::channel::<()>();
+        port.reader = Some(thread::spawn(move || {
+            receive.recv().unwrap();
+            Ok(Vec::new())
+        }));
+        assert!(!port.recover());
+        assert!(port.occupied());
+        let config = FixtureConfig::new(1, "test-only".to_owned()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        assert_eq!(
+            port.check_with_cancel(&config, FixtureScope::A, deadline, || false),
+            CheckOutcome::CleanupUnconfirmed
+        );
+        assert_eq!(
+            port.read_with_cancel(&config, FixtureScope::A, SnapshotLimits::default(), deadline, || false),
+            Err(ReadError::Connection(CheckOutcome::CleanupUnconfirmed))
+        );
+        assert_eq!(port.counters(), PortCounters::default());
+        send.send(()).unwrap();
+        assert!(port.recover());
+        assert!(!port.occupied());
     }
 }
