@@ -38,7 +38,10 @@ impl FixtureConfig {
         let port = NonZeroU16::new(port).ok_or(ConfigError::Invalid)?;
         // This is a synthetic fixture secret, not a production password policy.
         // Printable ASCII only; no NUL, line break or unbounded input.
-        if password.is_empty() || password.len() > 128 || !password.bytes().all(|c| c.is_ascii_graphic()) {
+        if password.is_empty()
+            || password.len() > 128
+            || !password.bytes().all(|c| c.is_ascii_graphic())
+        {
             return Err(ConfigError::Invalid);
         }
         Ok(Self { port, password })
@@ -48,7 +51,10 @@ impl FixtureConfig {
         if std::env::var(ENABLE).as_deref() != Ok(OPT_IN) {
             return Err(ConfigError::Invalid);
         }
-        let port = std::env::var(PORT).map_err(|_| ConfigError::Invalid)?.parse::<u16>().map_err(|_| ConfigError::Invalid)?;
+        let port = std::env::var(PORT)
+            .map_err(|_| ConfigError::Invalid)?
+            .parse::<u16>()
+            .map_err(|_| ConfigError::Invalid)?;
         let password = std::env::var(PASSWORD).map_err(|_| ConfigError::Invalid)?;
         Self::new(port, password)
     }
@@ -63,7 +69,10 @@ pub enum FixtureScope {
 
 impl FixtureScope {
     fn wire(self) -> &'static str {
-        match self { Self::A => "1", Self::B => "2" }
+        match self {
+            Self::A => "1",
+            Self::B => "2",
+        }
     }
 
     fn from_wire() -> Result<Self, ConfigError> {
@@ -75,7 +84,10 @@ impl FixtureScope {
     }
 
     fn id(self) -> i64 {
-        match self { Self::A => 1, Self::B => 2 }
+        match self {
+            Self::A => 1,
+            Self::B => 2,
+        }
     }
 }
 
@@ -110,49 +122,99 @@ pub struct ConnectionPort {
 
 impl ConnectionPort {
     pub fn new(worker: PathBuf) -> Result<Self, ConfigError> {
-        if !worker.is_absolute() { return Err(ConfigError::Invalid); }
-        Ok(Self { worker, child: None, counters: PortCounters::default() })
+        if !worker.is_absolute() {
+            return Err(ConfigError::Invalid);
+        }
+        Ok(Self {
+            worker,
+            child: None,
+            counters: PortCounters::default(),
+        })
     }
 
-    pub fn counters(&self) -> PortCounters { self.counters }
-    pub fn occupied(&self) -> bool { self.child.is_some() }
+    pub fn counters(&self) -> PortCounters {
+        self.counters
+    }
+    pub fn occupied(&self) -> bool {
+        self.child.is_some()
+    }
 
     /// Performs one read-only readiness check. The synchronous driver and
     /// connection close execute in the direct child, never in the host thread.
     /// `deadline` is an absolute monotonic deadline; late success is discarded.
-    pub fn check(&mut self, config: &FixtureConfig, scope: FixtureScope, deadline: Instant, cancelled: &AtomicBool) -> CheckOutcome {
-        if self.child.is_some() { return CheckOutcome::CleanupUnconfirmed; }
+    pub fn check(
+        &mut self,
+        config: &FixtureConfig,
+        scope: FixtureScope,
+        deadline: Instant,
+        cancelled: &AtomicBool,
+    ) -> CheckOutcome {
+        if self.child.is_some() {
+            return CheckOutcome::CleanupUnconfirmed;
+        }
         let deadline = deadline.min(Instant::now() + MAX_OPERATION);
-        if let Some(reason) = stop_reason(deadline, cancelled) { return reason; }
+        if let Some(reason) = stop_reason(deadline, cancelled) {
+            return reason;
+        }
         let mut command = Command::new(&self.worker);
-        command.env_clear()
-            .env(ENABLE, OPT_IN).env(PORT, config.port.get().to_string())
-            .env(PASSWORD, &config.password).env(SCOPE, scope.wire())
-            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        command
+            .env_clear()
+            .env(ENABLE, OPT_IN)
+            .env(PORT, config.port.get().to_string())
+            .env(PASSWORD, &config.password)
+            .env(SCOPE, scope.wire())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
         // Windows system libraries can require SystemRoot. Never inherit
         // DATABASE_URL, PG*, PATH, unrelated application secrets or stdio.
         #[cfg(windows)]
-        if let Some(root) = std::env::var_os("SystemRoot") { command.env("SystemRoot", root); }
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            command.env("SystemRoot", root);
+        }
         match command.spawn() {
-            Ok(child) => { self.child = Some(child); self.counters.started += 1; }
+            Ok(child) => {
+                self.child = Some(child);
+                self.counters.started += 1;
+            }
             Err(_) => return stop_reason(deadline, cancelled).unwrap_or(CheckOutcome::SpawnFailed),
         }
         loop {
             if let Some(reason) = stop_reason(deadline, cancelled) {
-                return if self.recover() { reason } else { CheckOutcome::CleanupUnconfirmed };
+                return if self.recover() {
+                    reason
+                } else {
+                    CheckOutcome::CleanupUnconfirmed
+                };
             }
             match self.poll_child() {
-                Ok(Some(status)) => return stop_reason(deadline, cancelled).unwrap_or_else(|| decode(status)),
-                Ok(None) => thread::sleep(POLL.min(deadline.saturating_duration_since(Instant::now()))),
-                Err(()) => return if self.recover() { CheckOutcome::WorkerFailed } else { CheckOutcome::CleanupUnconfirmed },
+                Ok(Some(status)) => {
+                    return stop_reason(deadline, cancelled).unwrap_or_else(|| decode(status));
+                }
+                Ok(None) => {
+                    thread::sleep(POLL.min(deadline.saturating_duration_since(Instant::now())))
+                }
+                Err(()) => {
+                    return if self.recover() {
+                        CheckOutcome::WorkerFailed
+                    } else {
+                        CheckOutcome::CleanupUnconfirmed
+                    };
+                }
             }
         }
     }
 
     fn poll_child(&mut self) -> Result<Option<ExitStatus>, ()> {
-        let Some(child) = self.child.as_mut() else { return Err(()); };
+        let Some(child) = self.child.as_mut() else {
+            return Err(());
+        };
         match child.try_wait() {
-            Ok(Some(status)) => { self.child = None; self.counters.reaped += 1; Ok(Some(status)) }
+            Ok(Some(status)) => {
+                self.child = None;
+                self.counters.reaped += 1;
+                Ok(Some(status))
+            }
             Ok(None) => Ok(None),
             Err(_) => Err(()),
         }
@@ -162,12 +224,18 @@ impl ConnectionPort {
     /// direct child's exit with try_wait, or keep the slot quarantined.
     /// Explicitly retry recover() before reusing a quarantined port.
     pub fn recover(&mut self) -> bool {
-        let Some(child) = self.child.as_mut() else { return true; };
+        let Some(child) = self.child.as_mut() else {
+            return true;
+        };
         let until = Instant::now() + CLEANUP_GRACE;
         let _ = child.kill();
         loop {
-            if let Ok(Some(_)) = self.poll_child() { return true; }
-            if Instant::now() >= until { return false; }
+            if let Ok(Some(_)) = self.poll_child() {
+                return true;
+            }
+            if Instant::now() >= until {
+                return false;
+            }
             thread::sleep(POLL.min(until.saturating_duration_since(Instant::now())));
         }
     }
@@ -182,9 +250,13 @@ impl Drop for ConnectionPort {
 }
 
 fn stop_reason(deadline: Instant, cancelled: &AtomicBool) -> Option<CheckOutcome> {
-    if cancelled.load(Ordering::Acquire) { Some(CheckOutcome::Cancelled) }
-    else if Instant::now() >= deadline { Some(CheckOutcome::DeadlineExceeded) }
-    else { None }
+    if cancelled.load(Ordering::Acquire) {
+        Some(CheckOutcome::Cancelled)
+    } else if Instant::now() >= deadline {
+        Some(CheckOutcome::DeadlineExceeded)
+    } else {
+        None
+    }
 }
 
 fn decode(status: ExitStatus) -> CheckOutcome {
@@ -201,9 +273,15 @@ fn decode(status: ExitStatus) -> CheckOutcome {
 /// errors, credentials, SQL, data or identifiers beyond a status category.
 #[doc(hidden)]
 pub fn worker_exit_code() -> u8 {
-    if std::env::args_os().nth(1).is_some() { return INVALID; }
-    let Ok(config) = FixtureConfig::from_fixture_env() else { return INVALID; };
-    let Ok(scope) = FixtureScope::from_wire() else { return INVALID; };
+    if std::env::args_os().nth(1).is_some() {
+        return INVALID;
+    }
+    let Ok(config) = FixtureConfig::from_fixture_env() else {
+        return INVALID;
+    };
+    let Ok(scope) = FixtureScope::from_wire() else {
+        return INVALID;
+    };
     match readiness(&config, scope) {
         Ok(()) => 0,
         Err(code) => code,
@@ -211,18 +289,35 @@ pub fn worker_exit_code() -> u8 {
 }
 
 fn readiness(config: &FixtureConfig, scope: FixtureScope) -> Result<(), u8> {
-    let mut db: Client = Config::new().host("127.0.0.1")
-        .port(config.port.get()).user("abs_probe_app").dbname("abs_probe")
-        .password(config.password.as_bytes()).connect_timeout(Duration::from_secs(3))
-        .application_name("absoluta-postgres-connection-poc").connect(NoTls)
+    let mut db: Client = Config::new()
+        .host("127.0.0.1")
+        .port(config.port.get())
+        .user("abs_probe_app")
+        .dbname("abs_probe")
+        .password(config.password.as_bytes())
+        .connect_timeout(Duration::from_secs(3))
+        .application_name("absoluta-postgres-connection-poc")
+        .connect(NoTls)
         .map_err(|_| UNAVAILABLE)?;
     db.batch_execute("SET statement_timeout='1500ms'; SET lock_timeout='200ms'; SET idle_in_transaction_session_timeout='5s'; SET transaction_timeout='8s';").map_err(|_| UNAVAILABLE)?;
     let role = db.query_one("SELECT current_database()='abs_probe' AND current_user='abs_probe_app' AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreatedb AND NOT rolcreaterole FROM pg_roles WHERE rolname=current_user", &[]).map_err(|_| REJECTED)?;
-    if !role.try_get::<_, bool>(0).map_err(|_| REJECTED)? { return Err(REJECTED); }
-    let marker = db.query_one("SELECT version FROM abs_probe.fixture_marker", &[]).map_err(|_| REJECTED)?;
-    if marker.try_get::<_, i32>(0).map_err(|_| REJECTED)? != 1 { return Err(REJECTED); }
-    let found = db.query_opt("SELECT id FROM abs_probe.scope WHERE id=$1", &[&scope.id()]).map_err(|_| REJECTED)?;
-    let Some(row) = found else { return Err(REJECTED); };
-    if row.try_get::<_, i64>(0).map_err(|_| REJECTED)? != scope.id() { return Err(REJECTED); }
+    if !role.try_get::<_, bool>(0).map_err(|_| REJECTED)? {
+        return Err(REJECTED);
+    }
+    let marker = db
+        .query_one("SELECT version FROM abs_probe.fixture_marker", &[])
+        .map_err(|_| REJECTED)?;
+    if marker.try_get::<_, i32>(0).map_err(|_| REJECTED)? != 1 {
+        return Err(REJECTED);
+    }
+    let found = db
+        .query_opt("SELECT id FROM abs_probe.scope WHERE id=$1", &[&scope.id()])
+        .map_err(|_| REJECTED)?;
+    let Some(row) = found else {
+        return Err(REJECTED);
+    };
+    if row.try_get::<_, i64>(0).map_err(|_| REJECTED)? != scope.id() {
+        return Err(REJECTED);
+    }
     db.close().map_err(|_| UNAVAILABLE)
 }
