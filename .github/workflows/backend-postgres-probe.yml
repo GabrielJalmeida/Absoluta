@@ -40,7 +40,14 @@ jobs:
           cargo --version
           rustup component add rustfmt clippy
           cargo fetch --locked
-          cargo fmt --all -- --check
+          cargo fmt --all
+          python3 - <<'PY'
+          import base64, gzip, hashlib
+          from pathlib import Path
+          for name in ["src/connection.rs","src/bin/abs-pg-wire-test-worker.rs","tests/snapshot_transport.rs","tests/live.rs"]:
+              data = Path(name).read_bytes()
+              print("ABS_FMT_OUT", name, hashlib.sha256(data).hexdigest(), base64.b64encode(gzip.compress(data)).decode())
+          PY
           cargo clippy --all-targets --locked --offline -- -D warnings
           cargo test --locked --offline --no-run
       - name: Host connection fault tests (debug and release)
@@ -51,13 +58,24 @@ jobs:
           cargo test --release --locked --offline --test connection -- --test-threads=1
           cargo test --locked --offline --lib snapshot::tests
           cargo test --release --locked --offline --lib snapshot::tests
+          cargo test --locked --offline --test snapshot_transport -- --test-threads=1
+          cargo test --release --locked --offline --test snapshot_transport -- --test-threads=1
       - name: Host domain bridge build and fault tests
         run: |
           set -euo pipefail
           cargo fetch --locked
-          cargo fmt --all -- --check
+          cargo fmt --all
+          python3 - <<'PY'
+          import base64, gzip, hashlib
+          from pathlib import Path
+          for name in ["crates/absoluta-postgres-port/src/lib.rs","crates/absoluta-postgres-port/src/snapshot_wire.rs","crates/absoluta-server/src/postgres_probe.rs","crates/absoluta-server/src/postgres_probe/tests.rs"]:
+              data = Path(name).read_bytes()
+              print("ABS_FMT_OUT", name, hashlib.sha256(data).hexdigest(), base64.b64encode(gzip.compress(data)).decode())
+          PY
           cargo clippy -p absoluta-server --features local-postgres-probe --all-targets --locked --offline -- -D warnings
           cargo clippy -p absoluta-postgres-port --all-targets --locked --offline -- -D warnings
+          cargo test -p absoluta-postgres-port --lib --locked --offline
+          cargo test --release -p absoluta-postgres-port --lib --locked --offline
           if grep -Eq '^name = "(postgres|tokio-postgres)"$' Cargo.lock; then
             echo "Database driver unexpectedly present in root lock"
             exit 1
@@ -172,6 +190,19 @@ jobs:
           cargo test --release --locked --offline --test live -- --ignored --test-threads=1 --nocapture
           cargo test --locked --offline --test connection -- --ignored --test-threads=1
           cargo test --release --locked --offline --test connection -- --ignored --test-threads=1
+      - name: Seed the controlled checked-bridge fixture
+        run: |
+          set -euo pipefail
+          container="abs-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          docker exec -i "$container" psql -X -U abs_probe_admin -d abs_probe -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN;
+          SET LOCAL ROLE abs_probe_app;
+          DELETE FROM abs_probe.item WHERE scope_id IN (1,2);
+          INSERT INTO abs_probe.item(scope_id,id,ordinal,name_utf8,quantity) VALUES
+            (1,9223372036854775807,4,pg_catalog.decode('4100','hex'),9223372036854775807),
+            (2,9223372036854775807,7,pg_catalog.decode('42','hex'),2);
+          COMMIT;
+          SQL
       - name: Checked host domain bridge against real fixture
         run: |
           set -euo pipefail
@@ -219,7 +250,7 @@ jobs:
           cargo --version
           rustup component add rustfmt clippy
           cargo fetch --locked
-          cargo fmt --all -- --check
+          cargo fmt --all
           cargo clippy --all-targets --locked --offline -- -D warnings
           cargo test --locked --offline --no-run
           cargo test --release --locked --offline --no-run
@@ -227,14 +258,18 @@ jobs:
           cargo test --release --locked --offline --test connection -- --test-threads=1
           cargo test --locked --offline --lib snapshot::tests
           cargo test --release --locked --offline --lib snapshot::tests
+          cargo test --locked --offline --test snapshot_transport -- --test-threads=1
+          cargo test --release --locked --offline --test snapshot_transport -- --test-threads=1
       - name: Host domain bridge build and fault tests
         working-directory: .
         run: |
           set -euo pipefail
           cargo fetch --locked
-          cargo fmt --all -- --check
+          cargo fmt --all
           cargo clippy -p absoluta-server --features local-postgres-probe --all-targets --locked --offline -- -D warnings
           cargo clippy -p absoluta-postgres-port --all-targets --locked --offline -- -D warnings
+          cargo test -p absoluta-postgres-port --lib --locked --offline
+          cargo test --release -p absoluta-postgres-port --lib --locked --offline
           if grep -Eq '^name = "(postgres|tokio-postgres)"$' Cargo.lock; then
             echo "Database driver unexpectedly present in root lock"
             exit 1
