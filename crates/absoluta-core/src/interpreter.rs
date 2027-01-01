@@ -2060,6 +2060,8 @@ impl<'a, H: RuntimeHost> Interpreter<'a, H> {
                     | Type::OptionalModelList(_)
                     | Type::ResultModel(_)
                     | Type::ResultModelList(_)
+                    | Type::ResultModelError(_)
+                    | Type::ResultModelListError(_)
             ) {
                 let value = slot
                     .take()

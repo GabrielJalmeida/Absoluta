@@ -56,7 +56,9 @@ fn domain(ty: Type) -> Domain {
         | Type::OptionalModel(_)
         | Type::OptionalModelList(_)
         | Type::ResultModel(_)
-        | Type::ResultModelList(_) => WRAPPER,
+        | Type::ResultModelList(_)
+        | Type::ResultModelError(_)
+        | Type::ResultModelListError(_) => WRAPPER,
     }
 }
 
@@ -610,7 +612,14 @@ impl Graph {
                             Some((value, success | WRAPPER))
                         }
                         NominalWrapperInit::Success(value) => Some((value, success)),
-                        NominalWrapperInit::Failure(value) => Some((value, TEXT)),
+                        NominalWrapperInit::Failure(value) => Some((
+                            value,
+                            binding
+                                .kind
+                                .failure()
+                                .map(|failure| domain(failure.ty()))
+                                .unwrap_or(TEXT),
+                        )),
                         NominalWrapperInit::Returned(value) => Some((value, WRAPPER)),
                     };
                     if let Some((value, allowed)) = initializer {

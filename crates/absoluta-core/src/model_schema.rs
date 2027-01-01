@@ -14,6 +14,10 @@ impl ModelId {
     pub fn index(self) -> usize {
         usize::from(self.0)
     }
+
+    pub(crate) fn from_index(index: usize) -> Self {
+        Self(u16::try_from(index).expect("model index fits u16"))
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]

@@ -286,20 +286,27 @@ impl Parser<'_> {
                 token.span,
             ));
         }
-        if !optional {
+        let error = if optional {
+            None
+        } else {
             let failure = self.expect_token(TokenKind::Identifier, "expected result error type")?;
-            if self.token_text(failure)? != "text" {
+            let failure_name = self.token_text(failure)?;
+            if (ScalarType::from_keyword(&failure_name).is_some() && failure_name != "text")
+                || matches!(failure_name.as_str(), "optional" | "result" | "list")
+            {
                 return Err(syntax_error(
-                    "nominal result error type must be text",
+                    "nominal result error type must be text or a model type",
                     failure.span,
                 ));
             }
-        }
+            Some((failure_name, failure.span))
+        };
         Ok(NominalWrapperAnnotation {
             optional,
             list,
             model,
             span: token.span,
+            error,
         })
     }
 

@@ -46,6 +46,23 @@ const ORDER: ModelSpec<'static> = ModelSpec {
     ],
 };
 const ORDER_VALUE: KindSpec<'static> = KindSpec::Atom(AtomSpec::Model(ORDER));
+const PRODUCT_ERROR: ModelSpec<'static> = ModelSpec {
+    name: "estoque.ErroProduto",
+    fields: &[
+        (
+            "codigo",
+            FieldSpec::Data(DataKind::Scalar(ScalarKind::Text)),
+        ),
+        (
+            "mensagem",
+            FieldSpec::Data(DataKind::Scalar(ScalarKind::Text)),
+        ),
+    ],
+};
+const RESULT_NOMINAL_ERROR: KindSpec<'static> = KindSpec::Result {
+    success: AtomSpec::ModelList(PRODUCT),
+    failure: AtomSpec::Model(PRODUCT_ERROR),
+};
 const PRODUCT_VALUE: KindSpec<'static> = KindSpec::Atom(AtomSpec::Model(PRODUCT));
 const CATALOG: KindSpec<'static> = KindSpec::Atom(AtomSpec::ModelList(PRODUCT));
 const OPTIONAL: KindSpec<'static> = KindSpec::Optional(AtomSpec::Model(PRODUCT));
@@ -62,7 +79,7 @@ const INT: KindSpec<'static> = KindSpec::Atom(AtomSpec::Data(DataKind::Scalar(Sc
 /// Complete domain fixture manifest. Stateless routes are internal codec
 /// probes and are intentionally excluded from the candidate contract; only
 /// stateful Produto CRUD operations are published as candidate operations.
-pub(crate) const DOMAIN_ROUTES: [DomainManifestRoute<'static>; 10] = [
+pub(crate) const DOMAIN_ROUTES: [DomainManifestRoute<'static>; 11] = [
     DomainManifestRoute {
         path: "/produto",
         caller: "estoque",
@@ -115,6 +132,15 @@ pub(crate) const DOMAIN_ROUTES: [DomainManifestRoute<'static>; 10] = [
         root: "pedido",
         parameters: &[ORDER_VALUE],
         result: ReturnSpec::Value(ORDER_VALUE),
+        operation: DomainOperation::Stateless,
+    },
+    DomainManifestRoute {
+        path: "/resultado-erro",
+        caller: "estoque",
+        target: "estoque",
+        root: "resultado_erro",
+        parameters: &[RESULT_NOMINAL_ERROR],
+        result: ReturnSpec::Value(RESULT_NOMINAL_ERROR),
         operation: DomainOperation::Stateless,
     },
     DomainManifestRoute {
@@ -800,5 +826,14 @@ mod tests {
         assert!(interfaces.contains("observacao: string | null;"));
         assert!(interfaces.contains("principal: Produto | null;"));
         assert!(interfaces.contains("brindes: Produto[] | null;"));
+
+        let result = kind_schema(RESULT_NOMINAL_ERROR);
+        assert_eq!(
+            result["oneOf"][1]["properties"]["fail"]["$ref"],
+            "#/components/schemas/ErroProduto"
+        );
+        let mut models = Vec::new();
+        collect_kind_models(RESULT_NOMINAL_ERROR, &mut models);
+        assert!(ts_interfaces(&models).contains("export interface ErroProduto"));
     }
 }
