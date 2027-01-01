@@ -414,3 +414,133 @@ fn named_snapshot_respects_cooperative_migration_lock() {
     checked(tx.rollback());
     assert!(snapshot(&mut reader, Scope::A).is_empty());
 }
+
+#[test]
+#[ignore = "requires disposable PostgreSQL fixture; CI runs explicitly"]
+fn supervised_named_snapshot_roundtrip_scope_limits_and_corruption() {
+    use absoluta_postgres_poc::connection::{
+        CheckOutcome, ConnectionPort, FixtureConfig, PortCounters, ReadError,
+    };
+    use absoluta_postgres_poc::snapshot::ProductRow;
+    use std::path::PathBuf;
+    use std::time::Instant;
+    let mut db = connect();
+    reset(&mut db);
+    let first = item(i64::MAX, 3, "  ação\0🚀  ", i64::MAX);
+    let second = item(2, 9, &"x".repeat(256 * 1024), 0);
+    let other = item(i64::MAX, 0, "B", 2);
+    checked(insert(&mut db, Scope::A, &first));
+    checked(insert(&mut db, Scope::A, &second));
+    checked(insert(&mut db, Scope::B, &other));
+    let mut port =
+        ConnectionPort::new(PathBuf::from(env!("CARGO_BIN_EXE_abs-pg-connect-worker"))).unwrap();
+    let config = FixtureConfig::from_fixture_env().unwrap();
+    let later = || Instant::now() + Duration::from_secs(5);
+    let rows = port
+        .read_with_cancel(
+            &config,
+            FixtureScope::A,
+            SnapshotLimits::default(),
+            later(),
+            || false,
+        )
+        .unwrap();
+    assert_eq!(
+        rows,
+        vec![
+            ProductRow {
+                id: first.id,
+                ordinal: first.ordinal,
+                name: first.name,
+                quantity: first.quantity
+            },
+            ProductRow {
+                id: second.id,
+                ordinal: second.ordinal,
+                name: second.name,
+                quantity: second.quantity
+            },
+        ]
+    );
+    let rows = port
+        .read_with_cancel(
+            &config,
+            FixtureScope::B,
+            SnapshotLimits::default(),
+            later(),
+            || false,
+        )
+        .unwrap();
+    assert_eq!(
+        rows,
+        vec![ProductRow {
+            id: other.id,
+            ordinal: other.ordinal,
+            name: other.name,
+            quantity: other.quantity
+        }]
+    );
+    for (limits, error) in [
+        (
+            SnapshotLimits::new(1, 1024 * 1024, 8 * 1024 * 1024),
+            ReadError::RowLimit,
+        ),
+        (
+            SnapshotLimits::new(2, 16, 8 * 1024 * 1024),
+            ReadError::NameLimit,
+        ),
+        (
+            SnapshotLimits::new(2, 1024 * 1024, 16),
+            ReadError::TotalTextLimit,
+        ),
+    ] {
+        assert_eq!(
+            port.read_with_cancel(&config, FixtureScope::A, limits, later(), || false),
+            Err(error)
+        );
+    }
+    checked(db.execute(
+        INSERT,
+        &[
+            &Scope::B.id(),
+            &2_i64,
+            &1_i64,
+            &[0xff_u8].as_slice(),
+            &0_i64,
+        ],
+    ));
+    assert_eq!(
+        port.read_with_cancel(
+            &config,
+            FixtureScope::B,
+            SnapshotLimits::default(),
+            later(),
+            || false
+        ),
+        Err(ReadError::Connection(CheckOutcome::FixtureRejected))
+    );
+    checked(db.execute(
+        "DELETE FROM abs_probe.item WHERE scope_id=$1 AND id=$2",
+        &[&Scope::B.id(), &2_i64],
+    ));
+    assert_eq!(
+        port.read_with_cancel(
+            &config,
+            FixtureScope::B,
+            SnapshotLimits::default(),
+            later(),
+            || false
+        )
+        .unwrap()
+        .len(),
+        1
+    );
+    assert_eq!(
+        port.counters(),
+        PortCounters {
+            started: 7,
+            reaped: 7
+        }
+    );
+    assert!(!port.occupied());
+}
