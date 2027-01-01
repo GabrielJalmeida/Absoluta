@@ -1,0 +1,16 @@
+# F6e.1e.2a — Coordenador experimental de transação host/worker
+
+Data: 01/01/2027. PR #84 (F6e.1e.1) mergeado em `95b2714` após CI 15/15 e probe 3/3. Este recorte permanece host-only, na fixture controlada de dois escopos; não há sintaxe, HTTP, regra .abs, persistência de CRUD ou driver no workspace raiz.
+
+## Contrato fechado
+- Operação `transaction-v1`, env isolada e limites originais; nenhum SQL ou escopo arbitrário. Protocolo de mensagem `ABSTX001` com tags distintas para snapshot inicial, candidato, staged, decisão e resolução. Frames de dados reaproveitam a validação limitada `ABSPG001`, sem EOF intermediário somente no codec fechado. A leitura read-only anterior continua exigindo EOF.
+- O worker abre a transação de negócio e lock antes do snapshot; recebe um candidato único e faz releitura exata conforme F6e.1e.1; publica staged. Host revalida igualdade exata com o candidato antes da autorização. Host pode reverter no início ou após staged. COMMIT só pode ser solicitado após autorização explícita, mensagem final e EOF; nenhuma decisão concatenada/trailing é aceita. Fechamento da conexão precede resolução.
+- O host mantém um filho direto e thread dona dos dois pipes, com mensagens internas de fase em número fixo; não bloqueia o supervisor com I/O. Deadline original (também teto local de 10s), cancelamento nos checkpoints; reuso exige EOF + exit zero + reap + join. Se cleanup não for confirmado, mantém slot ocupado. Callback trusted Rust de CPU deve ser limitado, cooperante e não lançar panic; não há preempção de código arbitrário de callback.
+- O ponto conservador de incerteza é antes de enfileirar a autorização positiva. Sem autorização: NotCommitted (não declara ACK de rollback). Com autorização e qualquer falha/timeout/saída incorreta: CommitUnknown, nunca replay automático. Confirmação só após resposta exata, zero, EOF, reap e join dentro do deadline. Slot livre não equivale a certeza do estado de negócio. Reconciliação e idempotência são etapas posteriores.
+- Substituição integral do snapshot como estratégia experimental; sem garantia de throughput, RSS total ou durabilidade diante de crash. O worker fixo não cria descendentes. A thread é limitada pelo protocolo, não por quota de memória do SO.
+
+## Validação
+Quatro testes novos no port (3 codec + quarentena), seis subprocessos sintéticos debug/release Linux/Windows, dois testes reais Linux debug/release. Sintético cobre perda da resposta após receber decisão, divergência de staged, cancelamento e deadline, ack malformado ou exit não zero, rollback antecipado/staged e transferência maior que pipe. A perda da resposta sintética não simula um COMMIT PG realmente executado; essa injeção real e a integração checked de domínio permanecem para F6e.1e.2b. Novo teste PG verifica escrita, reabertura e isolamento, rollback e cancelamento com observação independente. Gates pendentes; draft captura somente formatação, a restaurar para checks estritos antes de merge.
+
+## Próximo
+F6e.1e.2b integra ProductMapper/registry/budgets e a transição checked no host com o mesmo deadline, e caracteriza perda real de confirmação pós-COMMIT em fixture descartável. Só depois F6e.1f conecta CRUD persistente (não a API externa).
