@@ -11,6 +11,7 @@ use absoluta_postgres_port::{
     worker_snapshot_limits, worker_transaction_requested,
 };
 use postgres::{Client, Config, NoTls};
+use std::io::{Read, Write};
 use std::time::Duration;
 
 pub use absoluta_postgres_port::{
@@ -89,24 +90,40 @@ fn transaction(
     scope: FixtureScope,
     limits: SnapshotLimits,
 ) -> Result<(), u8> {
-    let mut db = connect(config)?;
     let mut input = std::io::stdin().lock();
     let mut output = std::io::stdout().lock();
+    let resolution = fixture_transaction_session(config, scope, limits, &mut input, &mut output)?;
+    wire::write_resolution(&mut output, resolution).map_err(|_| 1)
+}
+
+/// Execute the fixed transaction handshake and return only after the driver
+/// resolution and connection close. The production worker immediately writes
+/// the terminal resolution; the isolated test binary can omit that write.
+/// No runtime fault switch is present in the real worker.
+#[doc(hidden)]
+pub fn fixture_transaction_session(
+    config: &FixtureConfig,
+    scope: FixtureScope,
+    limits: SnapshotLimits,
+    input: &mut impl Read,
+    output: &mut impl Write,
+) -> Result<Resolution, u8> {
+    let mut db = connect(config)?;
     let tx = ProductTransaction::begin(&mut db, scope, limits).map_err(|_| UNAVAILABLE)?;
-    if wire::write_initial(&mut output, scope, limits, tx.snapshot()).is_err() {
+    if wire::write_initial(output, scope, limits, tx.snapshot()).is_err() {
         let _ = tx.rollback();
         return Err(1);
     }
-    let outcome = match wire::read_candidate(&mut input, scope, limits) {
+    let outcome = match wire::read_candidate(input, scope, limits) {
         Ok(Candidate::Rollback) => tx.rollback(),
         Ok(Candidate::Stage(candidate)) => {
             let staged = tx.stage(&candidate).map_err(|_| REJECTED)?;
             drop(candidate);
-            if wire::write_staged(&mut output, scope, limits, staged.snapshot()).is_err() {
+            if wire::write_staged(output, scope, limits, staged.snapshot()).is_err() {
                 let _ = staged.rollback();
                 return Err(1);
             }
-            match wire::read_decision(&mut input) {
+            match wire::read_decision(input) {
                 Ok(Decision::Commit) => staged.commit(),
                 Ok(Decision::Rollback) => staged.rollback(),
                 Err(_) => {
@@ -123,10 +140,9 @@ fn transaction(
     // Successful close is also required before publishing the end result.
     // If transport or cleanup fails, the host must preserve commit ambiguity.
     db.close().map_err(|_| UNAVAILABLE)?;
-    let resolution = match outcome {
+    Ok(match outcome {
         TransactionOutcome::CommitConfirmed => Resolution::Committed,
         TransactionOutcome::RollbackConfirmed(_) => Resolution::RolledBack,
         _ => Resolution::Uncertain,
-    };
-    wire::write_resolution(&mut output, resolution).map_err(|_| 1)
+    })
 }
