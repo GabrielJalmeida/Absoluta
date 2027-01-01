@@ -4,6 +4,8 @@
 
 mod product_mapping;
 mod reservation_mapping;
+mod reservation_bridge;
+pub use reservation_bridge::{ReservationBridgeError, ReservationProbe};
 pub use product_mapping::{MappingError, ProductMapper};
 pub use reservation_mapping::{
     ReservationCommand, ReservationEvaluation, ReservationEvaluationError, ReservationEvaluator,
