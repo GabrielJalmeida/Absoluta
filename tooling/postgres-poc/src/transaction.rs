@@ -45,7 +45,10 @@ impl TransactionOutcome {
     /// A supervisor must discard this session and reconcile unknown commits.
     /// It must not retry a mutation based on an uncertain result.
     pub fn must_discard_connection(self) -> bool {
-        matches!(self, Self::NotExecuted(_) | Self::RollbackUnconfirmed(_) | Self::CommitUnknown)
+        matches!(
+            self,
+            Self::NotExecuted(_) | Self::RollbackUnconfirmed(_) | Self::CommitUnknown
+        )
     }
 }
 
@@ -67,7 +70,11 @@ fn lock_scope(tx: &mut Transaction<'_>, scope: FixtureScope) -> Result<(), Abort
     let Some(row) = row else {
         return Err(AbortReason::Schema(SchemaError::Rejected));
     };
-    if row.try_get::<_, i64>(0).map_err(|_| AbortReason::Unavailable)? != scope.id() {
+    if row
+        .try_get::<_, i64>(0)
+        .map_err(|_| AbortReason::Unavailable)?
+        != scope.id()
+    {
         return Err(AbortReason::Schema(SchemaError::Rejected));
     }
     Ok(())
@@ -95,7 +102,9 @@ fn validate_candidate(rows: &[ProductRow], limits: SnapshotLimits) -> Result<(),
         if row.name.len() > limits.name_bytes() as usize {
             return Err(SnapshotError::NameLimit);
         }
-        total = total.checked_add(row.name.len()).ok_or(SnapshotError::TotalTextLimit)?;
+        total = total
+            .checked_add(row.name.len())
+            .ok_or(SnapshotError::TotalTextLimit)?;
         if total > limits.total_bytes() as usize {
             return Err(SnapshotError::TotalTextLimit);
         }
@@ -114,17 +123,31 @@ fn stage_rows(
     validate_candidate(candidate, limits).map_err(AbortReason::Candidate)?;
     // Prepare both controlled statements before changing anything. Always bind
     // the owner scope, even when it is already locked by this transaction.
-    let delete = tx.prepare(DELETE_SNAPSHOT).map_err(|_| AbortReason::WriteFailed)?;
-    let insert = tx.prepare(INSERT_PRODUCT).map_err(|_| AbortReason::WriteFailed)?;
-    let deleted = tx.execute(&delete, &[&scope.id()]).map_err(|_| AbortReason::WriteFailed)?;
+    let delete = tx
+        .prepare(DELETE_SNAPSHOT)
+        .map_err(|_| AbortReason::WriteFailed)?;
+    let insert = tx
+        .prepare(INSERT_PRODUCT)
+        .map_err(|_| AbortReason::WriteFailed)?;
+    let deleted = tx
+        .execute(&delete, &[&scope.id()])
+        .map_err(|_| AbortReason::WriteFailed)?;
     if deleted != current_count as u64 {
         return Err(AbortReason::ReadbackMismatch);
     }
     for row in candidate {
-        let changed = tx.execute(
-            &insert,
-            &[&scope.id(), &row.id, &row.ordinal, &row.name.as_bytes(), &row.quantity],
-        ).map_err(|_| AbortReason::WriteFailed)?;
+        let changed = tx
+            .execute(
+                &insert,
+                &[
+                    &scope.id(),
+                    &row.id,
+                    &row.ordinal,
+                    &row.name.as_bytes(),
+                    &row.quantity,
+                ],
+            )
+            .map_err(|_| AbortReason::WriteFailed)?;
         if changed != 1 {
             return Err(AbortReason::ReadbackMismatch);
         }
@@ -165,7 +188,12 @@ impl<'db> ProductTransaction<'db> {
             query_snapshot(&mut tx, scope, limits).map_err(AbortReason::Read)
         })();
         match result {
-            Ok(snapshot) => Ok(Self { tx, scope, limits, snapshot }),
+            Ok(snapshot) => Ok(Self {
+                tx,
+                scope,
+                limits,
+                snapshot,
+            }),
             Err(reason) => Err(abort(tx, reason)),
         }
     }
@@ -177,9 +205,21 @@ impl<'db> ProductTransaction<'db> {
     /// A complete candidate replaces the old ordered snapshot atomically.
     /// No commit capability until the read-your-writes check succeeds.
     /// Any validation or SQL failure attempts explicit rollback.
-    pub fn stage(mut self, candidate: &[ProductRow]) -> Result<StagedProductTransaction<'db>, TransactionOutcome> {
-        match stage_rows(&mut self.tx, self.scope, self.limits, self.snapshot.len(), candidate) {
-            Ok(snapshot) => Ok(StagedProductTransaction { tx: self.tx, snapshot }),
+    pub fn stage(
+        mut self,
+        candidate: &[ProductRow],
+    ) -> Result<StagedProductTransaction<'db>, TransactionOutcome> {
+        match stage_rows(
+            &mut self.tx,
+            self.scope,
+            self.limits,
+            self.snapshot.len(),
+            candidate,
+        ) {
+            Ok(snapshot) => Ok(StagedProductTransaction {
+                tx: self.tx,
+                snapshot,
+            }),
             Err(reason) => Err(abort(self.tx, reason)),
         }
     }
@@ -221,17 +261,37 @@ mod tests {
     use super::*;
 
     fn row(id: i64, ordinal: i64, name: &str, quantity: i64) -> ProductRow {
-        ProductRow { id, ordinal, name: name.to_owned(), quantity }
+        ProductRow {
+            id,
+            ordinal,
+            name: name.to_owned(),
+            quantity,
+        }
     }
 
     #[test]
     fn candidate_checks_exact_limits_and_accepts_empty() {
-        assert_eq!(validate_candidate(&[], SnapshotLimits::new(0, 0, 0)), Ok(()));
+        assert_eq!(
+            validate_candidate(&[], SnapshotLimits::new(0, 0, 0)),
+            Ok(())
+        );
         let rows = [row(i64::MAX, 4, "é\0", i64::MAX), row(2, 9, "x", 0)];
-        assert_eq!(validate_candidate(&rows, SnapshotLimits::new(2, 3, 4)), Ok(()));
-        assert_eq!(validate_candidate(&rows, SnapshotLimits::new(1, 3, 4)), Err(SnapshotError::RowLimit));
-        assert_eq!(validate_candidate(&rows, SnapshotLimits::new(2, 2, 4)), Err(SnapshotError::NameLimit));
-        assert_eq!(validate_candidate(&rows, SnapshotLimits::new(2, 3, 3)), Err(SnapshotError::TotalTextLimit));
+        assert_eq!(
+            validate_candidate(&rows, SnapshotLimits::new(2, 3, 4)),
+            Ok(())
+        );
+        assert_eq!(
+            validate_candidate(&rows, SnapshotLimits::new(1, 3, 4)),
+            Err(SnapshotError::RowLimit)
+        );
+        assert_eq!(
+            validate_candidate(&rows, SnapshotLimits::new(2, 2, 4)),
+            Err(SnapshotError::NameLimit)
+        );
+        assert_eq!(
+            validate_candidate(&rows, SnapshotLimits::new(2, 3, 3)),
+            Err(SnapshotError::TotalTextLimit)
+        );
     }
 
     #[test]
@@ -245,16 +305,27 @@ mod tests {
             vec![row(1, 0, "a", 0), row(2, 0, "b", 0)],
             vec![row(1, 9, "a", 0), row(2, 3, "b", 0)],
         ] {
-            assert_eq!(validate_candidate(&rows, SnapshotLimits::default()), Err(SnapshotError::InvalidData));
+            assert_eq!(
+                validate_candidate(&rows, SnapshotLimits::default()),
+                Err(SnapshotError::InvalidData)
+            );
         }
     }
 
     #[test]
     fn outcome_separates_acknowledged_and_uncertain_resolution() {
         assert!(!TransactionOutcome::CommitConfirmed.must_discard_connection());
-        assert!(!TransactionOutcome::RollbackConfirmed(AbortReason::ExplicitRollback).must_discard_connection());
+        assert!(
+            !TransactionOutcome::RollbackConfirmed(AbortReason::ExplicitRollback)
+                .must_discard_connection()
+        );
         assert!(TransactionOutcome::CommitUnknown.must_discard_connection());
-        assert!(TransactionOutcome::RollbackUnconfirmed(AbortReason::ExplicitRollback).must_discard_connection());
-        assert!(TransactionOutcome::NotExecuted(AbortReason::Unavailable).must_discard_connection());
+        assert!(
+            TransactionOutcome::RollbackUnconfirmed(AbortReason::ExplicitRollback)
+                .must_discard_connection()
+        );
+        assert!(
+            TransactionOutcome::NotExecuted(AbortReason::Unavailable).must_discard_connection()
+        );
     }
 }
