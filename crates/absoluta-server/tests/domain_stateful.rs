@@ -505,8 +505,7 @@ mod scoped_security {
     }
 
     fn listed(gateway: &mut ScopedMemoryGateway<'_>, principal: &FixturePrincipal) -> String {
-        let Reply::Value(bytes) =
-            call(gateway, Some(principal), "/produtos/listar", "[]").unwrap()
+        let Reply::Value(bytes) = call(gateway, Some(principal), "/produtos/listar", "[]").unwrap()
         else {
             panic!("unexpected health reply");
         };
@@ -600,7 +599,9 @@ mod scoped_security {
         assert_eq!(listed(&mut gateway, &b), "[]");
         assert_eq!(
             call(&mut gateway, Some(&b), "/produtos/excluir", "[1]"),
-            Ok(Reply::Value(br#"{"fail":"produto nao encontrado"}"#.to_vec()))
+            Ok(Reply::Value(
+                br#"{"fail":"produto nao encontrado"}"#.to_vec()
+            ))
         );
         assert!(call(&mut gateway, Some(&b), "/produtos/criar", body_b).is_ok());
         assert_eq!(listed(&mut gateway, &a), body_a);
@@ -715,7 +716,9 @@ mod scoped_security {
                 &BINDINGS,
                 &[A_LIST]
             ),
-            Err(ScopedBootError::Policy(ScopedPolicyError::UnsupportedManifest))
+            Err(ScopedBootError::Policy(
+                ScopedPolicyError::UnsupportedManifest
+            ))
         ));
     }
 

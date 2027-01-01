@@ -240,15 +240,15 @@ mod persistent {
             worker: PathBuf,
             configs: [FixtureConfig; 2],
         ) -> Result<Self, ScopedBootError> {
-            let plan = AccessPlan::new(manifest, bindings, rules).map_err(ScopedBootError::Policy)?;
+            let plan =
+                AccessPlan::new(manifest, bindings, rules).map_err(ScopedBootError::Policy)?;
             let a = DomainGateway::boot_manifest(project, manifest, codec)
                 .map_err(ScopedBootError::Gateway)?;
             let b = DomainGateway::boot_manifest(project, manifest, codec)
                 .map_err(ScopedBootError::Gateway)?;
-            let a_port = ConnectionPort::new(worker.clone())
-                .map_err(|_| ScopedBootError::WorkerConfig)?;
-            let b_port =
-                ConnectionPort::new(worker).map_err(|_| ScopedBootError::WorkerConfig)?;
+            let a_port =
+                ConnectionPort::new(worker.clone()).map_err(|_| ScopedBootError::WorkerConfig)?;
+            let b_port = ConnectionPort::new(worker).map_err(|_| ScopedBootError::WorkerConfig)?;
             let [a_config, b_config] = configs;
             Ok(Self {
                 plan,

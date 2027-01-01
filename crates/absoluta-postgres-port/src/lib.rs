@@ -610,9 +610,11 @@ mod tests {
         assert_eq!(command.get_args().count(), 0);
         let required = [ENABLE, PORT, PASSWORD, SCOPE];
         for key in required {
-            assert!(command.get_envs().any(|(name, value)| {
-                name == OsStr::new(key) && value.is_some()
-            }));
+            assert!(
+                command
+                    .get_envs()
+                    .any(|(name, value)| { name == OsStr::new(key) && value.is_some() })
+            );
         }
         for (key, _) in command.get_envs() {
             let system_root = cfg!(windows) && key == OsStr::new("SystemRoot");
@@ -622,9 +624,11 @@ mod tests {
         assert!(command.get_envs().any(|(key, value)| {
             key == OsStr::new(PASSWORD) && value == Some(OsStr::new(marker))
         }));
-        assert!(command.get_envs().any(|(key, value)| {
-            key == OsStr::new(SCOPE) && value == Some(OsStr::new("2"))
-        }));
+        assert!(
+            command
+                .get_envs()
+                .any(|(key, value)| { key == OsStr::new(SCOPE) && value == Some(OsStr::new("2")) })
+        );
         assert_eq!(port.counters(), PortCounters::default());
     }
 

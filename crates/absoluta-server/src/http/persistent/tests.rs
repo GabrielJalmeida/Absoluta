@@ -435,11 +435,13 @@ const READ_C: RouteGrant<'static> = RouteGrant {
     identity: FixtureIdentity::C,
     ..READ_A
 };
-const SCOPED_RULES: [RouteGrant<'static>; 7] = [
-    READ_A, WRITE_A, DELETE_A, READ_B, WRITE_B, DELETE_B, READ_C,
-];
+const SCOPED_RULES: [RouteGrant<'static>; 7] =
+    [READ_A, WRITE_A, DELETE_A, READ_B, WRITE_B, DELETE_B, READ_C];
 
-fn scoped_project() -> (ModuleProject, Vec<crate::domain::DomainManifestRoute<'static>>) {
+fn scoped_project() -> (
+    ModuleProject,
+    Vec<crate::domain::DomainManifestRoute<'static>>,
+) {
     let routes: Vec<_> = crate::contract::candidate_routes()
         .into_iter()
         .copied()
