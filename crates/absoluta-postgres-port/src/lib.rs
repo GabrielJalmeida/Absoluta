@@ -2,11 +2,12 @@
 //! read-only snapshot and closed experimental transaction. No raw SQL transport.
 
 pub mod reservation;
+pub mod reservation_wire;
 pub mod snapshot;
 pub mod snapshot_wire;
 mod transaction_port;
 pub mod transaction_wire;
-pub use transaction_port::{TransactionFailure, TransactionRequest, TransactionResult};
+pub use transaction_port::{ReservationRequest, TransactionFailure, TransactionRequest, TransactionResult};
 
 use snapshot::{ProductRow, SnapshotLimits};
 use snapshot_wire::WireError;
@@ -26,6 +27,7 @@ const OPT_IN: &str = "disposable-v1";
 const OPERATION: &str = "ABS_PG_PROBE_OPERATION";
 const READ_SNAPSHOT: &str = "read-snapshot-v1";
 const TRANSACTION: &str = "transaction-v1";
+const RESERVATION_TRANSACTION: &str = "reservation-transaction-v1";
 const ROWS: &str = "ABS_PG_PROBE_ROWS";
 const NAME_BYTES: &str = "ABS_PG_PROBE_NAME_BYTES";
 const TOTAL_BYTES: &str = "ABS_PG_PROBE_TOTAL_BYTES";
@@ -132,6 +134,13 @@ pub fn worker_snapshot_limits() -> Result<Option<SnapshotLimits>, ConfigError> {
 #[doc(hidden)]
 pub fn worker_transaction_requested() -> bool {
     std::env::var_os(OPERATION).is_some_and(|value| value == TRANSACTION)
+}
+
+/// Separate closed reservation operation; product budgets must not be present.
+#[doc(hidden)]
+pub fn worker_reservation_requested() -> bool {
+    std::env::var_os(OPERATION).is_some_and(|value|value==RESERVATION_TRANSACTION)
+        && [ROWS,NAME_BYTES,TOTAL_BYTES].iter().all(|key|std::env::var_os(key).is_none())
 }
 
 /// Only the two fixture scopes are representable; no principal or user input.
