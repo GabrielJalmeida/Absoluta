@@ -1783,7 +1783,7 @@ impl Parser<'_> {
                     ExprKind::Call {
                         style: CallStyle::Regular,
                         ..
-                    }
+                    } | ExprKind::Name(_)
                 ) {
                     return Ok(Stmt {
                         kind: StmtKind::ModelValueBinding(Box::new(ModelValueBinding {
@@ -1799,7 +1799,7 @@ impl Parser<'_> {
                 }
                 let ExprKind::List(items) = value.kind else {
                     return Err(syntax_error(
-                        "model list requires a list literal or a function call",
+                        "model list requires a list literal, a function call or an existing list",
                         value.span,
                     ));
                 };
@@ -1840,10 +1840,10 @@ impl Parser<'_> {
                     ExprKind::Call {
                         style: CallStyle::Regular,
                         ..
-                    }
+                    } | ExprKind::Name(_)
                 ) {
                     return Err(syntax_error(
-                        "expected a model-returning function call",
+                        "expected a model-returning function call or an existing model",
                         value.span,
                     ));
                 }

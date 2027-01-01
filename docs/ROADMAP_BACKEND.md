@@ -1,5 +1,7 @@
 # Absoluta — Desenvolvimento de software e backend
 
+**Checkpoint F6d.6b (31/12/2026):** [cópia e reatribuição por valor](backend/F6D_6B_VALUE_COPY_REASSIGNMENT.md): autor aprovou `Produto copia = caderno`, `list Produto outra_lista = produtos` e reatribuição do valor inteiro sem aliasing e sem `.copy()`. Tipo nominal exato, campos imutáveis, parâmetro local, variável de iteração somente leitura, igualdade estrutural fora e custo no ledger. F6d continua aberta; site da documentação intocado.
+
 **Checkpoint F6d.6a (31/12/2026):** [construção de model em bloco indentado](backend/F6D_6A_MODEL_BLOCK_CONSTRUCTION.md): autor aprovou somente `return Produto:` e `produtos.add Produto:`, mantendo a construção indentada com nome como forma principal e rejeitando construção parentizada ou escondida em outros contextos. Campos, identidade nominal, ordem/efeitos dos inicializadores, limites/ledger e capacidade do `add` reutilizam a semântica existente. F6d continua aberta; site da documentação intocado.
 
 **Decisão estratégica do autor — 26/12/2026:** tornar a Absoluta uma
