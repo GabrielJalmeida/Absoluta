@@ -123,6 +123,17 @@ pub fn read_snapshot(
     scope: FixtureScope,
     limits: SnapshotLimits,
 ) -> Result<Vec<ProductRow>, WireError> {
+    let rows = read_frame(input, scope, limits)?;
+    require_eof(input)?;
+    Ok(rows)
+}
+
+// Only the closed transaction codec may consume a frame without EOF.
+pub(crate) fn read_frame(
+    input: &mut impl Read,
+    scope: FixtureScope,
+    limits: SnapshotLimits,
+) -> Result<Vec<ProductRow>, WireError> {
     if &read::<8>(input)? != MAGIC {
         return Err(WireError::InvalidFrame);
     }
@@ -167,9 +178,13 @@ pub fn read_snapshot(
     if validator.total != total {
         return Err(WireError::InvalidFrame);
     }
+    Ok(rows)
+}
+
+pub(crate) fn require_eof(input: &mut impl Read) -> Result<(), WireError> {
     let mut trailing = [0; 1];
     match input.read_exact(&mut trailing) {
-        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(rows),
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(()),
         Err(_) => Err(WireError::Io),
         Ok(()) => Err(WireError::InvalidFrame),
     }
