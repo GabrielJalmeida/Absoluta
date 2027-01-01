@@ -414,3 +414,387 @@ fn host_identity_probe_denies_before_checked_domain_dispatch() {
     // ownership or isolation between principals. The list above is a direct
     // host inspection of the synthetic snapshot, outside the probe decision.
 }
+
+#[cfg(feature = "local-http")]
+mod scoped_security {
+    use super::*;
+    use absoluta_core::backend_project::ProjectError;
+    use absoluta_server::local_security::scoped::{
+        CatalogScope, RouteGrant, ScopeBinding, ScopedBootError, ScopedDispatchError,
+        ScopedMemoryGateway, ScopedPolicyError,
+    };
+    use absoluta_server::local_security::{
+        AccessDenied, Decision, FixtureIdentity, FixturePrincipal,
+    };
+
+    const BINDINGS: [ScopeBinding; 3] = [
+        ScopeBinding {
+            identity: FixtureIdentity::A,
+            scope: CatalogScope::A,
+        },
+        ScopeBinding {
+            identity: FixtureIdentity::B,
+            scope: CatalogScope::B,
+        },
+        ScopeBinding {
+            identity: FixtureIdentity::C,
+            scope: CatalogScope::A,
+        },
+    ];
+
+    const A_LIST: RouteGrant<'static> = RouteGrant {
+        identity: FixtureIdentity::A,
+        scope: CatalogScope::A,
+        path: "/produtos/listar",
+        decision: Decision::Allow,
+    };
+    const A_CREATE: RouteGrant<'static> = RouteGrant {
+        path: "/produtos/criar",
+        ..A_LIST
+    };
+    const A_DELETE: RouteGrant<'static> = RouteGrant {
+        path: "/produtos/excluir",
+        ..A_LIST
+    };
+    const B_LIST: RouteGrant<'static> = RouteGrant {
+        identity: FixtureIdentity::B,
+        scope: CatalogScope::B,
+        ..A_LIST
+    };
+    const B_CREATE: RouteGrant<'static> = RouteGrant {
+        path: "/produtos/criar",
+        ..B_LIST
+    };
+    const B_DELETE: RouteGrant<'static> = RouteGrant {
+        path: "/produtos/excluir",
+        ..B_LIST
+    };
+    const C_LIST: RouteGrant<'static> = RouteGrant {
+        identity: FixtureIdentity::C,
+        ..A_LIST
+    };
+    const C_DELETE_DENIED: RouteGrant<'static> = RouteGrant {
+        path: "/produtos/excluir",
+        decision: Decision::Deny,
+        ..C_LIST
+    };
+    const DENIED: ScopedDispatchError = ScopedDispatchError::Denied(AccessDenied);
+
+    fn boot<'a>(project: &'a ModuleProject, rules: &[RouteGrant<'_>]) -> ScopedMemoryGateway<'a> {
+        ScopedMemoryGateway::boot(project, &ROUTES, CodecLimits::default(), &BINDINGS, rules)
+            .unwrap()
+    }
+
+    fn call(
+        gateway: &mut ScopedMemoryGateway<'_>,
+        principal: Option<&FixturePrincipal>,
+        path: &str,
+        body: &str,
+    ) -> Result<Reply, ScopedDispatchError> {
+        gateway.dispatch(
+            principal,
+            Request {
+                method: Method::Post,
+                path,
+                content_type: Some("application/json"),
+                body: body.as_bytes(),
+            },
+            &CancellationToken::new(),
+            Instant::now() + Duration::from_secs(60),
+        )
+    }
+
+    fn listed(gateway: &mut ScopedMemoryGateway<'_>, principal: &FixturePrincipal) -> String {
+        let Reply::Value(bytes) =
+            call(gateway, Some(principal), "/produtos/listar", "[]").unwrap()
+        else {
+            panic!("unexpected health reply");
+        };
+        String::from_utf8(bytes).unwrap()
+    }
+
+    #[test]
+    fn absent_identity_unbound_identity_and_absent_rule_deny_before_decode() {
+        let project = project();
+        let a = FixturePrincipal::from_host(FixtureIdentity::A);
+        let b = FixturePrincipal::from_host(FixtureIdentity::B);
+        let c = FixturePrincipal::from_host(FixtureIdentity::C);
+        let mut gateway = ScopedMemoryGateway::boot(
+            &project,
+            &ROUTES,
+            CodecLimits::default(),
+            &BINDINGS[..2],
+            &[A_LIST],
+        )
+        .unwrap();
+        for principal in [None, Some(&b), Some(&c)] {
+            assert_eq!(
+                call(&mut gateway, principal, "/produtos/listar", "not-json"),
+                Err(DENIED)
+            );
+        }
+        assert_eq!(
+            call(&mut gateway, Some(&a), "/produtos/criar", "not-json"),
+            Err(DENIED)
+        );
+        assert_eq!(listed(&mut gateway, &a), "[]");
+    }
+
+    #[test]
+    fn exact_route_and_method_are_authorized_not_a_caller_selected_label() {
+        let project = project();
+        let a = FixturePrincipal::from_host(FixtureIdentity::A);
+        let mut gateway = boot(&project, &[A_LIST, A_CREATE]);
+        let body = r#"[{"id":1,"nome":"caderno","quantidade":4}]"#;
+        assert!(call(&mut gateway, Some(&a), "/produtos/criar", body).is_ok());
+        for (path, input) in [
+            ("/produtos/excluir", "[1]"),
+            ("/produtos/atualizar", body),
+            ("/produtos/criar?scope=B", body),
+            ("/produtos/criar/", body),
+            ("/health", ""),
+            ("/not-registered", body),
+        ] {
+            assert_eq!(call(&mut gateway, Some(&a), path, input), Err(DENIED));
+            assert_eq!(listed(&mut gateway, &a), body);
+        }
+        assert_eq!(
+            gateway.dispatch(
+                Some(&a),
+                Request {
+                    method: Method::Get,
+                    path: "/produtos/listar",
+                    content_type: Some("application/json"),
+                    body: b"[]",
+                },
+                &CancellationToken::new(),
+                Instant::now() + Duration::from_secs(60)
+            ),
+            Err(DENIED)
+        );
+        assert_eq!(listed(&mut gateway, &a), body);
+    }
+
+    #[test]
+    fn resource_membership_is_immutable_and_same_ids_are_isolated() {
+        let project = project();
+        let a = FixturePrincipal::from_host(FixtureIdentity::A);
+        let b = FixturePrincipal::from_host(FixtureIdentity::B);
+        let c = FixturePrincipal::from_host(FixtureIdentity::C);
+        let mut gateway = boot(
+            &project,
+            &[
+                A_LIST,
+                A_CREATE,
+                A_DELETE,
+                B_LIST,
+                B_CREATE,
+                B_DELETE,
+                C_LIST,
+                C_DELETE_DENIED,
+            ],
+        );
+        let body_a = r#"[{"id":1,"nome":"A","quantidade":4}]"#;
+        let body_b = r#"[{"id":1,"nome":"B","quantidade":8}]"#;
+        assert!(call(&mut gateway, Some(&a), "/produtos/criar", body_a).is_ok());
+        assert_eq!(listed(&mut gateway, &b), "[]");
+        assert_eq!(
+            call(&mut gateway, Some(&b), "/produtos/excluir", "[1]"),
+            Ok(Reply::Value(br#"{"fail":"produto nao encontrado"}"#.to_vec()))
+        );
+        assert!(call(&mut gateway, Some(&b), "/produtos/criar", body_b).is_ok());
+        assert_eq!(listed(&mut gateway, &a), body_a);
+        assert_eq!(listed(&mut gateway, &c), body_a);
+        assert_eq!(listed(&mut gateway, &b), body_b);
+        assert_eq!(
+            call(&mut gateway, Some(&c), "/produtos/excluir", "[1]"),
+            Err(DENIED)
+        );
+        assert_eq!(
+            call(
+                &mut gateway,
+                Some(&b),
+                "/produtos/criar",
+                r#"[{"id":2,"nome":"bogus","quantidade":1,"scope":"A"}]"#
+            ),
+            Err(ScopedDispatchError::Domain(DispatchError::InvalidInput))
+        );
+        assert_eq!(listed(&mut gateway, &a), body_a);
+        assert_eq!(listed(&mut gateway, &b), body_b);
+        assert!(call(&mut gateway, Some(&b), "/produtos/excluir", "[1]").is_ok());
+        assert_eq!(listed(&mut gateway, &a), body_a);
+        assert_eq!(listed(&mut gateway, &b), "[]");
+    }
+
+    #[test]
+    fn invalid_policy_or_manifest_never_boots_an_owner() {
+        let project = project();
+        let invalid = [
+            (
+                RouteGrant {
+                    scope: CatalogScope::B,
+                    ..A_LIST
+                },
+                ScopedPolicyError::WrongScope,
+            ),
+            (
+                RouteGrant {
+                    path: "/not-registered",
+                    ..A_LIST
+                },
+                ScopedPolicyError::UnknownRoute,
+            ),
+        ];
+        for (rule, expected) in invalid {
+            assert!(matches!(
+                ScopedMemoryGateway::boot(
+                    &project,
+                    &ROUTES,
+                    CodecLimits::default(),
+                    &BINDINGS,
+                    &[rule]
+                ),
+                Err(ScopedBootError::Policy(error)) if error == expected
+            ));
+        }
+        let conflict = RouteGrant {
+            decision: Decision::Deny,
+            ..A_LIST
+        };
+        for rules in [[A_LIST, A_LIST], [A_LIST, conflict], [conflict, A_LIST]] {
+            assert!(matches!(
+                ScopedMemoryGateway::boot(
+                    &project,
+                    &ROUTES,
+                    CodecLimits::default(),
+                    &BINDINGS,
+                    &rules
+                ),
+                Err(ScopedBootError::Policy(ScopedPolicyError::DuplicateRule))
+            ));
+        }
+        assert!(matches!(
+            ScopedMemoryGateway::boot(
+                &project,
+                &ROUTES,
+                CodecLimits::default(),
+                &[BINDINGS[0], BINDINGS[0]],
+                &[A_LIST]
+            ),
+            Err(ScopedBootError::Policy(ScopedPolicyError::DuplicateBinding))
+        ));
+        assert!(matches!(
+            ScopedMemoryGateway::boot(
+                &project,
+                &ROUTES,
+                CodecLimits::default(),
+                &[BINDINGS[0]; 4],
+                &[A_LIST]
+            ),
+            Err(ScopedBootError::Policy(ScopedPolicyError::TooManyBindings))
+        ));
+        assert!(matches!(
+            ScopedMemoryGateway::boot(
+                &project,
+                &ROUTES,
+                CodecLimits::default(),
+                &BINDINGS,
+                &[A_LIST; 49]
+            ),
+            Err(ScopedBootError::Policy(ScopedPolicyError::TooManyRules))
+        ));
+        let stateless = DomainManifestRoute {
+            operation: DomainOperation::Stateless,
+            ..ROUTES[1]
+        };
+        assert!(matches!(
+            ScopedMemoryGateway::boot(
+                &project,
+                &[stateless],
+                CodecLimits::default(),
+                &BINDINGS,
+                &[A_LIST]
+            ),
+            Err(ScopedBootError::Policy(ScopedPolicyError::UnsupportedManifest))
+        ));
+    }
+
+    #[test]
+    fn allowed_operation_does_not_grant_effects_or_accept_scope_or_capabilities_in_json() {
+        let project = project();
+        let a = FixturePrincipal::from_host(FixtureIdentity::A);
+        let mut gateway = boot(&project, &[A_LIST, A_CREATE]);
+        for body in [
+            r#"[{"id":1,"nome":"p","quantidade":1,"capabilities":["file.read"]}]"#,
+            r#"[{"id":1,"nome":"p","quantidade":1,"credential":"fixture-marker"}]"#,
+            r#"[{"id":1,"nome":"p","quantidade":1,"scope":"B"}]"#,
+        ] {
+            assert_eq!(
+                call(&mut gateway, Some(&a), "/produtos/criar", body),
+                Err(ScopedDispatchError::Domain(DispatchError::InvalidInput))
+            );
+            assert_eq!(listed(&mut gateway, &a), "[]");
+        }
+        let effectful = SOURCE.replace(
+            "pub fn listar(list Produto produtos) -> list Produto:\n    return produtos",
+            concat!(
+                "pub fn listar(list Produto produtos) -> list Produto:\n",
+                "    show len(produtos)\n",
+                "    return produtos"
+            ),
+        );
+        assert_ne!(effectful, SOURCE);
+        let exports: Vec<_> = ROUTES.iter().map(|route| route.root).collect();
+        assert!(matches!(
+            ModuleProject::load_with("estoque", &exports, |name, limit| {
+                (name == "estoque.abs" && effectful.len() <= limit)
+                    .then(|| effectful.as_bytes().to_vec())
+            }),
+            Err(ProjectError::InvalidExport { .. })
+        ));
+    }
+
+    #[test]
+    fn authorised_work_keeps_original_control_and_response_boundaries() {
+        let project = project();
+        let a = FixturePrincipal::from_host(FixtureIdentity::A);
+        let mut gateway = boot(&project, &[A_LIST, A_CREATE]);
+        let body = br#"[{"id":1,"nome":"p","quantidade":1}]"#;
+        let request = || Request {
+            method: Method::Post,
+            path: "/produtos/criar",
+            content_type: Some("application/json"),
+            body,
+        };
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        assert_eq!(
+            gateway.dispatch(
+                Some(&a),
+                request(),
+                &cancelled,
+                Instant::now() + Duration::from_secs(60)
+            ),
+            Err(ScopedDispatchError::Domain(DispatchError::Control(
+                ControlExit::Cancelled
+            )))
+        );
+        assert_eq!(
+            gateway.dispatch(
+                Some(&a),
+                request(),
+                &CancellationToken::new(),
+                Instant::now() - Duration::from_secs(1)
+            ),
+            Err(ScopedDispatchError::Domain(DispatchError::Control(
+                ControlExit::DeadlineExceeded
+            )))
+        );
+        assert_eq!(listed(&mut gateway, &a), "[]");
+        gateway.stop();
+        assert_eq!(
+            call(&mut gateway, Some(&a), "/produtos/listar", "[]"),
+            Err(ScopedDispatchError::Domain(DispatchError::NotReady))
+        );
+    }
+}

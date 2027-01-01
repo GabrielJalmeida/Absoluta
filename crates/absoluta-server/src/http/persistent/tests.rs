@@ -1,8 +1,13 @@
 use super::*;
-use absoluta_postgres_port::CheckOutcome;
+use absoluta_postgres_port::{CheckOutcome, PortCounters};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::timeout;
+
+use crate::local_security::scoped::{
+    CatalogScope, RouteGrant, ScopeBinding, ScopedDispatchError, ScopedPersistentGateway,
+};
+use crate::local_security::{AccessDenied, Decision, FixtureIdentity, FixturePrincipal};
 
 struct Service {
     addr: SocketAddr,
@@ -67,6 +72,8 @@ async fn request(
     let headers = head.to_ascii_lowercase();
     assert!(headers.contains("\r\ncontent-type: application/json"));
     assert!(headers.contains("\r\ncache-control: no-store"));
+    assert!(headers.contains("\r\nx-content-type-options: nosniff"));
+    assert!(headers.contains("\r\nreferrer-policy: no-referrer"));
     serde_json::from_str(body).unwrap()
 }
 
@@ -381,4 +388,240 @@ async fn real_two_http_owners_commit_without_lost_update_or_duplicate() {
     assert_eq!(b.rpc("/produtos/listar", "[]", 200).await, initial_a());
     a.stop().await;
     b.stop().await;
+}
+
+const SCOPED_BINDINGS: [ScopeBinding; 3] = [
+    ScopeBinding {
+        identity: FixtureIdentity::A,
+        scope: CatalogScope::A,
+    },
+    ScopeBinding {
+        identity: FixtureIdentity::B,
+        scope: CatalogScope::B,
+    },
+    ScopeBinding {
+        identity: FixtureIdentity::C,
+        scope: CatalogScope::A,
+    },
+];
+const READ_A: RouteGrant<'static> = RouteGrant {
+    identity: FixtureIdentity::A,
+    scope: CatalogScope::A,
+    path: "/produtos/listar",
+    decision: Decision::Allow,
+};
+const WRITE_A: RouteGrant<'static> = RouteGrant {
+    path: "/produtos/criar",
+    ..READ_A
+};
+const DELETE_A: RouteGrant<'static> = RouteGrant {
+    path: "/produtos/excluir",
+    ..READ_A
+};
+const READ_B: RouteGrant<'static> = RouteGrant {
+    identity: FixtureIdentity::B,
+    scope: CatalogScope::B,
+    ..READ_A
+};
+const WRITE_B: RouteGrant<'static> = RouteGrant {
+    path: "/produtos/criar",
+    ..READ_B
+};
+const DELETE_B: RouteGrant<'static> = RouteGrant {
+    path: "/produtos/excluir",
+    ..READ_B
+};
+const READ_C: RouteGrant<'static> = RouteGrant {
+    identity: FixtureIdentity::C,
+    ..READ_A
+};
+const SCOPED_RULES: [RouteGrant<'static>; 7] = [
+    READ_A, WRITE_A, DELETE_A, READ_B, WRITE_B, DELETE_B, READ_C,
+];
+
+fn scoped_project() -> (ModuleProject, Vec<crate::domain::DomainManifestRoute<'static>>) {
+    let routes: Vec<_> = crate::contract::candidate_routes()
+        .into_iter()
+        .copied()
+        .collect();
+    let exports: Vec<_> = routes.iter().map(|route| route.root).collect();
+    let project = ModuleProject::load_with("estoque", &exports, |name, limit| {
+        (name == "estoque.abs" && DOMAIN_FIXTURE.len() <= limit)
+            .then(|| DOMAIN_FIXTURE.as_bytes().to_vec())
+    })
+    .unwrap();
+    (project, routes)
+}
+
+fn scoped_call(
+    gateway: &mut ScopedPersistentGateway<'_>,
+    principal: Option<&FixturePrincipal>,
+    path: &str,
+    body: &str,
+) -> Result<Value, ScopedDispatchError> {
+    match gateway.dispatch(
+        principal,
+        Request {
+            method: Method::Post,
+            path,
+            content_type: Some("application/json"),
+            body: body.as_bytes(),
+        },
+        &CancellationToken::new(),
+        Instant::now() + Duration::from_secs(10),
+    )? {
+        Reply::Value(bytes) => Ok(serde_json::from_slice(&bytes).unwrap()),
+        Reply::Healthy => panic!("unexpected health reply"),
+    }
+}
+
+#[test]
+fn preflight_scoped_denial_never_starts_either_worker_or_falls_back() {
+    let (project, routes) = scoped_project();
+    let absent = std::env::current_exe().unwrap().join("not-a-worker");
+    let mut gateway = ScopedPersistentGateway::boot(
+        &project,
+        &routes,
+        CodecLimits::default(),
+        &SCOPED_BINDINGS,
+        &SCOPED_RULES,
+        absent,
+        [config(1), config(1)],
+    )
+    .unwrap();
+    let a = FixturePrincipal::from_host(FixtureIdentity::A);
+    let c = FixturePrincipal::from_host(FixtureIdentity::C);
+    for (principal, path, body) in [
+        (None, "/produtos/listar", "[]"),
+        (Some(&c), "/produtos/criar", "invalid"),
+        (Some(&a), "/produtos/excluir?scope=B", "[1]"),
+        (Some(&a), "/health", ""),
+    ] {
+        assert_eq!(
+            scoped_call(&mut gateway, principal, path, body),
+            Err(ScopedDispatchError::Denied(AccessDenied))
+        );
+        for scope in [CatalogScope::A, CatalogScope::B] {
+            assert_eq!(gateway.scope_counters(scope), PortCounters::default());
+        }
+    }
+    assert!(matches!(
+        scoped_call(&mut gateway, Some(&a), "/produtos/listar", "[]"),
+        Err(ScopedDispatchError::Persistent(_))
+    ));
+    assert_eq!(
+        gateway.scope_counters(CatalogScope::B),
+        PortCounters::default()
+    );
+    assert!(gateway.try_stop());
+}
+
+#[test]
+#[ignore = "requires disposable PostgreSQL fixture with controlled bridge seed"]
+fn real_scoped_principals_bind_to_fixed_persistent_owners() {
+    let (project, routes) = scoped_project();
+    let mut gateway = ScopedPersistentGateway::boot(
+        &project,
+        &routes,
+        CodecLimits::default(),
+        &SCOPED_BINDINGS,
+        &SCOPED_RULES,
+        worker_path(),
+        [real_config(), real_config()],
+    )
+    .unwrap();
+    let a = FixturePrincipal::from_host(FixtureIdentity::A);
+    let b = FixturePrincipal::from_host(FixtureIdentity::B);
+    let c = FixturePrincipal::from_host(FixtureIdentity::C);
+    let initial_b = json!([{"id":i64::MAX,"nome":"B","quantidade":2}]);
+    assert_eq!(
+        scoped_call(&mut gateway, Some(&a), "/produtos/listar", "[]").unwrap(),
+        initial_a()
+    );
+    assert_eq!(
+        scoped_call(&mut gateway, Some(&b), "/produtos/listar", "[]").unwrap(),
+        initial_b
+    );
+
+    let created_a = scoped_call(
+        &mut gateway,
+        Some(&a),
+        "/produtos/criar",
+        r#"[{"id":7301,"nome":"scoped-A","quantidade":4}]"#,
+    )
+    .unwrap();
+    let list_a = json!([
+        initial_a()[0],
+        {"id":7301,"nome":"scoped-A","quantidade":4}
+    ]);
+    assert_eq!(created_a, json!({"ok":list_a}));
+    assert_eq!(
+        scoped_call(&mut gateway, Some(&b), "/produtos/excluir", "[7301]").unwrap(),
+        json!({"fail":"produto nao encontrado"})
+    );
+    assert_eq!(
+        scoped_call(&mut gateway, Some(&b), "/produtos/listar", "[]").unwrap(),
+        initial_b
+    );
+    assert_eq!(
+        scoped_call(
+            &mut gateway,
+            Some(&b),
+            "/produtos/criar",
+            r#"[{"id":7301,"nome":"scoped-B","quantidade":9}]"#
+        )
+        .unwrap(),
+        json!({"ok":[initial_b[0],{"id":7301,"nome":"scoped-B","quantidade":9}]})
+    );
+    let list_b = json!([initial_b[0],{"id":7301,"nome":"scoped-B","quantidade":9}]);
+    assert_eq!(
+        scoped_call(&mut gateway, Some(&c), "/produtos/listar", "[]").unwrap(),
+        list_a
+    );
+    let before = [
+        gateway.scope_counters(CatalogScope::A),
+        gateway.scope_counters(CatalogScope::B),
+    ];
+    for (principal, path, body) in [
+        (None, "/produtos/listar", "[]"),
+        (Some(&c), "/produtos/excluir", "[7301]"),
+        (Some(&b), "/produtos/excluir?scope=A", "[7301]"),
+    ] {
+        assert_eq!(
+            scoped_call(&mut gateway, principal, path, body),
+            Err(ScopedDispatchError::Denied(AccessDenied))
+        );
+    }
+    assert_eq!(
+        [
+            gateway.scope_counters(CatalogScope::A),
+            gateway.scope_counters(CatalogScope::B)
+        ],
+        before
+    );
+    assert_eq!(
+        scoped_call(&mut gateway, Some(&a), "/produtos/listar", "[]").unwrap(),
+        list_a
+    );
+    assert_eq!(
+        scoped_call(&mut gateway, Some(&b), "/produtos/listar", "[]").unwrap(),
+        list_b
+    );
+    assert_eq!(
+        scoped_call(&mut gateway, Some(&b), "/produtos/excluir", "[7301]").unwrap(),
+        json!({"ok":initial_b})
+    );
+    assert_eq!(
+        scoped_call(&mut gateway, Some(&a), "/produtos/listar", "[]").unwrap(),
+        list_a
+    );
+    assert_eq!(
+        scoped_call(&mut gateway, Some(&a), "/produtos/excluir", "[7301]").unwrap(),
+        json!({"ok":initial_a()})
+    );
+    assert_eq!(
+        scoped_call(&mut gateway, Some(&b), "/produtos/listar", "[]").unwrap(),
+        initial_b
+    );
+    assert!(gateway.try_stop());
 }
