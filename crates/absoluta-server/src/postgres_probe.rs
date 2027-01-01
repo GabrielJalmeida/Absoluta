@@ -5,7 +5,10 @@
 mod product_mapping;
 mod reservation_mapping;
 pub use product_mapping::{MappingError, ProductMapper};
-pub use reservation_mapping::{ReservationCommand, ReservationEvaluation, ReservationEvaluationError, ReservationEvaluator, ReservationRejection};
+pub use reservation_mapping::{
+    ReservationCommand, ReservationEvaluation, ReservationEvaluationError, ReservationEvaluator,
+    ReservationRejection,
+};
 
 use std::cell::Cell;
 use std::time::Instant;
