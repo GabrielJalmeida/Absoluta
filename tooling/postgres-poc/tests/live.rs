@@ -1,6 +1,8 @@
 //! Real-driver characterization, not an HTTP adapter or production database API.
 //! Run only against the disposable fixture provisioned by this probe's CI.
 
+use absoluta_postgres_poc::connection::FixtureScope;
+use absoluta_postgres_poc::schema::verify_application;
 use postgres::{Client, Config, GenericClient, NoTls, error::SqlState};
 use std::time::Duration;
 
@@ -80,11 +82,7 @@ fn connect() -> Client {
             .application_name("absoluta-postgres-poc")
             .connect(NoTls),
     );
-    checked(client.batch_execute("SET statement_timeout='1500ms'; SET lock_timeout='200ms'; SET idle_in_transaction_session_timeout='5s'; SET transaction_timeout='8s';"));
-    let role = checked(client.query_one("SELECT current_database()='abs_probe' AND current_user='abs_probe_app' AND NOT rolsuper AND NOT rolbypassrls FROM pg_roles WHERE rolname=current_user", &[]));
-    assert!(checked(role.try_get::<_, bool>(0)));
-    let marker = checked(client.query_one("SELECT version FROM abs_probe.fixture_marker", &[]));
-    assert_eq!(checked(marker.try_get::<_, i32>(0)), 1);
+    verify_application(&mut client, FixtureScope::A).expect("compatible application fixture");
     client
 }
 
