@@ -738,7 +738,8 @@ mod scoped_security {
             );
             assert_eq!(listed(&mut gateway, &a), "[]");
         }
-        let effectful = SOURCE.replace(
+        let normalized = SOURCE.replace("\r\n", "\n");
+        let effectful = normalized.replace(
             "pub fn listar(list Produto produtos) -> list Produto:\n    return produtos",
             concat!(
                 "pub fn listar(list Produto produtos) -> list Produto:\n",
@@ -746,7 +747,7 @@ mod scoped_security {
                 "    return produtos"
             ),
         );
-        assert_ne!(effectful, SOURCE);
+        assert_ne!(effectful, normalized);
         let exports: Vec<_> = ROUTES.iter().map(|route| route.root).collect();
         assert!(matches!(
             ModuleProject::load_with("estoque", &exports, |name, limit| {

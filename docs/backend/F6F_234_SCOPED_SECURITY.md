@@ -123,3 +123,17 @@ Referências metodológicas, não certificação:
 [OWASP Authorization](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html),
 [Multi-Tenant Security](https://cheatsheetseries.owasp.org/cheatsheets/Multi_Tenant_Security_Cheat_Sheet.html),
 [REST Security](https://cheatsheetseries.owasp.org/cheatsheets/REST_Security_Cheat_Sheet.html).
+
+## Revisão preliminar (sem homologação)
+
+O primeiro head `1e139720` apresentou divergências rustfmt (CI e
+probe). Aplicado o diff exato emitido pelo formatador, sem alterar
+workflow. No head `74302b66` o
+[probe Linux real](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53204080865)
+passou, com teste scoped real, preflight e limite/ambiente do segredo
+confirmados duas vezes (debug/release). A suite local-http Linux
+passou em ambas configurações. O Windows revelou uma falha na
+mutação da fixture de teste com CRLF (não no runtime); normalizar
+somente a fixture de teste antes de inserir o efeito e exigir
+CI completo novamente. Gate final continua obrigatório no head
+corrigido.
