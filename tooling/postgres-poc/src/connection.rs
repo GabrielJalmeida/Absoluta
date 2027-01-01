@@ -3,9 +3,11 @@
 
 use crate::schema::{SchemaError, verify_application};
 use crate::snapshot::{SnapshotError, SnapshotLimits, read_snapshot};
+use crate::transaction::{ProductTransaction, TransactionOutcome};
 use absoluta_postgres_port::snapshot_wire::write_snapshot;
+use absoluta_postgres_port::transaction_wire::{self as wire, Candidate, Decision, Resolution};
 use absoluta_postgres_port::{
-    INVALID, NAME_LIMIT, REJECTED, ROW_LIMIT, TOTAL_TEXT_LIMIT, UNAVAILABLE, worker_snapshot_limits,
+    INVALID, NAME_LIMIT, REJECTED, ROW_LIMIT, TOTAL_TEXT_LIMIT, UNAVAILABLE, worker_snapshot_limits, worker_transaction_requested,
 };
 use postgres::{Client, Config, NoTls};
 use std::time::Duration;
@@ -29,6 +31,7 @@ pub fn worker_exit_code() -> u8 {
     };
     let result = match worker_snapshot_limits() {
         Ok(None) => readiness(&config, scope),
+        Ok(Some(limits)) if worker_transaction_requested() => transaction(&config, scope, limits),
         Ok(Some(limits)) => snapshot(&config, scope, limits),
         Err(_) => return INVALID,
     };
@@ -78,4 +81,41 @@ fn snapshot(config: &FixtureConfig, scope: FixtureScope, limits: SnapshotLimits)
     // before publishing any bytes, and never serialize driver errors.
     db.close().map_err(|_| UNAVAILABLE)?;
     write_snapshot(&mut std::io::stdout().lock(), scope, limits, &rows).map_err(|_| 1)
+}
+
+fn transaction(config: &FixtureConfig, scope: FixtureScope, limits: SnapshotLimits) -> Result<(), u8> {
+    let mut db = connect(config)?;
+    let mut input = std::io::stdin().lock();
+    let mut output = std::io::stdout().lock();
+    let tx = ProductTransaction::begin(&mut db, scope, limits).map_err(|_| UNAVAILABLE)?;
+    if wire::write_initial(&mut output, scope, limits, tx.snapshot()).is_err() {
+        let _ = tx.rollback();
+        return Err(1);
+    }
+    let outcome = match wire::read_candidate(&mut input, scope, limits) {
+        Ok(Candidate::Rollback) => tx.rollback(),
+        Ok(Candidate::Stage(candidate)) => {
+            let staged = tx.stage(&candidate).map_err(|_| REJECTED)?;
+            drop(candidate);
+            if wire::write_staged(&mut output, scope, limits, staged.snapshot()).is_err() {
+                let _ = staged.rollback();
+                return Err(1);
+            }
+            match wire::read_decision(&mut input) {
+                Ok(Decision::Commit) => staged.commit(),
+                Ok(Decision::Rollback) => staged.rollback(),
+                Err(_) => { let _ = staged.rollback(); return Err(INVALID); }
+            }
+        }
+        Err(_) => { let _ = tx.rollback(); return Err(INVALID); }
+    };
+    // Successful close is also required before publishing the end result.
+    // If transport or cleanup fails, the host must preserve commit ambiguity.
+    db.close().map_err(|_| UNAVAILABLE)?;
+    let resolution = match outcome {
+        TransactionOutcome::CommitConfirmed => Resolution::Committed,
+        TransactionOutcome::RollbackConfirmed(_) => Resolution::RolledBack,
+        _ => Resolution::Uncertain,
+    };
+    wire::write_resolution(&mut output, resolution).map_err(|_| 1)
 }
