@@ -236,7 +236,7 @@ cargo test --workspace --features absoluta-cli/experimental-files --release --lo
 
 | F0–F5 · Implemented | F6 · In progress | Long-term goal |
 |---|---|---|
-| Foundations, execution, data, simulation and experimental AI. | Developer tooling, experimental local HTTP and typed APIs; persistence, authentication and operations remain planned. | A real ERP built with Absoluta to validate a practical ecosystem. |
+| Foundations, execution, data, simulation and experimental AI. | Developer tooling, experimental local HTTP, typed APIs, host-only persistence and scoped authorization probes; real authentication and operations remain planned. | A real ERP built with Absoluta to validate a practical ecosystem. |
 
 The source repository includes experimental local HTTP, typed domain contracts and CRUD, host-only PostgreSQL persistence, and a trusted-host scoped authorization probe (F6c–F6f.4). F6f.5 is the conditional experimental review gate. The legacy HTTP fixture is unauthenticated; no production authentication, RLS, TLS, public API or deployment is implied. The public pre-alpha release is unchanged. See the [backend roadmap](docs/ROADMAP_BACKEND.md) and [security review gate (PT-BR)](docs/backend/F6F_5_FINAL_GATE_REVIEW.md).
 

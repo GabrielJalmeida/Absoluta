@@ -234,7 +234,7 @@ cargo test --workspace --features absoluta-cli/experimental-files --release --lo
 
 | F0–F5 · Implementado | F6 · Em andamento | Objetivo de longo prazo |
 |---|---|---|
-| Fundamentos, execução, dados, simulação e IA experimental. | Ferramentas, HTTP local experimental e APIs tipadas; persistência, autenticação e operação planejadas. | Um ERP real desenvolvido com a Absoluta, para validar um ecossistema prático. |
+| Fundamentos, execução, dados, simulação e IA experimental. | Ferramentas, HTTP local experimental, APIs tipadas, persistência host-only e prova de autorização por escopo; autenticação real e operação planejadas. | Um ERP real desenvolvido com a Absoluta, para validar um ecossistema prático. |
 
 O código-fonte inclui HTTP local experimental, contratos tipados e CRUD, persistência PostgreSQL host-only e uma prova de autorização por escopo com host confiável (F6c–F6f.4). F6f.5 é o gate condicional de revisão experimental. O fixture HTTP legado não é autenticado; não se anuncia autenticação real, RLS, TLS, API pública ou deploy. A versão pública pré-alpha não mudou. Veja o [roadmap backend](docs/ROADMAP_BACKEND.md) e a [revisão de segurança](docs/backend/F6F_5_FINAL_GATE_REVIEW.md).
 
