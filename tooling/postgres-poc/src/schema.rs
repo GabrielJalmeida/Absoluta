@@ -1,7 +1,7 @@
 //! Read-only fixture identity, version and catalog checks. No database driver
 //! or migration capability leaves the isolated proof workspace.
 use absoluta_postgres_port::FixtureScope;
-use postgres::{Client, GenericClient, IsolationLevel};
+use postgres::{Client, GenericClient, IsolationLevel, Transaction};
 
 pub(crate) const VERSION: i32 = 1;
 pub(crate) const MIGRATION_SQL: &str = include_str!("../migrations/0001_initial.sql");
@@ -118,47 +118,57 @@ fn verify_app_grants(db: &mut impl GenericClient) -> Result<(), SchemaError> {
     Ok(())
 }
 
-/// Application readiness uses a fresh read-only snapshot. A shared advisory
-/// transaction lock excludes cooperating migrations; no DDL/write/retry.
-pub fn verify_application(db: &mut Client, scope: FixtureScope) -> Result<(), SchemaError> {
+/// Start a read-only repeatable-read fixture transaction; use the same
+/// security checks and cooperative migration lock for readiness and reads.
+pub(crate) fn begin_application_read(db: &mut Client) -> Result<Transaction<'_>, SchemaError> {
     db.batch_execute("SET search_path=pg_catalog; SET statement_timeout='1500ms'; SET lock_timeout='200ms'; SET idle_in_transaction_session_timeout='5s'; SET transaction_timeout='8s';")
         .map_err(|_| SchemaError::Unavailable)?;
-    let mut tx = db
+    db
         .build_transaction()
         .isolation_level(IsolationLevel::RepeatableRead)
         .read_only(true)
         .start()
+        .map_err(|_| SchemaError::Unavailable)
+}
+
+pub(crate) fn verify_application_transaction(
+    tx: &mut Transaction<'_>,
+    scope: FixtureScope,
+) -> Result<(), SchemaError> {
+    checked_role(tx, "abs_probe_app")?;
+    let locked = tx
+        .query_one(
+            "SELECT pg_catalog.pg_try_advisory_xact_lock_shared($1)",
+            &[&MIGRATION_LOCK],
+        )
+        .and_then(|row| row.try_get::<_, bool>(0))
         .map_err(|_| SchemaError::Unavailable)?;
-    let result = (|| {
-        checked_role(&mut tx, "abs_probe_app")?;
-        let locked = tx
-            .query_one(
-                "SELECT pg_catalog.pg_try_advisory_xact_lock_shared($1)",
-                &[&MIGRATION_LOCK],
-            )
-            .and_then(|row| row.try_get::<_, bool>(0))
-            .map_err(|_| SchemaError::Unavailable)?;
-        if !locked {
-            return Err(SchemaError::Busy);
-        }
-        verify_schema(&mut tx)?;
-        verify_app_grants(&mut tx)?;
-        let found = tx
-            .query_opt("SELECT id FROM abs_probe.scope WHERE id=$1", &[&scope.id()])
-            .map_err(|_| SchemaError::Rejected)?;
-        let Some(row) = found else {
-            return Err(SchemaError::Rejected);
-        };
-        if row
-            .try_get::<_, i64>(0)
-            .map_err(|_| SchemaError::Rejected)?
-            != scope.id()
-        {
-            return Err(SchemaError::Rejected);
-        }
-        Ok(())
-    })();
-    match result {
+    if !locked {
+        return Err(SchemaError::Busy);
+    }
+    verify_schema(tx)?;
+    verify_app_grants(tx)?;
+    let found = tx
+        .query_opt("SELECT id FROM abs_probe.scope WHERE id=$1", &[&scope.id()])
+        .map_err(|_| SchemaError::Rejected)?;
+    let Some(row) = found else {
+        return Err(SchemaError::Rejected);
+    };
+    if row
+        .try_get::<_, i64>(0)
+        .map_err(|_| SchemaError::Rejected)?
+        != scope.id()
+    {
+        return Err(SchemaError::Rejected);
+    }
+    Ok(())
+}
+
+/// Application readiness uses a fresh read-only snapshot. A shared advisory
+/// transaction lock excludes cooperating migrations; no DDL/write/retry.
+pub fn verify_application(db: &mut Client, scope: FixtureScope) -> Result<(), SchemaError> {
+    let mut tx = begin_application_read(db)?;
+    match verify_application_transaction(&mut tx, scope) {
         Ok(()) => tx.commit().map_err(|_| SchemaError::Unavailable),
         Err(error) => {
             tx.rollback().map_err(|_| SchemaError::Unavailable)?;
