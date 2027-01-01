@@ -6,10 +6,12 @@
 use std::time::Instant;
 
 use absoluta_core::backend_control::{CancellationToken, ControlExit};
-use absoluta_postgres_port::{CheckOutcome, ConnectionPort, FixtureConfig, FixtureScope, PortCounters};
+use absoluta_postgres_port::{
+    CheckOutcome, ConnectionPort, FixtureConfig, FixtureScope, PortCounters,
+};
 
 use crate::domain::DomainGateway;
-use crate::{checkpoint, DispatchError, Lifecycle, Method, Reply, Request, HEALTH_PATH};
+use crate::{DispatchError, HEALTH_PATH, Lifecycle, Method, Reply, Request, checkpoint};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProbeOutcome {
@@ -37,7 +39,12 @@ impl<'a> PostgresProbeGateway<'a> {
         config: FixtureConfig,
         scope: FixtureScope,
     ) -> Self {
-        Self { gateway, port, config, scope }
+        Self {
+            gateway,
+            port,
+            config,
+            scope,
+        }
     }
 
     pub fn lifecycle(&self) -> Lifecycle {
@@ -54,11 +61,7 @@ impl<'a> PostgresProbeGateway<'a> {
 
     /// One monotonic deadline and one cancellation token are used for both
     /// stages. There is no cached success, retry, fallback or new budget.
-    pub fn check(
-        &mut self,
-        token: &CancellationToken,
-        deadline: Instant,
-    ) -> ProbeOutcome {
+    pub fn check(&mut self, token: &CancellationToken, deadline: Instant) -> ProbeOutcome {
         if self.gateway.lifecycle() != Lifecycle::Ready {
             return ProbeOutcome::NotReady;
         }
@@ -68,10 +71,15 @@ impl<'a> PostgresProbeGateway<'a> {
         if let Err(error) = checkpoint(token, deadline) {
             return map_gateway_error(error);
         }
-        match self.port.check_with_cancel(&self.config, self.scope, deadline, || token.is_cancelled()) {
+        match self
+            .port
+            .check_with_cancel(&self.config, self.scope, deadline, || token.is_cancelled())
+        {
             CheckOutcome::Ready => {}
             CheckOutcome::Cancelled => return ProbeOutcome::Control(ControlExit::Cancelled),
-            CheckOutcome::DeadlineExceeded => return ProbeOutcome::Control(ControlExit::DeadlineExceeded),
+            CheckOutcome::DeadlineExceeded => {
+                return ProbeOutcome::Control(ControlExit::DeadlineExceeded);
+            }
             outcome => return ProbeOutcome::Connection(outcome),
         }
         // The checked gateway must also be ready. Its own checkpoint uses
