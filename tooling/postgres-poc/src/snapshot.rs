@@ -133,7 +133,7 @@ impl Decoder {
     }
 }
 
-fn query_snapshot(
+pub(crate) fn query_snapshot(
     tx: &mut Transaction<'_>,
     scope: FixtureScope,
     limits: SnapshotLimits,

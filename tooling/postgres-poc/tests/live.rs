@@ -3,7 +3,8 @@
 
 use absoluta_postgres_poc::connection::FixtureScope;
 use absoluta_postgres_poc::schema::{SchemaError, verify_application};
-use absoluta_postgres_poc::snapshot::{SnapshotError, SnapshotLimits, read_snapshot};
+use absoluta_postgres_poc::snapshot::{ProductRow, SnapshotError, SnapshotLimits, read_snapshot};
+use absoluta_postgres_poc::transaction::{AbortReason, ProductTransaction, TransactionOutcome};
 use postgres::{Client, Config, GenericClient, NoTls, error::SqlState};
 use std::time::Duration;
 
@@ -543,4 +544,364 @@ fn supervised_named_snapshot_roundtrip_scope_limits_and_corruption() {
         }
     );
     assert!(!port.occupied());
+}
+
+// Real transaction tests run serially against the disposable Linux fixture.
+// ProductTransaction owns the lock and private transaction; no raw client
+// access while it is active.
+fn product_row(id: i64, ordinal: i64, name: &str, quantity: i64) -> ProductRow {
+    ProductRow {
+        id,
+        ordinal,
+        name: name.to_owned(),
+        quantity,
+    }
+}
+
+fn read_products(db: &mut Client, scope: FixtureScope) -> Vec<ProductRow> {
+    read_snapshot(db, scope, SnapshotLimits::default()).unwrap()
+}
+
+fn rejected<T>(result: Result<T, TransactionOutcome>) -> TransactionOutcome {
+    match result {
+        Err(outcome) => outcome,
+        Ok(_) => panic!("transaction unexpectedly succeeded"),
+    }
+}
+
+#[test]
+#[ignore = "requires disposable PostgreSQL fixture; CI runs explicitly"]
+fn transaction_commit_exact_readback_visibility_and_reopen() {
+    let mut writer = connect();
+    let mut reader = connect();
+    reset(&mut writer);
+    checked(insert(&mut writer, Scope::A, &item(77, 0, "original", 2)));
+    checked(insert(
+        &mut writer,
+        Scope::B,
+        &item(i64::MAX, 0, "isolated", 6),
+    ));
+    let candidate = vec![
+        product_row(i64::MAX, 4, "  ação\0🚀  ", i64::MAX),
+        product_row(2, 9, " ", 0),
+    ];
+    let tx =
+        ProductTransaction::begin(&mut writer, FixtureScope::A, SnapshotLimits::default()).unwrap();
+    assert_eq!(tx.snapshot(), &[product_row(77, 0, "original", 2)]);
+    let staged = tx.stage(&candidate).unwrap();
+    assert_eq!(staged.snapshot(), candidate.as_slice());
+    // Another connection sees only the previous committed version.
+    assert_eq!(
+        read_products(&mut reader, FixtureScope::A),
+        vec![product_row(77, 0, "original", 2)]
+    );
+    assert_eq!(
+        read_products(&mut reader, FixtureScope::B),
+        vec![product_row(i64::MAX, 0, "isolated", 6)]
+    );
+    assert_eq!(staged.commit(), TransactionOutcome::CommitConfirmed);
+    drop(writer);
+    let mut reopened = connect();
+    assert_eq!(read_products(&mut reopened, FixtureScope::A), candidate);
+    assert_eq!(
+        read_products(&mut reopened, FixtureScope::B),
+        vec![product_row(i64::MAX, 0, "isolated", 6)]
+    );
+}
+
+#[test]
+#[ignore = "requires disposable PostgreSQL fixture; CI runs explicitly"]
+fn transaction_staged_rollback_and_explicit_abort_preserve_state() {
+    let mut writer = connect();
+    reset(&mut writer);
+    checked(insert(&mut writer, Scope::A, &item(1, 1, "keep", 4)));
+    let mut observer = connect();
+    let original = vec![product_row(1, 1, "keep", 4)];
+    let tx =
+        ProductTransaction::begin(&mut writer, FixtureScope::A, SnapshotLimits::default()).unwrap();
+    assert_eq!(tx.snapshot(), original.as_slice());
+    assert_eq!(
+        tx.rollback(),
+        TransactionOutcome::RollbackConfirmed(AbortReason::ExplicitRollback)
+    );
+    let tx =
+        ProductTransaction::begin(&mut writer, FixtureScope::A, SnapshotLimits::default()).unwrap();
+    let staged = tx.stage(&[product_row(2, 0, "discard", 99)]).unwrap();
+    assert_eq!(staged.snapshot(), &[product_row(2, 0, "discard", 99)]);
+    assert_eq!(read_products(&mut observer, FixtureScope::A), original);
+    assert_eq!(
+        staged.rollback(),
+        TransactionOutcome::RollbackConfirmed(AbortReason::ExplicitRollback)
+    );
+    assert_eq!(read_products(&mut writer, FixtureScope::A), original);
+    assert_eq!(read_products(&mut observer, FixtureScope::A), original);
+}
+
+#[test]
+#[ignore = "requires disposable PostgreSQL fixture; CI runs explicitly"]
+fn transaction_candidate_validation_and_corrupt_source_rollback() {
+    let mut db = connect();
+    reset(&mut db);
+    checked(insert(&mut db, Scope::A, &item(1, 0, "a", 1)));
+    let original = vec![product_row(1, 0, "a", 1)];
+    let limits = SnapshotLimits::new(2, 3, 4);
+    for (candidate, error) in [
+        (
+            vec![product_row(1, 0, "a", 1), product_row(1, 1, "b", 1)],
+            SnapshotError::InvalidData,
+        ),
+        (vec![product_row(2, 0, "abcd", 1)], SnapshotError::NameLimit),
+        (
+            vec![product_row(2, 0, "abc", 1), product_row(3, 1, "é", 1)],
+            SnapshotError::TotalTextLimit,
+        ),
+        (
+            vec![
+                product_row(1, 0, "a", 1),
+                product_row(2, 1, "b", 1),
+                product_row(3, 2, "c", 1),
+            ],
+            SnapshotError::RowLimit,
+        ),
+    ] {
+        let tx = ProductTransaction::begin(&mut db, FixtureScope::A, limits).unwrap();
+        assert_eq!(
+            rejected(tx.stage(&candidate)),
+            TransactionOutcome::RollbackConfirmed(AbortReason::Candidate(error))
+        );
+        assert_eq!(read_products(&mut db, FixtureScope::A), original);
+    }
+    checked(db.execute(
+        INSERT,
+        &[
+            &Scope::A.id(),
+            &2_i64,
+            &1_i64,
+            &[0xff_u8].as_slice(),
+            &0_i64,
+        ],
+    ));
+    assert_eq!(
+        rejected(ProductTransaction::begin(
+            &mut db,
+            FixtureScope::A,
+            SnapshotLimits::default()
+        )),
+        TransactionOutcome::RollbackConfirmed(AbortReason::Read(SnapshotError::InvalidData))
+    );
+    assert_eq!(
+        checked(db.execute(
+            "DELETE FROM abs_probe.item WHERE scope_id=$1 AND id=$2",
+            &[&Scope::A.id(), &2_i64]
+        )),
+        1
+    );
+    assert_eq!(read_products(&mut db, FixtureScope::A), original);
+}
+
+#[test]
+#[ignore = "requires disposable PostgreSQL fixture; CI runs explicitly"]
+fn transaction_same_scope_serialized_different_scope_independent() {
+    let mut a = connect();
+    let mut b = connect();
+    reset(&mut a);
+    checked(insert(&mut a, Scope::A, &item(1, 0, "A", 1)));
+    checked(insert(&mut a, Scope::B, &item(1, 0, "B", 10)));
+    let tx_a =
+        ProductTransaction::begin(&mut a, FixtureScope::A, SnapshotLimits::default()).unwrap();
+    let staged_a = tx_a.stage(&[product_row(1, 0, "A", 2)]).unwrap();
+    assert_eq!(
+        rejected(ProductTransaction::begin(
+            &mut b,
+            FixtureScope::A,
+            SnapshotLimits::default()
+        )),
+        TransactionOutcome::RollbackConfirmed(AbortReason::ScopeBusy)
+    );
+    let tx_b =
+        ProductTransaction::begin(&mut b, FixtureScope::B, SnapshotLimits::default()).unwrap();
+    assert_eq!(tx_b.snapshot(), &[product_row(1, 0, "B", 10)]);
+    assert_eq!(
+        tx_b.stage(&[product_row(1, 0, "B", 11)]).unwrap().commit(),
+        TransactionOutcome::CommitConfirmed
+    );
+    assert_eq!(
+        read_products(&mut b, FixtureScope::A),
+        vec![product_row(1, 0, "A", 1)]
+    );
+    assert_eq!(staged_a.commit(), TransactionOutcome::CommitConfirmed);
+    // A subsequent cooperating writer reads the committed version under its
+    // own lock, not the old externally observed snapshot.
+    let tx_next =
+        ProductTransaction::begin(&mut b, FixtureScope::A, SnapshotLimits::default()).unwrap();
+    assert_eq!(tx_next.snapshot(), &[product_row(1, 0, "A", 2)]);
+    let next = tx_next.snapshot()[0].quantity + 1;
+    assert_eq!(
+        tx_next
+            .stage(&[product_row(1, 0, "A", next)])
+            .unwrap()
+            .commit(),
+        TransactionOutcome::CommitConfirmed
+    );
+    assert_eq!(
+        read_products(&mut a, FixtureScope::A),
+        vec![product_row(1, 0, "A", 3)]
+    );
+    assert_eq!(
+        read_products(&mut a, FixtureScope::B),
+        vec![product_row(1, 0, "B", 11)]
+    );
+}
+
+#[test]
+#[ignore = "requires disposable PostgreSQL fixture; CI runs explicitly"]
+fn transaction_capacity_and_empty_replacement() {
+    let mut db = connect();
+    reset(&mut db);
+    checked(insert(&mut db, Scope::B, &item(1, 0, "keep", 1)));
+    let rows: Vec<_> = (0..1000)
+        .map(|ordinal| product_row(ordinal + 1, ordinal, "x", ordinal))
+        .collect();
+    let tx =
+        ProductTransaction::begin(&mut db, FixtureScope::A, SnapshotLimits::default()).unwrap();
+    assert!(tx.snapshot().is_empty());
+    let staged = tx.stage(&rows).unwrap();
+    assert_eq!(staged.snapshot(), rows.as_slice());
+    assert_eq!(staged.commit(), TransactionOutcome::CommitConfirmed);
+    let tx =
+        ProductTransaction::begin(&mut db, FixtureScope::A, SnapshotLimits::default()).unwrap();
+    assert_eq!(tx.snapshot(), rows.as_slice());
+    let staged = tx.stage(&[]).unwrap();
+    assert!(staged.snapshot().is_empty());
+    assert_eq!(staged.commit(), TransactionOutcome::CommitConfirmed);
+    assert!(read_products(&mut db, FixtureScope::A).is_empty());
+    assert_eq!(
+        read_products(&mut db, FixtureScope::B),
+        vec![product_row(1, 0, "keep", 1)]
+    );
+}
+
+#[test]
+#[ignore = "requires disposable PostgreSQL fixture; CI runs explicitly"]
+fn transaction_migration_lock_and_failed_begin() {
+    let mut blocker = connect();
+    let mut writer = connect();
+    reset(&mut writer);
+    let mut tx = checked(blocker.transaction());
+    let locked: bool = checked(
+        checked(tx.query_one(
+            "SELECT pg_catalog.pg_try_advisory_xact_lock($1)",
+            &[&0x41425350474d4947_i64],
+        ))
+        .try_get(0),
+    );
+    assert!(locked);
+    assert_eq!(
+        rejected(ProductTransaction::begin(
+            &mut writer,
+            FixtureScope::A,
+            SnapshotLimits::default()
+        )),
+        TransactionOutcome::RollbackConfirmed(AbortReason::Schema(SchemaError::Busy))
+    );
+    checked(tx.rollback());
+    let pid: i32 =
+        checked(checked(writer.query_one("SELECT pg_catalog.pg_backend_pid()", &[])).try_get(0));
+    let terminated: bool = checked(
+        checked(blocker.query_one("SELECT pg_catalog.pg_terminate_backend($1, 1000)", &[&pid]))
+            .try_get(0),
+    );
+    assert!(terminated);
+    let outcome = rejected(ProductTransaction::begin(
+        &mut writer,
+        FixtureScope::A,
+        SnapshotLimits::default(),
+    ));
+    assert_eq!(
+        outcome,
+        TransactionOutcome::NotExecuted(AbortReason::Schema(SchemaError::Unavailable))
+    );
+    assert!(outcome.must_discard_connection());
+    drop(writer);
+    assert!(read_products(&mut blocker, FixtureScope::A).is_empty());
+}
+
+#[test]
+#[ignore = "requires disposable PostgreSQL fixture; CI runs explicitly"]
+fn transaction_connection_loss_never_claims_commit_or_rollback() {
+    let mut observer = connect();
+    reset(&mut observer);
+    checked(insert(&mut observer, Scope::A, &item(1, 0, "original", 1)));
+    for commit in [true, false] {
+        let mut writer = connect();
+        let pid: i32 = checked(
+            checked(writer.query_one("SELECT pg_catalog.pg_backend_pid()", &[])).try_get(0),
+        );
+        let tx = ProductTransaction::begin(&mut writer, FixtureScope::A, SnapshotLimits::default())
+            .unwrap();
+        let staged = tx.stage(&[product_row(2, 0, "unconfirmed", 3)]).unwrap();
+        // Deterministic disconnect of our own disposable role's connection
+        // BEFORE the commit/rollback call. This is not a lost post-COMMIT reply.
+        let terminated: bool = checked(
+            checked(
+                observer.query_one("SELECT pg_catalog.pg_terminate_backend($1, 1000)", &[&pid]),
+            )
+            .try_get(0),
+        );
+        assert!(terminated);
+        let outcome = if commit {
+            staged.commit()
+        } else {
+            staged.rollback()
+        };
+        assert_eq!(
+            outcome,
+            if commit {
+                TransactionOutcome::CommitUnknown
+            } else {
+                TransactionOutcome::RollbackUnconfirmed(AbortReason::ExplicitRollback)
+            }
+        );
+        assert!(outcome.must_discard_connection());
+        drop(writer);
+        // Independently observe state; do not reinterpret an uncertain driver
+        // outcome as permission to retry the mutation.
+        assert_eq!(
+            read_products(&mut observer, FixtureScope::A),
+            vec![product_row(1, 0, "original", 1)]
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires disposable PostgreSQL fixture; CI runs explicitly"]
+fn transaction_sql_write_failure_rolls_back_and_releases_scope() {
+    let mut writer = connect();
+    let mut blocker = connect();
+    reset(&mut writer);
+    checked(insert(&mut writer, Scope::A, &item(1, 0, "old", 1)));
+    checked(insert(&mut writer, Scope::A, &item(2, 1, "locked", 2)));
+    let original = vec![product_row(1, 0, "old", 1), product_row(2, 1, "locked", 2)];
+    let tx =
+        ProductTransaction::begin(&mut writer, FixtureScope::A, SnapshotLimits::default()).unwrap();
+    // Deliberate fixture-only noncooperating row lock: force the DML timeout
+    // after the parent scope has been acquired. No schema changes or fake DB.
+    let mut blocked = checked(blocker.transaction());
+    checked(blocked.query_one(
+        "SELECT id FROM abs_probe.item WHERE scope_id=$1 AND id=$2 FOR UPDATE",
+        &[&Scope::A.id(), &2_i64],
+    ));
+    assert_eq!(
+        rejected(tx.stage(&[product_row(3, 0, "new", 3)])),
+        TransactionOutcome::RollbackConfirmed(AbortReason::WriteFailed)
+    );
+    checked(blocked.rollback());
+    assert_eq!(read_products(&mut blocker, FixtureScope::A), original);
+    let next = ProductTransaction::begin(&mut blocker, FixtureScope::A, SnapshotLimits::default())
+        .unwrap();
+    assert_eq!(next.snapshot(), original.as_slice());
+    assert_eq!(
+        next.rollback(),
+        TransactionOutcome::RollbackConfirmed(AbortReason::ExplicitRollback)
+    );
 }

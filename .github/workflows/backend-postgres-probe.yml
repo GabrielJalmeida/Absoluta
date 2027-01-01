@@ -51,6 +51,8 @@ jobs:
           cargo test --release --locked --offline --test connection -- --test-threads=1
           cargo test --locked --offline --lib snapshot::tests
           cargo test --release --locked --offline --lib snapshot::tests
+          cargo test --locked --offline --lib transaction::tests
+          cargo test --release --locked --offline --lib transaction::tests
           cargo test --locked --offline --test snapshot_transport -- --test-threads=1
           cargo test --release --locked --offline --test snapshot_transport -- --test-threads=1
       - name: Host domain bridge build and fault tests
@@ -244,6 +246,8 @@ jobs:
           cargo test --release --locked --offline --test connection -- --test-threads=1
           cargo test --locked --offline --lib snapshot::tests
           cargo test --release --locked --offline --lib snapshot::tests
+          cargo test --locked --offline --lib transaction::tests
+          cargo test --release --locked --offline --lib transaction::tests
           cargo test --locked --offline --test snapshot_transport -- --test-threads=1
           cargo test --release --locked --offline --test snapshot_transport -- --test-threads=1
       - name: Host domain bridge build and fault tests
