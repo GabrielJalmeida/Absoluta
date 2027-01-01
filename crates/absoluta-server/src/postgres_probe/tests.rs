@@ -1,9 +1,9 @@
 //! Exercise the actual checked domain bridge. The ignored tests explicitly
 //! require the separately built, trusted worker executable.
 use super::*;
+use crate::contract::DOMAIN_ROUTES;
 use absoluta_core::backend_codec::CodecLimits;
 use absoluta_core::backend_project::ModuleProject;
-use crate::contract::DOMAIN_ROUTES;
 use std::io::{ErrorKind, Read};
 use std::net::TcpListener;
 use std::path::PathBuf;
@@ -15,11 +15,18 @@ fn project() -> ModuleProject {
     let exports: Vec<_> = DOMAIN_ROUTES.iter().map(|route| route.root).collect();
     ModuleProject::load_with("estoque", &exports, |name, limit| {
         (name == "estoque.abs" && source.len() <= limit).then(|| source.as_bytes().to_vec())
-    }).unwrap()
+    })
+    .unwrap()
 }
 
-fn bridge<'a>(project: &'a ModuleProject, worker: PathBuf, config: FixtureConfig, scope: FixtureScope) -> PostgresProbeGateway<'a> {
-    let gateway = DomainGateway::boot_manifest(project, &DOMAIN_ROUTES, CodecLimits::default()).unwrap();
+fn bridge<'a>(
+    project: &'a ModuleProject,
+    worker: PathBuf,
+    config: FixtureConfig,
+    scope: FixtureScope,
+) -> PostgresProbeGateway<'a> {
+    let gateway =
+        DomainGateway::boot_manifest(project, &DOMAIN_ROUTES, CodecLimits::default()).unwrap();
     PostgresProbeGateway::new(gateway, ConnectionPort::new(worker).unwrap(), config, scope)
 }
 
@@ -36,25 +43,48 @@ fn later() -> Instant {
 }
 
 fn reaped(gate: &PostgresProbeGateway<'_>, count: u64) {
-    assert_eq!(gate.counters(), PortCounters { started: count, reaped: count });
+    assert_eq!(
+        gate.counters(),
+        PortCounters {
+            started: count,
+            reaped: count
+        }
+    );
     assert!(!gate.occupied());
 }
 
 #[test]
 fn preflight_and_drain_do_not_spawn_or_enable_business_dispatch() {
     let project = project();
-    let mut gate = bridge(&project, std::env::current_exe().unwrap(), fake_config(1), FixtureScope::A);
+    let mut gate = bridge(
+        &project,
+        std::env::current_exe().unwrap(),
+        fake_config(1),
+        FixtureScope::A,
+    );
     let token = CancellationToken::new();
-    assert_eq!(gate.check(&token, Instant::now()), ProbeOutcome::Control(ControlExit::DeadlineExceeded));
+    assert_eq!(
+        gate.check(&token, Instant::now()),
+        ProbeOutcome::Control(ControlExit::DeadlineExceeded)
+    );
     token.cancel();
-    assert_eq!(gate.check(&token, Instant::now()), ProbeOutcome::Control(ControlExit::Cancelled));
+    assert_eq!(
+        gate.check(&token, Instant::now()),
+        ProbeOutcome::Control(ControlExit::Cancelled)
+    );
     reaped(&gate, 0);
     gate.begin_drain();
     assert_eq!(gate.lifecycle(), Lifecycle::Draining);
-    assert_eq!(gate.check(&CancellationToken::new(), later()), ProbeOutcome::NotReady);
+    assert_eq!(
+        gate.check(&CancellationToken::new(), later()),
+        ProbeOutcome::NotReady
+    );
     assert!(gate.try_stop());
     assert_eq!(gate.lifecycle(), Lifecycle::Stopped);
-    assert_eq!(gate.check(&CancellationToken::new(), later()), ProbeOutcome::NotReady);
+    assert_eq!(
+        gate.check(&CancellationToken::new(), later()),
+        ProbeOutcome::NotReady
+    );
     assert!(gate.try_stop());
     reaped(&gate, 0);
 }
@@ -80,7 +110,9 @@ fn peer(stall: bool, cancellation: Option<CancellationToken>) -> (u16, JoinHandl
             return true;
         }
         socket.set_nonblocking(false).unwrap();
-        socket.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_millis(100)))
+            .unwrap();
         if let Some(token) = cancellation {
             token.cancel();
         }
@@ -89,8 +121,19 @@ fn peer(stall: bool, cancellation: Option<CancellationToken>) -> (u16, JoinHandl
             match socket.read(&mut bytes) {
                 Ok(0) => return true,
                 Ok(_) => {}
-                Err(error) if matches!(error.kind(), ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted) => return true,
-                Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => {}
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted
+                    ) =>
+                {
+                    return true;
+                }
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
+                    ) => {}
                 Err(_) => return false,
             }
         }
@@ -105,7 +148,10 @@ fn synthetic_abrupt_disconnect_is_not_readiness() {
     let project = project();
     let (number, server) = peer(false, None);
     let mut gate = bridge(&project, worker(), fake_config(number), FixtureScope::A);
-    assert_eq!(gate.check(&CancellationToken::new(), later()), ProbeOutcome::Connection(CheckOutcome::DatabaseUnavailable));
+    assert_eq!(
+        gate.check(&CancellationToken::new(), later()),
+        ProbeOutcome::Connection(CheckOutcome::DatabaseUnavailable)
+    );
     assert!(server.join().unwrap());
     reaped(&gate, 1);
     assert!(gate.try_stop());
@@ -118,7 +164,10 @@ fn synthetic_stalled_handshake_obeys_original_deadline() {
     let (number, server) = peer(true, None);
     let mut gate = bridge(&project, worker(), fake_config(number), FixtureScope::A);
     let start = Instant::now();
-    assert_eq!(gate.check(&CancellationToken::new(), start + Duration::from_secs(2)), ProbeOutcome::Control(ControlExit::DeadlineExceeded));
+    assert_eq!(
+        gate.check(&CancellationToken::new(), start + Duration::from_secs(2)),
+        ProbeOutcome::Control(ControlExit::DeadlineExceeded)
+    );
     assert!(start.elapsed() < Duration::from_secs(5));
     assert!(server.join().unwrap());
     reaped(&gate, 1);
@@ -132,7 +181,10 @@ fn synthetic_host_token_cancel_after_accept_reaps_worker() {
     let token = CancellationToken::new();
     let (number, server) = peer(true, Some(token.clone()));
     let mut gate = bridge(&project, worker(), fake_config(number), FixtureScope::B);
-    assert_eq!(gate.check(&token, later()), ProbeOutcome::Control(ControlExit::Cancelled));
+    assert_eq!(
+        gate.check(&token, later()),
+        ProbeOutcome::Control(ControlExit::Cancelled)
+    );
     assert!(server.join().unwrap());
     reaped(&gate, 1);
     assert!(gate.recover());
@@ -144,16 +196,32 @@ fn synthetic_host_token_cancel_after_accept_reaps_worker() {
 fn real_fixed_scopes_and_no_cached_readiness() {
     let project = project();
     for scope in [FixtureScope::A, FixtureScope::B] {
-        let mut gate = bridge(&project, worker(), FixtureConfig::from_fixture_env().unwrap(), scope);
+        let mut gate = bridge(
+            &project,
+            worker(),
+            FixtureConfig::from_fixture_env().unwrap(),
+            scope,
+        );
         for _ in 0..2 {
-            assert_eq!(gate.check(&CancellationToken::new(), later()), ProbeOutcome::Ready);
+            assert_eq!(
+                gate.check(&CancellationToken::new(), later()),
+                ProbeOutcome::Ready
+            );
         }
         reaped(&gate, 2);
         assert!(gate.try_stop());
     }
     let config = FixtureConfig::from_fixture_env().unwrap();
-    let mut gate = bridge(&project, worker(), fake_config(config.fixture_port()), FixtureScope::A);
-    assert_eq!(gate.check(&CancellationToken::new(), later()), ProbeOutcome::Connection(CheckOutcome::DatabaseUnavailable));
+    let mut gate = bridge(
+        &project,
+        worker(),
+        fake_config(config.fixture_port()),
+        FixtureScope::A,
+    );
+    assert_eq!(
+        gate.check(&CancellationToken::new(), later()),
+        ProbeOutcome::Connection(CheckOutcome::DatabaseUnavailable)
+    );
     reaped(&gate, 1);
     assert!(gate.try_stop());
 }
