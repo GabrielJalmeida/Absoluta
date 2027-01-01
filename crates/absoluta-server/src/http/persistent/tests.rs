@@ -310,3 +310,55 @@ async fn real_lost_commit_response_is_redacted_and_writes_stay_blocked() {
     observer.stop().await;
     a.stop().await;
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL fixture with controlled bridge seed"]
+async fn real_two_http_owners_commit_without_lost_update_or_duplicate() {
+    let a = Service::start(worker_path(), real_config(), FixtureScope::A).await;
+    let b = Service::start(worker_path(), real_config(), FixtureScope::A).await;
+    assert_eq!(a.rpc("/produtos/listar", "[]", 200).await, initial_a());
+
+    // Independent listeners, threads and supervised database workers.
+    // Both commands must complete; no replay after a failed response.
+    let (first, second) = tokio::join!(
+        a.rpc("/produtos/criar", r#"[{"id":7201,"nome":"concorrente A","quantidade":2}]"#, 200),
+        b.rpc("/produtos/criar", r#"[{"id":7202,"nome":"concorrente B","quantidade":3}]"#, 200)
+    );
+    assert!(first.get("ok").is_some());
+    assert!(second.get("ok").is_some());
+    let expected = [
+        json!({"id":7201,"nome":"concorrente A","quantidade":2}),
+        json!({"id":7202,"nome":"concorrente B","quantidade":3}),
+    ];
+    let listed = a.rpc("/produtos/listar", "[]", 200).await;
+    let rows = listed.as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0], initial_a()[0]);
+    assert!(expected.iter().all(|row| rows.contains(row)));
+
+    // The same identity races through different owners. Because the
+    // snapshot is read under the scope lock, only one creation may win.
+    let duplicate = r#"[{"id":7203,"nome":"duplicado","quantidade":4}]"#;
+    let (left,right) = tokio::join!(
+        a.rpc("/produtos/criar", duplicate, 200),
+        b.rpc("/produtos/criar", duplicate, 200)
+    );
+    assert_ne!(left.get("ok").is_some(), right.get("ok").is_some());
+    let loser = if left.get("ok").is_some() { right } else { left };
+    assert_eq!(loser, json!({"fail":"produto duplicado"}));
+    let listed = b.rpc("/produtos/listar", "[]", 200).await;
+    let rows = listed.as_array().unwrap();
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows.iter().filter(|row| row["id"] == 7203).count(), 1);
+    assert!(expected.iter().all(|row| rows.contains(row)));
+
+    let other = Service::start(worker_path(), real_config(), FixtureScope::B).await;
+    assert_eq!(other.rpc("/produtos/listar", "[]", 200).await, json!([{"id":i64::MAX,"nome":"B","quantidade":2}]));
+    other.stop().await;
+    for id in [7201,7202,7203] {
+        assert!(a.rpc("/produtos/excluir", &format!("[{id}]"), 200).await.get("ok").is_some());
+    }
+    assert_eq!(b.rpc("/produtos/listar", "[]", 200).await, initial_a());
+    a.stop().await;
+    b.stop().await;
+}
