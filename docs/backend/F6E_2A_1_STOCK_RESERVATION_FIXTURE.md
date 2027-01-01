@@ -1,0 +1,17 @@
+# F6e.2a.1 — fixture de reserva/cancelamento pura + ensaio de concorrência CRUD
+
+Data: 01/01/2027. Entrada F6e.1 concluída para E6a local experimental: [revisão](F6E_1F_FINAL_GATE_REVIEW.md). Não se muda sintaxe, contrato candidate, rotas publicadas, fonte do CRUD existente, driver, schema ou dependências.
+
+## Primeira fatia técnica, não contrato de ERP
+
+`crates/absoluta-server/fixtures/stock_reservation_poc.abs` define um agregado fictício de **um produto**, total físico não negativo, e lista bounded de registros de reserva. ID/quantidade positivos; ID único inclusive após cancelamento, registro cancelado permanece como tombstone no snapshot de teste. Comandos puros recebem o agregado verificado e retornam `result EstadoEstoque text` ou saldo `result int text`. O saldo disponível é calculado por subtrações checadas do total físico para cada reserva ativa, rejeitando antes de underflow. Reservar nunca altera total físico; cancelar só muda ativa para false, não adiciona estoque. Rejeita reserva sem saldo, duplicada, cancelamento repetido/inexistente, estado estruturalmente inválido, incoerente ou fora do limite.
+
+Capacidade de 32 registros é **somente orçamento da fixture** (inclusive cancelados, sem expulsão silenciosa); não limite/política final de ERP. A aritmética evita somas potencialmente acima de i64. IDs/estado/nomes/strings e regra de lifecycle são escolha de ensaio reversível, não novo contrato comercial. Não há pagamento, confirmação de venda, expiração, reabastecimento, usuários reais, efeitos externos, deduplicação distribuída, chave com fingerprint nem idempotência persistente. Não há armazenamento de EstadoEstoque nesta fatia. Não promover modelo, semântica ou campos para HTTP/API final sem homologação.
+
+## Testes
+- Seis testes de integração Rust carregam o próprio source `.abs` em ModuleProject, checam manifesto nominal independente, invocam apenas exports checked via gateway stateless de teste sem listener. Os snapshots são fornecidos pelo host de teste; isto não cria permissão para o cliente fornecer estado real. Casos: conservação do total/saldo, excesso de reserva, cancelamento e repetição, entradas e snapshots inválidos, limites i64, capacidade/tombstones e JSON estrito.
+- O teste HTTP real adicional usa duas instâncias independentes no mesmo escopo A para dois creates distintos e duplicado concorrente; exige duas escritas distintas persistidas e só um vencedor no duplicado, B intacto, limpeza explícita da fixture. É ensaio de composição da infraestrutura de concorrência já existente, **não** teste de reserva concorrente. Sem retry em erro.
+- Plano CI probe: 24 execuções puras (6 testes × debug/release × Linux/Windows) + 2 HTTP reais Linux debug/release; total dirigido previsto 330. CI root continua executar integração default e release. Somente declarar execução após resultados confirmados.
+
+## Próxima fatia
+F6e.2a.2 precisa planejar agregado DB durável (estado de produto/reservas na mesma transação, constraints e scope, schema versionado, revalidação checked, comportamento quando CRUD altera/exclui produto com reservas, limites de snapshot e protocolo isolado). A prova de corrida deve usar dois proprietários independentes disputando o mesmo estoque, uma reserva vencedora e outra recusada por saldo após observar commit, cancelamento concorrente sem aumento artificial e isolamento. Não reutilizar a lista em memória para simular banco. Chave + fingerprint e reconciliação/outbox permanecem etapas F6e.2b/c.
