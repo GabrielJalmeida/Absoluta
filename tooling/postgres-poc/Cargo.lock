@@ -6,8 +6,13 @@ version = 4
 name = "absoluta-postgres-poc"
 version = "0.1.0"
 dependencies = [
+ "absoluta-postgres-port",
  "postgres",
 ]
+
+[[package]]
+name = "absoluta-postgres-port"
+version = "0.1.0"
 
 [[package]]
 name = "async-trait"

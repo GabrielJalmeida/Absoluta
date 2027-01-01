@@ -7,6 +7,9 @@
 pub mod contract;
 pub mod domain;
 
+#[cfg(feature = "local-postgres-probe")]
+pub mod postgres_probe;
+
 #[cfg(feature = "local-http")]
 pub mod http;
 

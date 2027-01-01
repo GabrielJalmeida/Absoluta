@@ -10,6 +10,7 @@ license = "MIT OR Apache-2.0"
 resolver = "3"
 
 [dependencies]
+absoluta-postgres-port = { path = "../../crates/absoluta-postgres-port" }
 postgres = { version = "=0.19.15", default-features = false }
 
 [[test]]

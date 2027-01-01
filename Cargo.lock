@@ -27,10 +27,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "absoluta-postgres-port"
+version = "0.1.0"
+
+[[package]]
 name = "absoluta-server"
 version = "0.1.0"
 dependencies = [
  "absoluta-core",
+ "absoluta-postgres-port",
  "axum",
  "http-body-util",
  "serde_json",
