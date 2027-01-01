@@ -74,6 +74,8 @@ jobs:
           cargo test --release -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline postgres_probe::tests::preflight
           cargo test -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline http::persistent::tests::preflight_
           cargo test --release -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline http::persistent::tests::preflight_
+          cargo test -p absoluta-server --test stock_reservation_fixture --locked --offline
+          cargo test --release -p absoluta-server --test stock_reservation_fixture --locked --offline
           for profile in debug release; do
             flags=()
             if [[ "$profile" == release ]]; then flags+=(--release); fi
@@ -334,6 +336,8 @@ jobs:
           cargo test --release -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline postgres_probe::tests::preflight
           cargo test -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline http::persistent::tests::preflight_
           cargo test --release -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline http::persistent::tests::preflight_
+          cargo test -p absoluta-server --test stock_reservation_fixture --locked --offline
+          cargo test --release -p absoluta-server --test stock_reservation_fixture --locked --offline
           for profile in debug release; do
             flags=()
             if [[ "$profile" == release ]]; then flags+=(--release); fi
