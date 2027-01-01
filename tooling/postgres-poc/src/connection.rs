@@ -5,7 +5,9 @@ use absoluta_postgres_port::{INVALID, REJECTED, UNAVAILABLE};
 use postgres::{Client, Config, NoTls};
 use std::time::Duration;
 
-pub use absoluta_postgres_port::{CheckOutcome, ConfigError, ConnectionPort, FixtureConfig, FixtureScope, PortCounters};
+pub use absoluta_postgres_port::{
+    CheckOutcome, ConfigError, ConnectionPort, FixtureConfig, FixtureScope, PortCounters,
+};
 
 /// Internal worker entry; the fixed exit-code protocol carries no driver
 /// errors, credentials, SQL, data or identifiers beyond a status category.
