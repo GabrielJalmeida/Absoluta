@@ -36,6 +36,11 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio::time::{Sleep, sleep, timeout_at};
 use tower::ServiceBuilder;
 
+#[cfg(feature = "local-postgres-probe")]
+mod persistent;
+#[cfg(feature = "local-postgres-probe")]
+pub use persistent::serve_persistent_fixture;
+
 use crate::contract::DOMAIN_ROUTES;
 use crate::domain::DomainGateway;
 use crate::{DispatchError, Gateway, HEALTH_PATH, ManifestRoute, Method, Reply, Request};
@@ -67,6 +72,26 @@ const DOMAIN_FIXTURE: &str = include_str!("../fixtures/domain_http.abs");
 enum Fixture {
     Scalar,
     Domain,
+    #[cfg(feature = "local-postgres-probe")]
+    Persistent,
+}
+
+enum WorkerKind {
+    Scalar,
+    Domain,
+    #[cfg(feature = "local-postgres-probe")]
+    Persistent(persistent::PersistentFixture),
+}
+
+impl WorkerKind {
+    fn fixture(&self) -> Fixture {
+        match self {
+            Self::Scalar => Fixture::Scalar,
+            Self::Domain => Fixture::Domain,
+            #[cfg(feature = "local-postgres-probe")]
+            Self::Persistent(_) => Fixture::Persistent,
+        }
+    }
 }
 
 impl Fixture {
@@ -74,6 +99,11 @@ impl Fixture {
         match self {
             Self::Scalar => ROUTES.iter().map(|route| route.path).collect(),
             Self::Domain => DOMAIN_ROUTES.iter().map(|route| route.path).collect(),
+            #[cfg(feature = "local-postgres-probe")]
+            Self::Persistent => crate::contract::candidate_routes()
+                .into_iter()
+                .map(|route| route.path)
+                .collect(),
         }
     }
 
@@ -85,6 +115,11 @@ impl Fixture {
                 .find(|&name| Some(name) == path),
             Self::Domain => DOMAIN_ROUTES
                 .iter()
+                .map(|route| route.path)
+                .find(|&name| Some(name) == path),
+            #[cfg(feature = "local-postgres-probe")]
+            Self::Persistent => crate::contract::candidate_routes()
+                .into_iter()
                 .map(|route| route.path)
                 .find(|&name| Some(name) == path),
         }
@@ -189,6 +224,7 @@ impl Listener for BoundedListener {
 }
 
 struct Job {
+    method: Method,
     path: &'static str,
     body: Bytes,
     token: CancellationToken,
@@ -264,6 +300,7 @@ fn serve_jobs(
     }
     while let Some(job) = jobs.blocking_recv() {
         let Job {
+            method,
             path,
             body,
             token,
@@ -273,9 +310,9 @@ fn serve_jobs(
         } = job;
         let outcome = dispatch(
             Request {
-                method: Method::Post,
+                method,
                 path,
-                content_type: Some("application/json"),
+                content_type: (method == Method::Post).then_some("application/json"),
                 body: &body,
             },
             &token,
@@ -527,6 +564,16 @@ async fn health(State(state): State<Arc<AppState>>, request: HttpRequest) -> Res
         return WireError::Input.response();
     }
     match read_body(request.into_body(), RequestFraming::Fixed(0), 1, deadline).await {
+        #[cfg(feature = "local-postgres-probe")]
+        Ok(body) if matches!(state.fixture, Fixture::Persistent) => {
+            if !state.ready() {
+                return WireError::NotReady.response();
+            }
+            let Ok(permit) = state.flight.clone().try_acquire_owned() else {
+                return WireError::Busy.response();
+            };
+            submit(&state, Method::Get, HEALTH_PATH, body, deadline, permit).await
+        }
         Ok(_) if state.ready() => reply_response(Ok(Reply::Healthy)),
         Ok(_) => WireError::NotReady.response(),
         Err(WireError::RequestLimit) => WireError::Input.response(),
@@ -569,9 +616,21 @@ async fn invoke(State(state): State<Arc<AppState>>, request: HttpRequest) -> Res
         Ok(body) => body,
         Err(failure) => return failure.response(),
     };
+    submit(&state, Method::Post, path, body, deadline, permit).await
+}
+
+async fn submit(
+    state: &AppState,
+    method: Method,
+    path: &'static str,
+    body: Bytes,
+    deadline: Instant,
+    permit: OwnedSemaphorePermit,
+) -> Response {
     let cancellation = CancelOnDrop(CancellationToken::new());
     let (reply, result) = oneshot::channel();
     let job = Job {
+        method,
         path,
         body,
         token: cancellation.0.clone(),
@@ -660,7 +719,7 @@ pub async fn serve_fixture(
     ready: oneshot::Sender<SocketAddr>,
     shutdown: oneshot::Receiver<()>,
 ) -> io::Result<()> {
-    serve_kind(ready, shutdown, Fixture::Scalar).await
+    serve_kind(ready, shutdown, WorkerKind::Scalar).await
 }
 
 /// Run the separate fixed, synthetic domain contract, with the same local-only
@@ -669,16 +728,16 @@ pub async fn serve_domain_fixture(
     ready: oneshot::Sender<SocketAddr>,
     shutdown: oneshot::Receiver<()>,
 ) -> io::Result<()> {
-    serve_kind(ready, shutdown, Fixture::Domain).await
+    serve_kind(ready, shutdown, WorkerKind::Domain).await
 }
 
 async fn serve_kind(
     ready: oneshot::Sender<SocketAddr>,
     shutdown: oneshot::Receiver<()>,
-    fixture: Fixture,
+    kind: WorkerKind,
 ) -> io::Result<()> {
     let (owner, abandoned) = oneshot::channel();
-    let supervisor = tokio::spawn(serve_supervised(ready, shutdown, abandoned, fixture));
+    let supervisor = tokio::spawn(serve_supervised(ready, shutdown, abandoned, kind));
     // Dropping a Tokio JoinHandle detaches the supervisor, not its worker.
     // The owner sender remains live until the caller completes or is dropped.
     let result = supervisor.await;
@@ -701,8 +760,9 @@ async fn serve_supervised(
     ready: oneshot::Sender<SocketAddr>,
     mut shutdown: oneshot::Receiver<()>,
     mut abandoned: oneshot::Receiver<()>,
-    fixture: Fixture,
+    kind: WorkerKind,
 ) -> io::Result<()> {
+    let fixture = kind.fixture();
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let addr = listener.local_addr()?;
     let slots = Arc::new(Semaphore::new(CONNECTIONS));
@@ -715,9 +775,11 @@ async fn serve_supervised(
     let (boot, booted) = oneshot::channel();
     let handle = thread::Builder::new()
         .name("absoluta-local-1".into())
-        .spawn(move || match fixture {
-            Fixture::Scalar => worker(receive, boot),
-            Fixture::Domain => domain_worker(receive, boot),
+        .spawn(move || match kind {
+            WorkerKind::Scalar => worker(receive, boot),
+            WorkerKind::Domain => domain_worker(receive, boot),
+            #[cfg(feature = "local-postgres-probe")]
+            WorkerKind::Persistent(config) => persistent::worker(receive, boot, config),
         })?;
     // Prefer a previously observed stop over readiness. If stopping during
     // boot, disconnect the channel and still join the dedicated worker.
@@ -908,6 +970,7 @@ mod tests {
     ) -> (Job, oneshot::Receiver<Result<Reply, DispatchError>>) {
         let (reply, receive) = oneshot::channel();
         let job = Job {
+            method: Method::Post,
             path: "/multiply",
             body: Bytes::from_static(b"[6,7]"),
             token,
@@ -990,7 +1053,7 @@ mod tests {
         drop(owner);
         timeout(
             Duration::from_secs(10),
-            serve_supervised(ready, stop, abandoned, Fixture::Scalar),
+            serve_supervised(ready, stop, abandoned, WorkerKind::Scalar),
         )
         .await
         .unwrap()
@@ -1003,7 +1066,7 @@ mod tests {
         let (ready, address) = oneshot::channel();
         let (_shutdown, stop) = oneshot::channel();
         let (owner, abandoned) = oneshot::channel();
-        let supervisor = tokio::spawn(serve_supervised(ready, stop, abandoned, Fixture::Scalar));
+        let supervisor = tokio::spawn(serve_supervised(ready, stop, abandoned, WorkerKind::Scalar));
         let addr = timeout(Duration::from_secs(5), address)
             .await
             .unwrap()

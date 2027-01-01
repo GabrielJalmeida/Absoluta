@@ -62,7 +62,7 @@ jobs:
           set -euo pipefail
           cargo fetch --locked
           cargo fmt --all -- --check
-          cargo clippy -p absoluta-server --features local-postgres-probe --all-targets --locked --offline -- -D warnings
+          cargo clippy -p absoluta-server --features local-postgres-probe,local-http --all-targets --locked --offline -- -D warnings
           cargo clippy -p absoluta-postgres-port --all-targets --locked --offline -- -D warnings
           cargo test -p absoluta-postgres-port --lib --locked --offline
           cargo test --release -p absoluta-postgres-port --lib --locked --offline
@@ -70,14 +70,18 @@ jobs:
             echo "Database driver unexpectedly present in root lock"
             exit 1
           fi
-          cargo test -p absoluta-server --features local-postgres-probe --lib --locked --offline postgres_probe::tests::preflight
-          cargo test --release -p absoluta-server --features local-postgres-probe --lib --locked --offline postgres_probe::tests::preflight
+          cargo test -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline postgres_probe::tests::preflight
+          cargo test --release -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline postgres_probe::tests::preflight
+          cargo test -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline http::persistent::tests::preflight_
+          cargo test --release -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline http::persistent::tests::preflight_
           for profile in debug release; do
             flags=()
             if [[ "$profile" == release ]]; then flags+=(--release); fi
             cargo build --manifest-path tooling/postgres-poc/Cargo.toml --locked --offline "${flags[@]}" --bin abs-pg-connect-worker
             ABS_PG_HOST_WORKER="$GITHUB_WORKSPACE/tooling/postgres-poc/target/$profile/abs-pg-connect-worker" \
-              cargo test -p absoluta-server --features local-postgres-probe --lib --locked --offline "${flags[@]}" postgres_probe::tests::synthetic_ -- --ignored --test-threads=1
+              cargo test -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline "${flags[@]}" postgres_probe::tests::synthetic_ -- --ignored --test-threads=1
+            ABS_PG_HOST_WORKER="$GITHUB_WORKSPACE/tooling/postgres-poc/target/$profile/abs-pg-connect-worker" \
+              cargo test -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline "${flags[@]}" http::persistent::tests::synthetic_ -- --ignored --test-threads=1
           done
       - name: Start disposable loopback service and migrate
         run: |
@@ -202,7 +206,10 @@ jobs:
             cargo build --manifest-path tooling/postgres-poc/Cargo.toml --locked --offline "${flags[@]}" --bin abs-pg-commit-loss-test-worker
             ABS_PG_HOST_TX_LOSS_WORKER="$GITHUB_WORKSPACE/tooling/postgres-poc/target/$profile/abs-pg-commit-loss-test-worker" \
             ABS_PG_HOST_WORKER="$GITHUB_WORKSPACE/tooling/postgres-poc/target/$profile/abs-pg-connect-worker" \
-              cargo test -p absoluta-server --features local-postgres-probe --lib --locked --offline "${flags[@]}" postgres_probe::tests::real_ -- --ignored --test-threads=1
+              cargo test -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline "${flags[@]}" postgres_probe::tests::real_ -- --ignored --test-threads=1
+            ABS_PG_HOST_TX_LOSS_WORKER="$GITHUB_WORKSPACE/tooling/postgres-poc/target/$profile/abs-pg-commit-loss-test-worker" \
+            ABS_PG_HOST_WORKER="$GITHUB_WORKSPACE/tooling/postgres-poc/target/$profile/abs-pg-connect-worker" \
+              cargo test -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline "${flags[@]}" http::persistent::tests::real_ -- --ignored --test-threads=1
           done
       - name: Persistent CRUD across separate host processes and PostgreSQL restart
         run: |
@@ -212,7 +219,7 @@ jobs:
             local name="$1" log
             log=$(mktemp)
             ABS_PG_HOST_WORKER="$GITHUB_WORKSPACE/tooling/postgres-poc/target/$profile/abs-pg-connect-worker" \
-              cargo test -p absoluta-server --features local-postgres-probe --lib --locked --offline "${flags[@]}" "postgres_probe::tests::$name" -- --ignored --exact --test-threads=1 2>&1 | tee "$log"
+              cargo test -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline "${flags[@]}" "postgres_probe::tests::$name" -- --ignored --exact --test-threads=1 2>&1 | tee "$log"
             grep -F "test postgres_probe::tests::$name ... ok" "$log"
             rm -f "$log"
           }
@@ -315,7 +322,7 @@ jobs:
           set -euo pipefail
           cargo fetch --locked
           cargo fmt --all -- --check
-          cargo clippy -p absoluta-server --features local-postgres-probe --all-targets --locked --offline -- -D warnings
+          cargo clippy -p absoluta-server --features local-postgres-probe,local-http --all-targets --locked --offline -- -D warnings
           cargo clippy -p absoluta-postgres-port --all-targets --locked --offline -- -D warnings
           cargo test -p absoluta-postgres-port --lib --locked --offline
           cargo test --release -p absoluta-postgres-port --lib --locked --offline
@@ -323,14 +330,18 @@ jobs:
             echo "Database driver unexpectedly present in root lock"
             exit 1
           fi
-          cargo test -p absoluta-server --features local-postgres-probe --lib --locked --offline postgres_probe::tests::preflight
-          cargo test --release -p absoluta-server --features local-postgres-probe --lib --locked --offline postgres_probe::tests::preflight
+          cargo test -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline postgres_probe::tests::preflight
+          cargo test --release -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline postgres_probe::tests::preflight
+          cargo test -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline http::persistent::tests::preflight_
+          cargo test --release -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline http::persistent::tests::preflight_
           for profile in debug release; do
             flags=()
             if [[ "$profile" == release ]]; then flags+=(--release); fi
             cargo build --manifest-path tooling/postgres-poc/Cargo.toml --locked --offline "${flags[@]}" --bin abs-pg-connect-worker
             ABS_PG_HOST_WORKER="$GITHUB_WORKSPACE/tooling/postgres-poc/target/$profile/abs-pg-connect-worker.exe" \
-              cargo test -p absoluta-server --features local-postgres-probe --lib --locked --offline "${flags[@]}" postgres_probe::tests::synthetic_ -- --ignored --test-threads=1
+              cargo test -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline "${flags[@]}" postgres_probe::tests::synthetic_ -- --ignored --test-threads=1
+            ABS_PG_HOST_WORKER="$GITHUB_WORKSPACE/tooling/postgres-poc/target/$profile/abs-pg-connect-worker.exe" \
+              cargo test -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline "${flags[@]}" http::persistent::tests::synthetic_ -- --ignored --test-threads=1
           done
       # Windows live DB is not claimed here: the fixture runs PG 18.7 on Linux.
 
