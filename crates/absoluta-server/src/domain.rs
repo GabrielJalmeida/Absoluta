@@ -188,6 +188,61 @@ struct Route<'a> {
     wire_contract: DomainContract<'a>,
 }
 
+
+// Host-only prepared transition. There is deliberately no mutable gateway
+// reference or in-memory state publication in this path.
+#[cfg(feature = "local-postgres-probe")]
+pub(crate) struct PreparedTransition<'g, 'a> {
+    project: &'a ModuleProject,
+    route: &'g Route<'a>,
+    codec: CodecLimits,
+    args: Vec<DomainValue<'a>>,
+}
+
+#[cfg(feature = "local-postgres-probe")]
+pub(crate) struct EvaluatedTransition<'a> {
+    pub(crate) body: Vec<u8>,
+    pub(crate) candidate: Option<DomainValue<'a>>,
+}
+
+#[cfg(feature = "local-postgres-probe")]
+impl<'a> PreparedTransition<'_, 'a> {
+    pub(crate) fn evaluate(
+        self,
+        snapshot: DomainValue<'a>,
+        runtime: RuntimeLimits,
+        token: &CancellationToken,
+        deadline: Instant,
+    ) -> Result<EvaluatedTransition<'a>, DispatchError> {
+        checkpoint(token, deadline)?;
+        let control = InvocationControl::new(token.clone(), deadline);
+        let mut args = self.args;
+        args.insert(0, snapshot);
+        let project = self.project;
+        let report = project
+            .invoke_domain_export(
+                self.route.manifest.caller,
+                self.route.manifest.target,
+                self.route.manifest.root,
+                args,
+                runtime,
+                &control,
+            )
+            .map_err(|_| DispatchError::Internal)?;
+        let value = report.outcome.map_err(invoke_error)?;
+        // Materialize and validate the entire response before DML is staged.
+        let body = encode_return(&self.route.contract, &value, self.codec, runtime, &control)
+            .map_err(|error| codec_error(error, false))?;
+        checkpoint(token, deadline)?;
+        let candidate = match value {
+            DomainReturn::Value(DomainValue::Result { outcome: Ok(candidate), .. }) => Some(DomainValue::Atom(candidate)),
+            DomainReturn::Value(DomainValue::Result { outcome: Err(_), .. }) => None,
+            _ => return Err(DispatchError::Internal),
+        };
+        Ok(EvaluatedTransition { body, candidate })
+    }
+}
+
 pub struct DomainGateway<'a> {
     project: &'a ModuleProject,
     routes: Vec<Route<'a>>,
@@ -391,6 +446,42 @@ impl<'a> DomainGateway<'a> {
             Some(AtomValue::ModelList { element, .. }) => Some(*element),
             _ => None,
         }
+    }
+
+    /// Decode only the client command using the existing checked manifest.
+    /// The locked storage snapshot is supplied later by the trusted host.
+    #[cfg(feature = "local-postgres-probe")]
+    pub(crate) fn prepare_transition(
+        &self,
+        request: Request<'_>,
+        runtime: RuntimeLimits,
+        token: &CancellationToken,
+        deadline: Instant,
+    ) -> Result<PreparedTransition<'_, 'a>, DispatchError> {
+        if self.state != Lifecycle::Ready {
+            return Err(DispatchError::NotReady);
+        }
+        checkpoint(token, deadline)?;
+        if !valid_path(request.path) {
+            return Err(DispatchError::NotFound);
+        }
+        let route = self.routes.iter()
+            .find(|route| route.manifest.path == request.path && route.manifest.operation == DomainOperation::Transition)
+            .ok_or(DispatchError::NotFound)?;
+        if request.method != Method::Post {
+            return Err(DispatchError::MethodNotAllowed);
+        }
+        if request.body.len() > self.codec.max_request_bytes {
+            return Err(DispatchError::RequestTooLarge);
+        }
+        if request.content_type != Some("application/json") {
+            return Err(DispatchError::UnsupportedMediaType);
+        }
+        let control = InvocationControl::new(token.clone(), deadline);
+        let args = decode_arguments(&route.wire_contract, request.body, self.codec, runtime, &control)
+            .map_err(|error| codec_error(error, true))?;
+        checkpoint(token, deadline)?;
+        Ok(PreparedTransition { project: self.project, route, codec: self.codec, args })
     }
 
     pub fn lifecycle(&self) -> Lifecycle {
