@@ -2,13 +2,13 @@
 //! Run only against the disposable fixture provisioned by this probe's CI.
 
 use absoluta_postgres_poc::connection::FixtureScope;
-use absoluta_postgres_poc::schema::verify_application;
+use absoluta_postgres_poc::schema::{SchemaError, verify_application};
+use absoluta_postgres_poc::snapshot::{SnapshotError, SnapshotLimits, read_snapshot};
 use postgres::{Client, Config, GenericClient, NoTls, error::SqlState};
 use std::time::Duration;
 
 const INSERT: &str =
     "INSERT INTO abs_probe.item (scope_id,id,ordinal,name_utf8,quantity) VALUES ($1,$2,$3,$4,$5)";
-const READ: &str = "SELECT id,ordinal,name_utf8,quantity FROM abs_probe.item WHERE scope_id=$1 ORDER BY ordinal LIMIT 1001";
 const LOCK_SCOPE: &str = "SELECT id FROM abs_probe.scope WHERE id=$1 FOR UPDATE";
 
 #[derive(Clone, Copy)]
@@ -112,20 +112,19 @@ fn insert(db: &mut impl GenericClient, scope: Scope, item: &Item) -> Result<u64,
     )
 }
 
-fn snapshot(db: &mut impl GenericClient, scope: Scope) -> Vec<Item> {
-    // Characterization only: at most 1,001 rows. Total bytes/ledger and checked
-    // nominal domain reconstruction are additional gates before real adapter use.
-    let rows = checked(db.query(READ, &[&scope.id()]));
-    assert!(rows.len() <= 1000);
-    rows.into_iter()
-        .map(|row| {
-            let encoded: Vec<u8> = checked(row.try_get(2));
-            Item {
-                id: checked(row.try_get(0)),
-                ordinal: checked(row.try_get(1)),
-                name: String::from_utf8(encoded).expect("valid UTF-8 fixture"),
-                quantity: checked(row.try_get(3)),
-            }
+fn snapshot(db: &mut Client, scope: Scope) -> Vec<Item> {
+    let scope = match scope {
+        Scope::A => FixtureScope::A,
+        Scope::B => FixtureScope::B,
+    };
+    read_snapshot(db, scope, SnapshotLimits::default())
+        .expect("bounded fixture snapshot")
+        .into_iter()
+        .map(|row| Item {
+            id: row.id,
+            ordinal: row.ordinal,
+            name: row.name,
+            quantity: row.quantity,
         })
         .collect()
 }
@@ -281,4 +280,99 @@ fn statement_timeout_and_recovery() {
     checked(tx.rollback());
     let one: i32 = checked(checked(db.query_one("SELECT 1", &[])).try_get(0));
     assert_eq!(one, 1);
+}
+
+#[test]
+#[ignore = "requires disposable PostgreSQL fixture; CI runs explicitly"]
+fn named_snapshot_empty_and_tight_budgets() {
+    let mut db = connect();
+    reset(&mut db);
+    let zero = SnapshotLimits::new(0, 0, 0);
+    assert!(read_snapshot(&mut db, FixtureScope::A, zero).unwrap().is_empty());
+    checked(insert(&mut db, Scope::A, &item(2, 2, "é", 2)));
+    checked(insert(&mut db, Scope::A, &item(1, 9, "abc", 3)));
+    checked(insert(&mut db, Scope::B, &item(2, 0, "isolated", 4)));
+    for (limits, expected) in [
+        (SnapshotLimits::new(1, 3, 5), SnapshotError::RowLimit),
+        (SnapshotLimits::new(2, 2, 5), SnapshotError::NameLimit),
+        (SnapshotLimits::new(2, 3, 4), SnapshotError::TotalTextLimit),
+    ] {
+        assert_eq!(read_snapshot(&mut db, FixtureScope::A, limits), Err(expected));
+    }
+    let rows = read_snapshot(&mut db, FixtureScope::A, SnapshotLimits::new(2, 3, 5)).unwrap();
+    assert_eq!(rows.iter().map(|row| row.id).collect::<Vec<_>>(), [2, 1]);
+    assert_eq!(rows[0].name, "é");
+    assert_eq!(rows[1].name, "abc");
+    assert_eq!(snapshot(&mut db, Scope::B), vec![item(2, 0, "isolated", 4)]);
+}
+
+#[test]
+#[ignore = "requires disposable PostgreSQL fixture; CI runs explicitly"]
+fn named_snapshot_default_total_budget() {
+    let mut db = connect();
+    reset(&mut db);
+    let name = "x".repeat(1024 * 1024);
+    let mut tx = checked(db.transaction());
+    for ordinal in 0..8 {
+        checked(insert(&mut tx, Scope::A, &item(ordinal + 1, ordinal, &name, 0)));
+    }
+    checked(tx.commit());
+    let limit = SnapshotLimits::default();
+    let rows = read_snapshot(&mut db, FixtureScope::A, limit).unwrap();
+    assert_eq!(rows.len(), 8);
+    assert!(rows.iter().all(|row| row.name == name));
+    checked(insert(&mut db, Scope::A, &item(9, 8, "x", 0)));
+    assert_eq!(read_snapshot(&mut db, FixtureScope::A, limit), Err(SnapshotError::TotalTextLimit));
+    assert!(snapshot(&mut db, Scope::B).is_empty());
+}
+
+#[test]
+#[ignore = "requires disposable PostgreSQL fixture; CI runs explicitly"]
+fn named_snapshot_capacity_and_scope() {
+    let mut db = connect();
+    reset(&mut db);
+    let mut tx = checked(db.transaction());
+    // Provision fixture contents with static SQL, no business write adapter.
+    assert_eq!(checked(tx.execute(
+        "INSERT INTO abs_probe.item(scope_id,id,ordinal,name_utf8,quantity)
+         SELECT $1, n+1, n, pg_catalog.convert_to('x','UTF8'), 0 FROM pg_catalog.generate_series(0::bigint,999::bigint) n",
+        &[&Scope::A.id()],
+    )), 1000);
+    checked(tx.commit());
+    checked(insert(&mut db, Scope::B, &item(1, 0, "B", 1)));
+    let rows = snapshot(&mut db, Scope::A);
+    assert_eq!(rows.len(), 1000);
+    assert_eq!(rows.first().unwrap().id, 1);
+    assert_eq!(rows.last().unwrap().ordinal, 999);
+    assert_eq!(read_snapshot(&mut db, FixtureScope::A, SnapshotLimits::new(999, 1, 1000)), Err(SnapshotError::RowLimit));
+    assert_eq!(snapshot(&mut db, Scope::B), vec![item(1, 0, "B", 1)]);
+}
+
+#[test]
+#[ignore = "requires disposable PostgreSQL fixture; CI runs explicitly"]
+fn named_snapshot_corrupt_utf8_rejected_and_recovery() {
+    let mut db = connect();
+    reset(&mut db);
+    checked(insert(&mut db, Scope::A, &item(1, 0, "valid", 1)));
+    checked(db.execute(INSERT, &[&Scope::A.id(), &2_i64, &1_i64, &[0xff_u8].as_slice(), &0_i64]));
+    assert_eq!(read_snapshot(&mut db, FixtureScope::A, SnapshotLimits::default()), Err(SnapshotError::InvalidData));
+    checked(db.execute("DELETE FROM abs_probe.item WHERE scope_id=$1 AND id=$2", &[&Scope::A.id(), &2_i64]));
+    assert_eq!(snapshot(&mut db, Scope::A), vec![item(1, 0, "valid", 1)]);
+}
+
+#[test]
+#[ignore = "requires disposable PostgreSQL fixture; CI runs explicitly"]
+fn named_snapshot_respects_cooperative_migration_lock() {
+    let mut reader = connect();
+    reset(&mut reader);
+    let mut blocker = connect();
+    let mut tx = checked(blocker.transaction());
+    let locked: bool = checked(checked(tx.query_one("SELECT pg_catalog.pg_try_advisory_xact_lock($1)", &[&0x41425350474d4947_i64])).try_get(0));
+    assert!(locked);
+    assert_eq!(
+        read_snapshot(&mut reader, FixtureScope::A, SnapshotLimits::default()),
+        Err(SnapshotError::Schema(SchemaError::Busy))
+    );
+    checked(tx.rollback());
+    assert!(snapshot(&mut reader, Scope::A).is_empty());
 }
