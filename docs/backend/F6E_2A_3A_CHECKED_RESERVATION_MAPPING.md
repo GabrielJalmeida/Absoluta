@@ -13,3 +13,6 @@ Data: 01/01/2027. Draft após merge do PR #91 em `345bbfd` (21/21 gates, 370/370
 
 ## Próximas fatias
 F6e.2a.3b: adaptar o transporte supervisionado ao snapshot de reserva em protocolo fechado/limitado, com decisões explícitas após stage/reread e ack/EOF/reap; sem SQL do host. F6e.2a.3c: compor situação real de PostgreSQL + worker + avaliação checked, duas instâncias disputando/cancelando, sem oversell, resultado incerto/latch e scope B isolado. Não confundir a prova puramente checked ou a porta Rust isolada com o fluxo integrado. Idempotência e reconciliação duráveis ainda são etapas seguintes.
+
+## Preliminar e correção
+Draft `a541e79`: Linux probe [53170804234](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53170804234) 248/248 dirigidos (12 novos); Windows falhou no teste `mismatched_command_success_is_not_a_candidate` porque checkout CRLF não correspondia à busca com LF. Corrigida somente a substituição do source fictício para não depender da quebra de linha; a mesma asserção de candidato divergente permanece. CI geral preliminar falhou na formatação, como esperado para captura draft. Rustfmt Linux com digest conferido nos cinco arquivos, somente três alterados por formato; gate estrito restaurado. Repetir todos os testes no SHA novo antes de merge, sem antecipar aprovação Windows.
