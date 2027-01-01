@@ -4,10 +4,10 @@ use crate::model_schema::MAX_MODEL_FIELDS;
 use crate::source::{SourceFile, Span};
 use crate::syntax::{
     BinaryOp, CallStyle, ColumnDecl, Expr, ExprKind, FunctionDecl, ListActionKind, ModelBinding,
-    ModelDecl, ModelFieldAccess, ModelFieldDecl, ModelListBinding, ModelValueBinding,
-    NamedArgument, NominalWrapperAnnotation, NominalWrapperBinding, NominalWrapperInit, Parameter,
-    Program, ScalarType, SignatureAnnotation, Stmt, StmtKind, TextPart, TypeAnnotation, UnaryOp,
-    WrapperBinding, WrapperType,
+    ModelConstruction, ModelDecl, ModelFieldAccess, ModelFieldDecl, ModelListBinding,
+    ModelValueBinding, NamedArgument, NominalWrapperAnnotation, NominalWrapperBinding,
+    NominalWrapperInit, Parameter, Program, ScalarType, SignatureAnnotation, Stmt, StmtKind,
+    TextPart, TypeAnnotation, UnaryOp, WrapperBinding, WrapperType,
 };
 use crate::token::{Token, TokenKind};
 
@@ -354,17 +354,12 @@ impl Parser<'_> {
         })
     }
 
-    #[inline(never)]
-    fn model_binding(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
-        let model = self.advance()?;
-        if depth >= MAX_PARSE_NESTING - 1 {
-            return Err(syntax_error(
-                "model construction nesting limit exceeded",
-                model.span,
-            ));
-        }
-        let name = self.expect_token(TokenKind::Identifier, "expected model instance name")?;
-        self.expect_token(TokenKind::Colon, "expected ':' after model instance name")?;
+    fn model_fields(
+        &mut self,
+        depth: usize,
+        missing_span: Span,
+    ) -> Result<Vec<NamedArgument<Expr>>, Diagnostic> {
+        self.expect_token(TokenKind::Colon, "expected ':' before model fields")?;
         self.expect_token(TokenKind::Newline, "expected newline after ':'")?;
         self.skip_newlines()?;
         self.expect_token(TokenKind::Indent, "expected indented model initializers")?;
@@ -391,6 +386,23 @@ impl Parser<'_> {
             }
         }
         self.advance()?;
+        if fields.is_empty() {
+            return Err(syntax_error("model instance requires fields", missing_span));
+        }
+        Ok(fields)
+    }
+
+    #[inline(never)]
+    fn model_binding(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
+        let model = self.advance()?;
+        if depth >= MAX_PARSE_NESTING - 1 {
+            return Err(syntax_error(
+                "model construction nesting limit exceeded",
+                model.span,
+            ));
+        }
+        let name = self.expect_token(TokenKind::Identifier, "expected model instance name")?;
+        let fields = self.model_fields(depth, name.span)?;
         let last = fields
             .last()
             .ok_or_else(|| syntax_error("model instance requires fields", name.span))?;
@@ -405,6 +417,41 @@ impl Parser<'_> {
             })),
             span,
         })
+    }
+
+    fn model_construction(&mut self, depth: usize) -> Result<Expr, Diagnostic> {
+        let model = self.advance()?;
+        if depth >= MAX_PARSE_NESTING - 1 {
+            return Err(syntax_error(
+                "model construction nesting limit exceeded",
+                model.span,
+            ));
+        }
+        let fields = self.model_fields(depth, model.span)?;
+        let last = fields
+            .last()
+            .ok_or_else(|| syntax_error("model instance requires fields", model.span))?;
+        let span = self.join_spans(model.span, last.value.span)?;
+        Ok(Expr {
+            kind: ExprKind::ModelConstruction(Box::new(ModelConstruction {
+                model: self.token_text(model)?,
+                model_span: model.span,
+                fields,
+            })),
+            span,
+        })
+    }
+
+    fn model_construction_start(&self) -> bool {
+        self.peek()
+            .is_ok_and(|token| token.kind == TokenKind::Identifier)
+            && self
+                .peek_next()
+                .is_some_and(|token| token.kind == TokenKind::Colon)
+            && self
+                .tokens
+                .get(self.cursor + 2)
+                .is_some_and(|token| token.kind == TokenKind::Newline)
     }
 
     fn function_declaration(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
@@ -619,6 +666,15 @@ impl Parser<'_> {
             });
         }
 
+        if self.model_construction_start() {
+            let value = self.model_construction(depth)?;
+            let span = self.join_spans(first.span, value.span)?;
+            return Ok(Stmt {
+                kind: StmtKind::Return(Some(Box::new(value))),
+                span,
+            });
+        }
+
         let value = self.rhs(false, depth)?;
         let span = self.join_spans(first.span, value.expr.span)?;
         Ok(Stmt {
@@ -641,17 +697,28 @@ impl Parser<'_> {
     fn statement_with_boundary(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
         let statement = self.statement(depth)?;
 
-        if matches!(
-            &statement.kind,
-            StmtKind::If { .. }
-                | StmtKind::For { .. }
-                | StmtKind::Function(_)
-                | StmtKind::PublicFunction(_)
-                | StmtKind::Model(_)
-                | StmtKind::ModelBinding(_)
-                | StmtKind::ReadTable { .. }
-                | StmtKind::ReadTableXlsx { .. }
-        ) {
+        let block_construction = match &statement.kind {
+            StmtKind::Return(Some(value)) => {
+                matches!(value.kind, ExprKind::ModelConstruction(_))
+            }
+            StmtKind::ListAction { argument, .. } => {
+                matches!(argument.kind, ExprKind::ModelConstruction(_))
+            }
+            _ => false,
+        };
+        if block_construction
+            || matches!(
+                &statement.kind,
+                StmtKind::If { .. }
+                    | StmtKind::For { .. }
+                    | StmtKind::Function(_)
+                    | StmtKind::PublicFunction(_)
+                    | StmtKind::Model(_)
+                    | StmtKind::ModelBinding(_)
+                    | StmtKind::ReadTable { .. }
+                    | StmtKind::ReadTableXlsx { .. }
+            )
+        {
             return Ok(statement);
         }
 
@@ -1421,17 +1488,35 @@ impl Parser<'_> {
         let Some(action) = self.tokens.get(self.cursor + 2) else {
             return false;
         };
-        let Some(open) = self.tokens.get(self.cursor + 3) else {
+        let Some(next) = self.tokens.get(self.cursor + 3) else {
             return false;
         };
-        receiver.kind == TokenKind::Identifier
-            && dot.kind == TokenKind::Dot
-            && action.kind == TokenKind::Identifier
-            && matches!(self.source.slice(action.span), Some("add" | "remove"))
-            && open.kind == TokenKind::LeftParen
-            && receiver.span.end_byte() == dot.span.start_byte()
-            && dot.span.end_byte() == action.span.start_byte()
-            && action.span.end_byte() == open.span.start_byte()
+        if receiver.kind != TokenKind::Identifier
+            || dot.kind != TokenKind::Dot
+            || action.kind != TokenKind::Identifier
+            || receiver.span.end_byte() != dot.span.start_byte()
+            || dot.span.end_byte() != action.span.start_byte()
+        {
+            return false;
+        }
+        match self.source.slice(action.span) {
+            Some("add" | "remove") if next.kind == TokenKind::LeftParen => {
+                action.span.end_byte() == next.span.start_byte()
+            }
+            Some("add") => {
+                next.kind == TokenKind::Identifier
+                    && action.span.end_byte() < next.span.start_byte()
+                    && self
+                        .tokens
+                        .get(self.cursor + 4)
+                        .is_some_and(|token| token.kind == TokenKind::Colon)
+                    && self
+                        .tokens
+                        .get(self.cursor + 5)
+                        .is_some_and(|token| token.kind == TokenKind::Newline)
+            }
+            _ => false,
+        }
     }
 
     fn list_action_statement(&mut self, depth: usize) -> Result<Stmt, Diagnostic> {
@@ -1449,6 +1534,20 @@ impl Parser<'_> {
                 ));
             }
         };
+        if action == ListActionKind::Add && self.model_construction_start() {
+            let argument = self.model_construction(depth)?;
+            let span = self.join_spans(receiver.span, argument.span)?;
+            return Ok(Stmt {
+                kind: StmtKind::ListAction {
+                    name: self.token_text(receiver)?,
+                    name_span: receiver.span,
+                    action,
+                    action_span: action_token.span,
+                    argument,
+                },
+                span,
+            });
+        }
         self.advance()?; // left parenthesis
         self.skip_newlines()?;
         if self.peek()?.kind == TokenKind::RightParen {

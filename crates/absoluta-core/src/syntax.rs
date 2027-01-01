@@ -95,6 +95,10 @@ pub enum ExprKind {
     Float(String),
     Name(String),
     ModelField(Box<ModelFieldAccess>),
+    /// Indented model construction. The parser creates this only in the two
+    /// approved statement positions: `return Produto:` and
+    /// `produtos.add Produto:`.
+    ModelConstruction(Box<ModelConstruction<Expr>>),
     Text(String),
     Interpolated(Vec<TextPart<Expr>>),
     Bool(bool),
@@ -242,6 +246,15 @@ pub struct ModelBinding<T> {
     pub model_span: Span,
     pub name: String,
     pub name_span: Span,
+    pub fields: Vec<NamedArgument<T>>,
+}
+
+/// An unnamed model value built with the same indented field block as a
+/// named model binding.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ModelConstruction<T> {
+    pub model: String,
+    pub model_span: Span,
     pub fields: Vec<NamedArgument<T>>,
 }
 
