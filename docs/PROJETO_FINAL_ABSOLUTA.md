@@ -1,6 +1,9 @@
 # ABSOLUTA — PROJETO FINAL
 ## Especificação mestre de produto, linguagem e engenharia de software
 
+**Checkpoint F6e.2d (01/01/2027):** [Revisão final da persistência experimental](backend/F6E_2D_FINAL_GATE_REVIEW.md). F6e.1a–1f e F6e.2a integradas; #94 (journal/restore), #95 (checked/reconciliação) e #96 (outbox e gate) são candidatos sucessivos. Prova preliminar completa #96 454/454 dirigidos (286 Linux, 168 Windows), 3/3 probe. **A F6e só fica concluída quando os três PRs estiverem mergeados com 21/21 jobs estritos no SHA exato** (ver relatório e situação dos PRs). Esta condição, quando cumprida na main, abre F6f — autenticação/autorização/segurança web, ainda sem sintaxe ou contrato público aprovado. Sem deploy, dados reais ou promessas de produção.
+
+
 **Checkpoint de retomada (31/12/2026):** F0–F5.7 concluídas no recorte aprovado; F6c servidor HTTP experimental local concluída (#50). F6d em andamento. Main de código `6ca4a50`: funções/listas nominais, dispatch checked e codec JSON estrito integrado (#60–62). Optional/result nominais (#63) e fixture HTTP composto (#64) têm CI verde em seus heads originais, mas permanecem drafts não integrados. A pausa é documental: reconciliar e validar os PRs em ordem, sem iniciar CRUD ou novas decisões não homologadas. Consulte o [checkpoint de retomada completo](backend/F6D_HANDOFF_2026-12-31.md) para decisões, SHAs, gates e próximos passos. Sem backend de produção, persistência ou deploy homologados. Os estados anteriores abaixo são históricos.
 
 **Atualização de checkpoint (28/12/2026):** F5.5 multiprovedor e F5.6 gate CI integrados. O [parecer de F5](F5_ACEITE.md) registra a revisão funcional, perfil de desempenho e respectivos limites. O autor decidiu preparar documentação e publicação após F5, antes de iniciar F6 backend/API. Este marco não publica o repositório, não homologa novas sintaxes e não prova servidor de produção. Os registros anteriores abaixo são históricos.

@@ -1,7 +1,7 @@
 //! Durable receipt and stock change in one PostgreSQL transaction. Trusted
 //! Rust fixture only: no driver use from .abs or user-controlled SQL.
 use crate::{
-    idempotency_schema, reservation_schema,
+    idempotency_schema, outbox_schema, reservation_schema,
     reservation_transaction::{self as reservation, ReservationAbort, ReservationOutcome},
     schema,
 };
@@ -21,14 +21,49 @@ pub enum Lookup {
     Conflict,
 }
 
+fn intent_kind(command: ReservationCommand) -> i64 {
+    match command {
+        ReservationCommand::Reserve { .. } => 1,
+        ReservationCommand::Cancel { .. } => 2,
+    }
+}
+
+fn check_intent(
+    tx: &mut Transaction<'_>,
+    scope: FixtureScope,
+    key: i64,
+    expected: Option<(i64, i64)>,
+) -> Result<(), ReservationAbort> {
+    let found = tx
+        .query_opt(
+            "SELECT ordinal,kind FROM abs_probe_outbox.intent WHERE scope_id=$1 AND request_key=$2",
+            &[&scope.id(), &key],
+        )
+        .map_err(|_| ReservationAbort::Unavailable)?;
+    let actual = match found {
+        Some(row) => Some((
+            row.try_get::<_, i64>(0)
+                .map_err(|_| ReservationAbort::ReadbackMismatch)?,
+            row.try_get::<_, i64>(1)
+                .map_err(|_| ReservationAbort::ReadbackMismatch)?,
+        )),
+        None => None,
+    };
+    if actual != expected {
+        return Err(ReservationAbort::ReadbackMismatch);
+    }
+    Ok(())
+}
+
 fn lookup(
     tx: &mut Transaction<'_>,
     scope: FixtureScope,
     key: i64,
     command: ReservationCommand,
 ) -> Result<Lookup, ReservationAbort> {
-    let found=tx.query_opt("SELECT fingerprint,result FROM abs_probe_idem.receipt WHERE scope_id=$1 AND request_key=$2",&[&scope.id(),&key]).map_err(|_|ReservationAbort::Unavailable)?;
+    let found=tx.query_opt("SELECT fingerprint,result,ordinal FROM abs_probe_idem.receipt WHERE scope_id=$1 AND request_key=$2",&[&scope.id(),&key]).map_err(|_|ReservationAbort::Unavailable)?;
     let Some(row) = found else {
+        check_intent(tx, scope, key, None)?;
         return Ok(Lookup::Missing);
     };
     let fingerprint: Vec<u8> = row.try_get(0).map_err(|_| ReservationAbort::Unavailable)?;
@@ -38,6 +73,12 @@ fn lookup(
         .map_err(|_| ReservationAbort::ReadbackMismatch)?;
     let outcome = ReservationEvaluation::decode_receipt(scope, &result)
         .map_err(|_| ReservationAbort::ReadbackMismatch)?;
+    let ordinal: i64 = row
+        .try_get(2)
+        .map_err(|_| ReservationAbort::ReadbackMismatch)?;
+    let expected = matches!(outcome, ReservationEvaluation::Candidate(_))
+        .then_some((ordinal, intent_kind(recorded)));
+    check_intent(tx, scope, key, expected)?;
     if recorded != command {
         return Ok(Lookup::Conflict);
     }
@@ -86,6 +127,7 @@ impl<'db> IdempotentTransaction<'db> {
             reservation_schema::verify_transaction(&mut tx, scope)
                 .map_err(ReservationAbort::Schema)?;
             idempotency_schema::verify_transaction(&mut tx).map_err(ReservationAbort::Schema)?;
+            outbox_schema::verify_transaction(&mut tx).map_err(ReservationAbort::Schema)?;
             let physical = reservation::stock(&mut tx, scope, true)?;
             let snapshot = reservation::read_holds(&mut tx, scope, physical)?;
             let lookup = lookup(&mut tx, scope, key, command)?;
@@ -157,6 +199,12 @@ impl<'db> IdempotentTransaction<'db> {
             let affected=self.tx.execute("INSERT INTO abs_probe_idem.receipt(scope_id,request_key,ordinal,fingerprint,result) VALUES($1,$2,$3,$4,$5)",&[&scope.id(),&self.key,&self.ordinal,&&fingerprint[..],&bytes]).map_err(|_|ReservationAbort::WriteFailed)?;
             if affected != 1 {
                 return Err(ReservationAbort::ReadbackMismatch);
+            }
+            if matches!(evaluation, ReservationEvaluation::Candidate(_)) {
+                let affected=self.tx.execute("INSERT INTO abs_probe_outbox.intent(scope_id,request_key,ordinal,kind) VALUES($1,$2,$3,$4)",&[&scope.id(),&self.key,&self.ordinal,&intent_kind(self.command)]).map_err(|_|ReservationAbort::WriteFailed)?;
+                if affected != 1 {
+                    return Err(ReservationAbort::ReadbackMismatch);
+                }
             }
             if lookup(&mut self.tx, scope, self.key, self.command)?
                 != Lookup::Replay(evaluation.clone())

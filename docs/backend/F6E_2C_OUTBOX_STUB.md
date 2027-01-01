@@ -1,0 +1,13 @@
+# F6e.2c — outbox stub transacional (sem entrega)
+
+Data: 01/01/2027. A [seleção B07 e gates F6e.2](F6E_1A_PERSISTENCE_SELECTION.md) exige explicitamente outbox stub. Fatia técnica empilhada sobre #95 (`fd74cea`), sem homologação ainda.
+
+- Namespace separado abs_probe_outbox, migração 0001 com digest e fingerprint, schema/role/advisory lock, FK para recibo no mesmo banco. Aplicação apenas SELECT/INSERT, sem UPDATE/DELETE; operador migrador aplica/no-op explícito. Cada chave de sucesso gera **uma** intenção fechada (1 reserva / 2 cancelamento), ordinal herdado do recibo, escopo e chave; sem destinatário, payload externo, envio, claim/mark-delivered ou consumo. Até 64 por escopo por vinculação ao journal. Rejeição de domínio não cria intenção.
+- Mesma transação, mesmo lock: estoque, recibo, intenção, releitura exata antes do commit. Lookup/replay/conflict exige intenção correspondente para sucesso, ausência para rejeição e para chave nova. Incoerência rejeitada sem reparar ou reaplicar. Rollback dos três, ACK incerto continua distinto e reconciliation exige recibo completo verificado com intenção.
+- Teste real: observer não vê estoque, recibo **nem intent** durante stage; rollback dos três; reserva e cancelamento geram exatamente dois intents, rejeição não; grants proíbem DELETE/UPDATE pela app; simulação operador remove intent da fixture e replay falha fechado; restart + dump consistente de quatro namespaces, restore isolado e lookup confirma exatamente o intent original. Corrida same-key no host conserva uma mutação e retorna recibo original, sem novo intent porque replay não passa por stage. Testes anteriores conservados.
+- A prova inteira continua restrita à fixture fictícia, uma transição fechada/escopo, host controlado, recorte de PostgreSQL real Linux e sintéticos Windows. Nenhuma API de eventos, sintaxe, produto, entrega de mensagens, processamento distribuído, garantia de produção ou conexão externa aprovada.
+
+Gate: prova preliminar e posteriormente revisão estrita 21/21 no head recomposto sobre #95 homologado são obrigatórias. F6e.2d deve consolidar evidências no plano mestre, roadmap, STATE e manual. Este documento não é homologação.
+
+## Evidência preliminar
+Head `adf26cc`, [probe 53174421721](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53174421721) 3/3 e 454/454 dirigidos (286 Linux, 168 Windows); recovery real e commit-loss checked debug/release aprovados. Distribuição 3/3; CI geral 13/15, apenas formato. Formatação congelada com digest conferido e quatro checks estritos restaurados. Recomposto somente diff próprio sobre #95 head estrito; gate final deve ser repetido antes de merge.

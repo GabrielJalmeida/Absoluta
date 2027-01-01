@@ -1,5 +1,8 @@
 # ABSOLUTA — Estado de desenvolvimento
 
+**Checkpoint F6e.2d (01/01/2027):** [Revisão final da persistência experimental](backend/F6E_2D_FINAL_GATE_REVIEW.md). F6e.1a–1f e F6e.2a integradas; #94 (journal/restore), #95 (checked/reconciliação) e #96 (outbox e gate) são candidatos sucessivos. Prova preliminar completa #96 454/454 dirigidos (286 Linux, 168 Windows), 3/3 probe. **A F6e só fica concluída quando os três PRs estiverem mergeados com 21/21 jobs estritos no SHA exato** (ver relatório e situação dos PRs). Esta condição, quando cumprida na main, abre F6f — autenticação/autorização/segurança web, ainda sem sintaxe ou contrato público aprovado. Sem deploy, dados reais ou promessas de produção.
+
+
 **Checkpoint F6e.2b/c checked (01/01/2027):** [protocolo durável e reconciliação](backend/F6E_2BC_CHECKED_RECONCILIATION_GATE.md) PR #95 draft, prova preliminar Linux 286/286, perda de ACK real e reconciliação exata, same-key e latch; revisão estrita em progresso. #96 implementa outbox stub exigido no G4a. Nenhum fechamento antecipado; aguardar predecessores e gates exatos.
 
 **Checkpoint F6e.2b/c (01/01/2027):** [Journal durável e recuperação](backend/F6E_2BC_DURABLE_RECEIPT_RECOVERY.md) PR #94 draft, preliminar 444/444, 280 Linux/164 Windows, probe 3/3, distribuição 3/3, CI geral 13/15 apenas formato. Restart real e restore verificado em instância descartável separada. Alterações próprias transplantadas sobre head estrito #93; quatro gates de formato restaurados. Não mergear até #93 homologado e gates próprios 21/21 no head exato. #95 integra protocolo checked e latch; F6e não encerrada.
