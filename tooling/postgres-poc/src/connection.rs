@@ -1,8 +1,8 @@
 //! Isolated driver worker; the supervisor and status protocol are shared
 //! with the experimental host without moving the PostgreSQL driver into it.
 
-use absoluta_postgres_port::{INVALID, REJECTED, UNAVAILABLE};
 use crate::schema::{SchemaError, verify_application};
+use absoluta_postgres_port::{INVALID, REJECTED, UNAVAILABLE};
 use postgres::{Client, Config, NoTls};
 use std::time::Duration;
 
