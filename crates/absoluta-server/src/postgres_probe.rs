@@ -16,7 +16,7 @@ use absoluta_postgres_port::{
     TransactionFailure, TransactionRequest, TransactionResult,
 };
 
-use crate::domain::DomainGateway;
+use crate::domain::{DomainGateway, DomainOperation};
 use crate::{DispatchError, HEALTH_PATH, Lifecycle, Method, Reply, Request, checkpoint};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +48,16 @@ pub enum ProductTransitionError {
     Mapping(MappingError),
     Transaction(TransactionFailure),
     CommitUnknown(TransactionFailure),
+}
+
+/// Transport-neutral persistent fixture result. Preserve commit ambiguity as
+/// a distinct error; this is NOT a new HTTP error envelope or public API.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PersistentDispatchError {
+    Gateway(DispatchError),
+    Health(ProbeOutcome),
+    Read(ProductReadError),
+    Write(ProductTransitionError),
 }
 
 fn transition_gateway_error(error: DispatchError) -> ProductTransitionError {
@@ -276,6 +286,76 @@ impl<'a> PostgresProbeGateway<'a> {
                 self.writes_blocked = true;
                 Err(ProductTransitionError::Gateway(DispatchError::Internal))
             }
+        }
+    }
+
+    /// Invoke only the checked SnapshotList route using the current durable
+    /// snapshot; never call the in-memory dispatch path or publish its state.
+    fn list_persistent(
+        &mut self,
+        request: Request<'_>,
+        runtime: RuntimeLimits,
+        token: &CancellationToken,
+        deadline: Instant,
+    ) -> Result<Vec<u8>, PersistentDispatchError> {
+        if self.port.occupied() {
+            return Err(PersistentDispatchError::Read(ProductReadError::Connection(ReadError::Connection(CheckOutcome::CleanupUnconfirmed))));
+        }
+        let mapper = self.product_mapper()
+            .map_err(|error| PersistentDispatchError::Read(read_mapping_error(error)))?;
+        let prepared = self.gateway.prepare_stateful(DomainOperation::SnapshotList, request, runtime, token, deadline)
+            .map_err(PersistentDispatchError::Gateway)?;
+        let rows = self.port.read_with_cancel(&self.config, self.scope, ProductMapper::limits(runtime), deadline, || token.is_cancelled())
+            .map_err(|error| PersistentDispatchError::Read(read_connection_error(error)))?;
+        let snapshot = mapper.decode_rows(rows, runtime, token, deadline)
+            .map_err(|error| PersistentDispatchError::Read(read_mapping_error(error)))?;
+        let (returned, body) = prepared.evaluate_list(snapshot, runtime, token, deadline)
+            .map_err(PersistentDispatchError::Gateway)?;
+        mapper.validate_product_list(&returned, runtime, token, deadline)
+            .map_err(|error| PersistentDispatchError::Read(read_mapping_error(error)))?;
+        checkpoint(token, deadline).map_err(PersistentDispatchError::Gateway)?;
+        Ok(body)
+    }
+
+    /// Explicit opt-in, synchronous host-only persistent CRUD entrypoint.
+    /// Existing checked request shapes; fixed scope and original deadline.
+    /// No TCP listener, dispatch fallback, retries or public contract change.
+    pub fn dispatch_persistent(
+        &mut self,
+        request: Request<'_>,
+        runtime: RuntimeLimits,
+        token: &CancellationToken,
+        deadline: Instant,
+    ) -> Result<Reply, PersistentDispatchError> {
+        if self.gateway.lifecycle() != Lifecycle::Ready {
+            return Err(PersistentDispatchError::Gateway(DispatchError::NotReady));
+        }
+        let deadline = ConnectionPort::transaction_deadline(deadline);
+        checkpoint(token, deadline).map_err(PersistentDispatchError::Gateway)?;
+        if request.path == HEALTH_PATH {
+            if request.method != Method::Get {
+                return Err(PersistentDispatchError::Gateway(DispatchError::MethodNotAllowed));
+            }
+            if !request.body.is_empty() {
+                return Err(PersistentDispatchError::Gateway(DispatchError::UnexpectedBody));
+            }
+            // A quarantined write owner is not ready for persistent CRUD,
+            // even if the database is reachable. Read observations remain
+            // permitted once the worker slot is recovered.
+            if self.writes_blocked {
+                return Err(PersistentDispatchError::Write(ProductTransitionError::WritesBlocked));
+            }
+            return match self.check(token, deadline) {
+                ProbeOutcome::Ready => Ok(Reply::Healthy),
+                error => Err(PersistentDispatchError::Health(error)),
+            };
+        }
+        match self.gateway.persistent_operation(request.path) {
+            Some(DomainOperation::Transition) => self.transition_product(request, runtime, token, deadline)
+                .map(Reply::Value).map_err(PersistentDispatchError::Write),
+            Some(DomainOperation::SnapshotList) => self.list_persistent(request, runtime, token, deadline)
+                .map(Reply::Value),
+            _ => Err(PersistentDispatchError::Gateway(DispatchError::NotFound)),
         }
     }
 
