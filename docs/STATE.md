@@ -1,6 +1,6 @@
 # ABSOLUTA — Estado de desenvolvimento
 
-**Checkpoint F6e.1d.2b (01/01/2027):** PR #82 mergeado (`df87030f`), CI 15/15, probe 3/3, distribuição 3/3. [Transporte supervisionado de snapshot](backend/F6E_1D_2B_SUPERVISED_SNAPSHOT_TRANSPORT.md) em draft: protocolo binário fechado, limites antes de alocação, EOF+exit+reap+join, mesma porta, seed PG real, mapper checked no host. Gates pendentes. Sem publicação, transação de negócio, CRUD, sintaxe, HTTP ou driver root.
+**Checkpoint F6e.1d.2b (01/01/2027):** PR #82 mergeado (`df87030f`), CI 15/15, probe 3/3, distribuição 3/3. [Transporte supervisionado de snapshot](backend/F6E_1D_2B_SUPERVISED_SNAPSHOT_TRANSPORT.md) em draft: protocolo binário fechado, limites antes de alocação, EOF+exit+reap+join, mesma porta, seed PG real, mapper checked no host. Draft probe 3/3 e 178/178 execuções dirigidas (64 novas). Revisão estrita pendente. Sem publicação, transação de negócio, CRUD, sintaxe, HTTP ou driver root.
 
 **Checkpoint F6e.1d.2a (01/01/2027):** [mapeamento nominal checked](backend/F6E_1D_2A_CHECKED_PRODUCT_MAPPING.md) em draft separado dependente do PR #81 (`f698717e`). DTO/limites std-only compartilhados, conversão para/de `list Produto` com identidade de schema e registry checked, budgets ativos, validação integral, token/deadline. Sem IPC de dados, persistência, dispatch, sintaxe/HTTP ou driver root. Draft probe 3/3, 114/114 execuções dirigidas (20 novas, 10 em cada plataforma). Revisão estrita pendente; não mergear antes do predecessor e CI estrito.
 
