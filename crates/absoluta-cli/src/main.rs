@@ -21,7 +21,7 @@ use std::io::Write;
 
 use absoluta_core::{lower_program, parse_program_report};
 
-use absoluta_core::{Diagnostic, DiagnosticCode, FileId, SourceError, SourceFile, lex};
+use absoluta_core::{Diagnostic, DiagnosticCode, FileId, SourceError, SourceFile, StmtKind, lex};
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -768,6 +768,69 @@ fn inspect_syntax_with_format(
         );
     };
 
+    if matches!(mode, SyntaxMode::Check)
+        && program
+            .statements
+            .iter()
+            .any(|statement| matches!(statement.kind, StmtKind::Use(_)))
+    {
+        if policy_path.is_some() {
+            return report_analysis(
+                &path,
+                Some(&source),
+                vec![Diagnostic::error(
+                    DiagnosticCode::UnsupportedFeature,
+                    "project check with an explicit policy is not supported yet",
+                    None,
+                )],
+                false,
+                format,
+                mode,
+                &[],
+            );
+        }
+        #[cfg(any(windows, unix))]
+        {
+            return match absoluta_cli::module_adapter::load_module_project(&path, &[]) {
+                Ok(_) => {
+                    report_analysis(&path, Some(&source), Vec::new(), false, format, mode, &[])
+                }
+                Err(error) => {
+                    let label = error
+                        .source
+                        .as_ref()
+                        .map(|source| PathBuf::from(source.name()))
+                        .unwrap_or_else(|| path.clone());
+                    report_analysis(
+                        &label,
+                        error.source.as_ref(),
+                        vec![error.diagnostic],
+                        false,
+                        format,
+                        mode,
+                        &[],
+                    )
+                }
+            };
+        }
+        #[cfg(not(any(windows, unix)))]
+        {
+            return report_analysis(
+                &path,
+                Some(&source),
+                vec![Diagnostic::error(
+                    DiagnosticCode::UnsupportedFeature,
+                    "local module project check is not supported on this platform yet",
+                    None,
+                )],
+                false,
+                format,
+                mode,
+                &[],
+            );
+        }
+    }
+
     match mode {
         SyntaxMode::Ast => {
             println!("{program:#?}");
@@ -812,7 +875,7 @@ fn print_help() {
     println!("  tokens FILE Dump tokens (development only)");
     println!("  ast FILE     Inspect AST (development only)");
     println!("  lowered FILE Inspect lowered AST (development only)");
-    println!("  check FILE  Validate without execution");
+    println!("  check FILE  Validate without execution (local module projects included)");
     println!("  run FILE    Execute an Absoluta program");
     println!("  FILE.abs    Execute directly");
     println!("  check FILE --format human|json");

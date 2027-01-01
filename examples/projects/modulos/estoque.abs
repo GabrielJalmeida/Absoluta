@@ -1,0 +1,10 @@
+model Produto:
+    int quantidade
+
+pub fn consultar(int quantidade) -> int:
+    Produto produto:
+        quantidade: quantidade
+    interna(produto.quantidade)
+
+fn interna(int quantidade) -> int:
+    quantidade + 2

@@ -1,0 +1,4 @@
+use estoque
+
+pub fn consultar(int quantidade) -> int:
+    estoque.consultar(quantidade)
