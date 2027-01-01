@@ -1,5 +1,7 @@
 # ABSOLUTA — Estado de desenvolvimento
 
+**Checkpoint F6e.2b/c checked (01/01/2027):** [protocolo durável e reconciliação](backend/F6E_2BC_CHECKED_RECONCILIATION_GATE.md) PR #95 draft, prova preliminar Linux 286/286, perda de ACK real e reconciliação exata, same-key e latch; revisão estrita em progresso. #96 implementa outbox stub exigido no G4a. Nenhum fechamento antecipado; aguardar predecessores e gates exatos.
+
 **Checkpoint F6e.2b/c (01/01/2027):** [Journal durável e recuperação](backend/F6E_2BC_DURABLE_RECEIPT_RECOVERY.md) PR #94 draft, preliminar 444/444, 280 Linux/164 Windows, probe 3/3, distribuição 3/3, CI geral 13/15 apenas formato. Restart real e restore verificado em instância descartável separada. Alterações próprias transplantadas sobre head estrito #93; quatro gates de formato restaurados. Não mergear até #93 homologado e gates próprios 21/21 no head exato. #95 integra protocolo checked e latch; F6e não encerrada.
 
 **Checkpoint F6e.2a.3b/c (01/01/2027):** PR #92 mergeado (`59fa2b1`), CI 15/15, probe 3/3, distribuição 3/3, 394/394 dirigidos. [Transporte e reserva checked real](backend/F6E_2A_3BC_SUPERVISED_RESERVATION.md) PR #93 draft preliminar 424/424 (264 Linux, 160 Windows); concorrência/cancelamento/isolamento B confirmados em debug/release real. CI geral preliminar 13/15 (somente rustfmt), probe 3/3, distribuição 3/3. Formatação congelada; revisão estrita de todos os gates ainda pendente. F6e.2b/c em drafts empilhados, sem homologação; não declarar fase completa.

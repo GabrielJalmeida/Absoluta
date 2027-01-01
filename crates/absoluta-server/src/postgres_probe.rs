@@ -2,6 +2,8 @@
 //! It owns the checked gateway and supervised isolated worker port.
 //! No HTTP listener, public persistence contract or database driver is exposed.
 
+mod idempotency_bridge;
+pub use idempotency_bridge::{IdempotencyError, IdempotentReservationProbe, ReceiptLookup};
 mod product_mapping;
 mod reservation_bridge;
 mod reservation_mapping;

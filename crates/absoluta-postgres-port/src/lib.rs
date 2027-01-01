@@ -1,6 +1,7 @@
 //! One supervised direct child per host-owned port. Fixed fixture readiness,
 //! read-only snapshot and closed experimental transaction. No raw SQL transport.
 
+pub mod idempotency_wire;
 pub mod reservation;
 pub mod reservation_receipt;
 pub mod reservation_wire;
@@ -9,7 +10,8 @@ pub mod snapshot_wire;
 mod transaction_port;
 pub mod transaction_wire;
 pub use transaction_port::{
-    ReservationRequest, TransactionFailure, TransactionRequest, TransactionResult,
+    IdempotencyRequest, ReservationRequest, TransactionFailure, TransactionRequest,
+    TransactionResult,
 };
 
 use snapshot::{ProductRow, SnapshotLimits};
@@ -31,6 +33,12 @@ const OPERATION: &str = "ABS_PG_PROBE_OPERATION";
 const READ_SNAPSHOT: &str = "read-snapshot-v1";
 const TRANSACTION: &str = "transaction-v1";
 const RESERVATION_TRANSACTION: &str = "reservation-transaction-v1";
+const IDEM_TRANSACTION: &str = "reservation-receipt-v1";
+const IDEM_LOOKUP: &str = "reservation-receipt-lookup-v1";
+const REQUEST_KEY: &str = "ABS_PG_PROBE_REQUEST_KEY";
+const REQUEST_KIND: &str = "ABS_PG_PROBE_REQUEST_KIND";
+const REQUEST_ID: &str = "ABS_PG_PROBE_REQUEST_ID";
+const REQUEST_QUANTITY: &str = "ABS_PG_PROBE_REQUEST_QUANTITY";
 const ROWS: &str = "ABS_PG_PROBE_ROWS";
 const NAME_BYTES: &str = "ABS_PG_PROBE_NAME_BYTES";
 const TOTAL_BYTES: &str = "ABS_PG_PROBE_TOTAL_BYTES";
@@ -146,6 +154,53 @@ pub fn worker_reservation_requested() -> bool {
         && [ROWS, NAME_BYTES, TOTAL_BYTES]
             .iter()
             .all(|key| std::env::var_os(key).is_none())
+}
+
+/// Trusted worker dispatch, distinct from every earlier operation. No
+/// request fields accepted on readiness/product/plain reservation paths.
+#[doc(hidden)]
+pub fn worker_idempotency_request()
+-> Result<Option<(i64, reservation_receipt::ReservationCommand, bool)>, ConfigError> {
+    use reservation_receipt::ReservationCommand;
+    let operation = std::env::var(OPERATION).ok();
+    let keys = [REQUEST_KEY, REQUEST_KIND, REQUEST_ID, REQUEST_QUANTITY];
+    let lookup = match operation.as_deref() {
+        Some(IDEM_TRANSACTION) => false,
+        Some(IDEM_LOOKUP) => true,
+        _ => {
+            return if keys.iter().any(|k| std::env::var_os(k).is_some()) {
+                Err(ConfigError::Invalid)
+            } else {
+                Ok(None)
+            };
+        }
+    };
+    if [ROWS, NAME_BYTES, TOTAL_BYTES]
+        .iter()
+        .any(|k| std::env::var_os(k).is_some())
+    {
+        return Err(ConfigError::Invalid);
+    }
+    let number = |key| {
+        let raw = std::env::var(key).map_err(|_| ConfigError::Invalid)?;
+        let n = raw.parse::<i64>().map_err(|_| ConfigError::Invalid)?;
+        if raw != n.to_string() {
+            return Err(ConfigError::Invalid);
+        }
+        Ok(n)
+    };
+    let key = number(REQUEST_KEY)?;
+    if key <= 0 {
+        return Err(ConfigError::Invalid);
+    }
+    let id = number(REQUEST_ID)?;
+    let quantity = number(REQUEST_QUANTITY)?;
+    let command = match std::env::var(REQUEST_KIND).as_deref() {
+        Ok("reserve") => ReservationCommand::Reserve { id, quantity },
+        Ok("cancel") if quantity == 0 => ReservationCommand::Cancel { id },
+        _ => return Err(ConfigError::Invalid),
+    };
+    Ok(Some((key, command, lookup)))
 }
 
 /// Only the two fixture scopes are representable; no principal or user input.
