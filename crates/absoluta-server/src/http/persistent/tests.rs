@@ -321,8 +321,16 @@ async fn real_two_http_owners_commit_without_lost_update_or_duplicate() {
     // Independent listeners, threads and supervised database workers.
     // Both commands must complete; no replay after a failed response.
     let (first, second) = tokio::join!(
-        a.rpc("/produtos/criar", r#"[{"id":7201,"nome":"concorrente A","quantidade":2}]"#, 200),
-        b.rpc("/produtos/criar", r#"[{"id":7202,"nome":"concorrente B","quantidade":3}]"#, 200)
+        a.rpc(
+            "/produtos/criar",
+            r#"[{"id":7201,"nome":"concorrente A","quantidade":2}]"#,
+            200
+        ),
+        b.rpc(
+            "/produtos/criar",
+            r#"[{"id":7202,"nome":"concorrente B","quantidade":3}]"#,
+            200
+        )
     );
     assert!(first.get("ok").is_some());
     assert!(second.get("ok").is_some());
@@ -339,12 +347,16 @@ async fn real_two_http_owners_commit_without_lost_update_or_duplicate() {
     // The same identity races through different owners. Because the
     // snapshot is read under the scope lock, only one creation may win.
     let duplicate = r#"[{"id":7203,"nome":"duplicado","quantidade":4}]"#;
-    let (left,right) = tokio::join!(
+    let (left, right) = tokio::join!(
         a.rpc("/produtos/criar", duplicate, 200),
         b.rpc("/produtos/criar", duplicate, 200)
     );
     assert_ne!(left.get("ok").is_some(), right.get("ok").is_some());
-    let loser = if left.get("ok").is_some() { right } else { left };
+    let loser = if left.get("ok").is_some() {
+        right
+    } else {
+        left
+    };
     assert_eq!(loser, json!({"fail":"produto duplicado"}));
     let listed = b.rpc("/produtos/listar", "[]", 200).await;
     let rows = listed.as_array().unwrap();
@@ -353,10 +365,18 @@ async fn real_two_http_owners_commit_without_lost_update_or_duplicate() {
     assert!(expected.iter().all(|row| rows.contains(row)));
 
     let other = Service::start(worker_path(), real_config(), FixtureScope::B).await;
-    assert_eq!(other.rpc("/produtos/listar", "[]", 200).await, json!([{"id":i64::MAX,"nome":"B","quantidade":2}]));
+    assert_eq!(
+        other.rpc("/produtos/listar", "[]", 200).await,
+        json!([{"id":i64::MAX,"nome":"B","quantidade":2}])
+    );
     other.stop().await;
-    for id in [7201,7202,7203] {
-        assert!(a.rpc("/produtos/excluir", &format!("[{id}]"), 200).await.get("ok").is_some());
+    for id in [7201, 7202, 7203] {
+        assert!(
+            a.rpc("/produtos/excluir", &format!("[{id}]"), 200)
+                .await
+                .get("ok")
+                .is_some()
+        );
     }
     assert_eq!(b.rpc("/produtos/listar", "[]", 200).await, initial_a());
     a.stop().await;
