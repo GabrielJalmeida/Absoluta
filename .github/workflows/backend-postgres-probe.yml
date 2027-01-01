@@ -55,6 +55,8 @@ jobs:
           cargo test --release --locked --offline --lib transaction::tests
           cargo test --locked --offline --test snapshot_transport -- --test-threads=1
           cargo test --release --locked --offline --test snapshot_transport -- --test-threads=1
+          cargo test --locked --offline --test transaction_transport -- --test-threads=1
+          cargo test --release --locked --offline --test transaction_transport -- --test-threads=1
       - name: Host domain bridge build and fault tests
         run: |
           set -euo pipefail
@@ -250,6 +252,8 @@ jobs:
           cargo test --release --locked --offline --lib transaction::tests
           cargo test --locked --offline --test snapshot_transport -- --test-threads=1
           cargo test --release --locked --offline --test snapshot_transport -- --test-threads=1
+          cargo test --locked --offline --test transaction_transport -- --test-threads=1
+          cargo test --release --locked --offline --test transaction_transport -- --test-threads=1
       - name: Host domain bridge build and fault tests
         working-directory: .
         run: |
