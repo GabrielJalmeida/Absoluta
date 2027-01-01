@@ -38,8 +38,12 @@ pub enum ProductReadError {
 
 fn read_connection_error(error: ReadError) -> ProductReadError {
     match error {
-        ReadError::Connection(CheckOutcome::Cancelled) => ProductReadError::Control(ControlExit::Cancelled),
-        ReadError::Connection(CheckOutcome::DeadlineExceeded) => ProductReadError::Control(ControlExit::DeadlineExceeded),
+        ReadError::Connection(CheckOutcome::Cancelled) => {
+            ProductReadError::Control(ControlExit::Cancelled)
+        }
+        ReadError::Connection(CheckOutcome::DeadlineExceeded) => {
+            ProductReadError::Control(ControlExit::DeadlineExceeded)
+        }
         _ => ProductReadError::Connection(error),
     }
 }
@@ -99,21 +103,28 @@ impl<'a> PostgresProbeGateway<'a> {
             return Err(ProductReadError::NotReady);
         }
         if self.port.occupied() {
-            return Err(ProductReadError::Connection(ReadError::Connection(CheckOutcome::CleanupUnconfirmed)));
+            return Err(ProductReadError::Connection(ReadError::Connection(
+                CheckOutcome::CleanupUnconfirmed,
+            )));
         }
         checkpoint(token, deadline).map_err(|error| match error {
             DispatchError::Control(exit) => ProductReadError::Control(exit),
             _ => ProductReadError::Gateway(error),
         })?;
         let mapper = self.product_mapper().map_err(read_mapping_error)?;
-        let rows = self.port.read_with_cancel(
-            &self.config,
-            self.scope,
-            ProductMapper::limits(runtime),
-            deadline,
-            || token.is_cancelled(),
-        ).map_err(read_connection_error)?;
-        mapper.decode_rows(rows, runtime, token, deadline).map_err(read_mapping_error)
+        let rows = self
+            .port
+            .read_with_cancel(
+                &self.config,
+                self.scope,
+                ProductMapper::limits(runtime),
+                deadline,
+                || token.is_cancelled(),
+            )
+            .map_err(read_connection_error)?;
+        mapper
+            .decode_rows(rows, runtime, token, deadline)
+            .map_err(read_mapping_error)
     }
 
     pub fn lifecycle(&self) -> Lifecycle {
