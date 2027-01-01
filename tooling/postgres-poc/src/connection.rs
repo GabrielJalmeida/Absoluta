@@ -1,16 +1,20 @@
 //! Isolated driver worker; the supervisor and closed protocols are shared
 //! with the experimental host without moving the PostgreSQL driver into it.
 
+use crate::idempotency_transaction::{IdempotentTransaction, Lookup};
 use crate::reservation_transaction::{ReservationOutcome, ReservationTransaction};
 use crate::schema::{SchemaError, verify_application};
 use crate::snapshot::{SnapshotError, SnapshotLimits, read_snapshot};
 use crate::transaction::{ProductTransaction, TransactionOutcome};
+use absoluta_postgres_port::idempotency_wire as iw;
+use absoluta_postgres_port::reservation_receipt::ReservationCommand;
 use absoluta_postgres_port::reservation_wire as rw;
 use absoluta_postgres_port::snapshot_wire::write_snapshot;
 use absoluta_postgres_port::transaction_wire::{self as wire, Candidate, Decision, Resolution};
 use absoluta_postgres_port::{
     INVALID, NAME_LIMIT, REJECTED, ROW_LIMIT, TOTAL_TEXT_LIMIT, UNAVAILABLE,
-    worker_reservation_requested, worker_snapshot_limits, worker_transaction_requested,
+    worker_idempotency_request, worker_reservation_requested, worker_snapshot_limits,
+    worker_transaction_requested,
 };
 use postgres::{Client, Config, NoTls};
 use std::io::{Read, Write};
@@ -33,7 +37,13 @@ pub fn worker_exit_code() -> u8 {
     let Ok(scope) = FixtureScope::from_wire() else {
         return INVALID;
     };
-    let result = if worker_reservation_requested() {
+    let request = match worker_idempotency_request() {
+        Ok(request) => request,
+        Err(_) => return INVALID,
+    };
+    let result = if let Some((key, command, lookup)) = request {
+        idempotent_transaction(&config, scope, key, command, lookup)
+    } else if worker_reservation_requested() {
         reservation_transaction(&config, scope)
     } else {
         match worker_snapshot_limits() {
@@ -195,6 +205,81 @@ pub fn fixture_reservation_session(
             }
         }
         Err(_) => {
+            let _ = tx.rollback();
+            return Err(INVALID);
+        }
+    };
+    db.close().map_err(|_| UNAVAILABLE)?;
+    Ok(match outcome {
+        ReservationOutcome::CommitConfirmed => Resolution::Committed,
+        ReservationOutcome::RollbackConfirmed(_) => Resolution::RolledBack,
+        _ => Resolution::Uncertain,
+    })
+}
+
+fn idempotent_transaction(
+    config: &FixtureConfig,
+    scope: FixtureScope,
+    key: i64,
+    command: ReservationCommand,
+    lookup_only: bool,
+) -> Result<(), u8> {
+    let mut input = std::io::stdin().lock();
+    let mut output = std::io::stdout().lock();
+    let resolution = fixture_idempotency_session(
+        config,
+        scope,
+        key,
+        command,
+        lookup_only,
+        &mut input,
+        &mut output,
+    )?;
+    iw::write_resolution(&mut output, resolution).map_err(|_| 1)
+}
+
+/// Separate lookup-only operation refuses any stage in the worker, even if
+/// the caller attempts to send one. The host never opens a DB connection.
+#[doc(hidden)]
+pub fn fixture_idempotency_session(
+    config: &FixtureConfig,
+    scope: FixtureScope,
+    key: i64,
+    command: ReservationCommand,
+    lookup_only: bool,
+    input: &mut impl Read,
+    output: &mut impl Write,
+) -> Result<Resolution, u8> {
+    let mut db = connect(config)?;
+    let tx = IdempotentTransaction::begin(&mut db, scope, key, command).map_err(|_| UNAVAILABLE)?;
+    let initial = match tx.lookup() {
+        Lookup::Missing => iw::Frame::New(tx.snapshot().clone()),
+        Lookup::Replay(receipt) => iw::Frame::Replay(receipt.clone()),
+        Lookup::Conflict => iw::Frame::Conflict,
+    };
+    let allow_stage = !lookup_only && matches!(initial, iw::Frame::New(_));
+    if iw::write_initial(output, scope, &initial).is_err() {
+        let _ = tx.rollback();
+        return Err(1);
+    }
+    let outcome = match iw::read_candidate(input, scope) {
+        Ok(None) => tx.rollback(),
+        Ok(Some(receipt)) if allow_stage => {
+            let staged = tx.stage(&receipt).map_err(|_| REJECTED)?;
+            if iw::write_staged(output, scope, staged.receipt()).is_err() {
+                let _ = staged.rollback();
+                return Err(1);
+            }
+            match iw::read_decision(input) {
+                Ok(Decision::Commit) => staged.commit(),
+                Ok(Decision::Rollback) => staged.rollback(),
+                Err(_) => {
+                    let _ = staged.rollback();
+                    return Err(INVALID);
+                }
+            }
+        }
+        _ => {
             let _ = tx.rollback();
             return Err(INVALID);
         }

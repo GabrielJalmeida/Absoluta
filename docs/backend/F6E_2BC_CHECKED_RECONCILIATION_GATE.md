@@ -1,0 +1,22 @@
+# F6e.2b/c/d — integração checked de recibo e plano de homologação
+
+Data: 01/01/2027. Draft empilhado sobre #94 (`91df8a0`), #93 e #92. Não é release, nem declaração de fase concluída.
+
+## Implementação
+- O mesmo supervisor std-only passa chave inteira positiva e comando fechado injetivo por ambiente limpo do filho, com operação específica de transação ou lookup. IPC magic ABSRI001, frames New/Replay/Conflict/Stage e decisão/ACK separados, tamanho 2..828 antes de leitura, tags e EOF estritos. Protocolo de lookup independente recusa stage/commit e não executa .abs. Os protocolos Produto e reserva simples continuam regressão; não misturar acessos raw SQL/legado com journal numa operação real.
+- Worker abre transação serializada por stock em PostgreSQL descartável, consulta journal antes de avaliar, retorna snapshot locked somente para chave nova; replay/conflict terminam com rollback confirmado. Host invoca apenas a fixture .abs já checked, passa resultado de sucesso ou rejeição fechada para stage. Worker revalida comando, stage+recibo readback e só confirma após decisão explícita e EOF, commit durável e fechamento de conexão. Retorno ao host só após ACK, EOF, exit e reap. 
+- Perda de ACK pós autorização => CommitUnknown, latch local por owner, chave/comando/recibo esperado retidos em memória. Reconciliação por nova sessão lookup-only compara o recibo inteiro com esperado e só então libera owner. Ausência, conflito, divergência, falha de leitura e falta de ACK deixam bloqueado; nenhum retry/mutação automática. Reinício de processo não recupera latch de memória, mas pode consultar key/command conhecido. Não afirma exactly-once distribuído, integridade contra raw-SQL host malicioso, restauração mais antiga segura para retry, failover, produção, performance ou autenticação. Nenhum contrato HTTP/sintaxe pública foi aprovado ou alterado.
+- Teste real novo em debug/release: worker de teste suprime ACK após o mesmo commit real (sem toggle na distribuição), owner bloqueia escrita, lookup resolve recibo exato e não reaplica mutação; replay/conflict e rejeição persistente após cancelamento; caso simulado e explicitamente identificado de ausência/conflito mantém latch; corrida same-key em owners independentes; B isolado. Unitários IPC novos: framing, limite, fase errada e EOF. Base prevista 454 execuções dirigidas (444 + 8 unitárias em ambos OS/perfis + 2 reais).
+- #94 preliminar probe 3/3, 444/444 dirigidos (280 Linux, 164 Windows), incluindo restart do mesmo container, backup consistente e restore em segundo container descartável. Evidência ainda deve ser reaprovada com todos os gates no head estrito. #93 preliminar 424/424, gate estrito em execução. #92 homologado, 394/394.
+
+## Gate F6e.2d (não homologado)
+- [ ] #93 exato head estrito, CI 15 + probe 3 + distribuição 3, concorrência G4a real, merge e árvore verificada.
+- [ ] #94 recomposto sobre #93 homologado (apenas diff próprio); formato estrito, 21/21, replay, conflict, atomicidade, rollback, capacidade/grants, restart e restore real; merge.
+- [ ] Este draft recomposto sobre #94 homologado, nenhum gate relaxado, 21/21, IPC/checked/loss ACK/reconciliação/concorrência same-key/replay e regressões reais verificados; merge.
+- [ ] Auditar código e evidências, atualizar STATE, Plano Mestre, HTML docs e documentação de continuidade; registrar limites de prova e novo ponto de retomada. Não declarar fechados 2b/c/d antes dos gates.
+- [ ] Não avançar para próxima etapa de produto (novas sintaxes, HTTP/persistência pública, efeitos externos, ERP real) sem homologação do autor.
+
+Ação operacional: drafts empilhados apenas para executar preliminares simultâneos; antes de cada merge, transplantar somente alterações próprias sobre o predecessor já verde e repetir CI estrito no SHA exato. Nenhum bypass de proteção, nenhuma conexão externa.
+
+## Preliminar e correção
+Primeiro draft falhou no Clippy do binário de perda de ACK (`collapsible_match`); simplificou-se somente o cálculo do exit code. Head `fd74cea`: probe real Linux passou 286/286, inclusive teste real de perda de ACK/reconciliação/same-key em debug/release. Distribuição 3/3; CI geral 13/15 apenas formato. Gate Windows/estrito ainda precisa de confirmação. Transplantados apenas os nove arquivos próprios sobre #94 head estrito, formato verificado e quatro gates strict restaurados. Repetir antes do merge, predecessor #94 ainda deve ser homologado. Outbox stub requerido está no #96, ainda em draft.

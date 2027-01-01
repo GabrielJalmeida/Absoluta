@@ -2,7 +2,9 @@
 //! deadline bounds all pipe/process waits. Trusted CPU callbacks must be
 //! cooperative, bounded and non-panicking; no arbitrary user code or effects.
 use super::*;
+use crate::idempotency_wire as iw;
 use crate::reservation::ReservationSnapshot;
+use crate::reservation_receipt::ReservationCommand;
 use crate::reservation_wire as rw;
 use crate::transaction_wire::{self as wire, Decision, Resolution};
 use std::process::Command;
@@ -40,6 +42,15 @@ pub struct ReservationRequest<'a> {
     pub config: &'a FixtureConfig,
     pub scope: FixtureScope,
     pub deadline: Instant,
+}
+
+pub struct IdempotencyRequest<'a> {
+    pub config: &'a FixtureConfig,
+    pub scope: FixtureScope,
+    pub deadline: Instant,
+    pub key: i64,
+    pub command: ReservationCommand,
+    pub observe_only: bool,
 }
 
 trait Protocol: Send + 'static {
@@ -113,6 +124,56 @@ impl Protocol for ReservationProtocol {
     }
     fn resolution(&self, output: &mut ChildStdout) -> Result<Resolution, WireError> {
         rw::read_resolution(output)
+    }
+}
+
+struct IdempotencyProtocol {
+    scope: FixtureScope,
+    key: i64,
+    command: ReservationCommand,
+    observe_only: bool,
+}
+impl Protocol for IdempotencyProtocol {
+    type Snapshot = iw::Frame;
+    fn configure(&self, child: &mut Command) {
+        let (kind, id, quantity) = match self.command {
+            ReservationCommand::Reserve { id, quantity } => ("reserve", id, quantity),
+            ReservationCommand::Cancel { id } => ("cancel", id, 0),
+        };
+        child
+            .env(
+                OPERATION,
+                if self.observe_only {
+                    IDEM_LOOKUP
+                } else {
+                    IDEM_TRANSACTION
+                },
+            )
+            .env(REQUEST_KEY, self.key.to_string())
+            .env(REQUEST_KIND, kind)
+            .env(REQUEST_ID, id.to_string())
+            .env(REQUEST_QUANTITY, quantity.to_string());
+    }
+    fn initial(&self, output: &mut ChildStdout) -> Result<Self::Snapshot, WireError> {
+        iw::read_initial(output, self.scope)
+    }
+    fn candidate(&self, input: &mut ChildStdin, frame: &Self::Snapshot) -> Result<(), WireError> {
+        if self.observe_only {
+            return Err(WireError::InvalidFrame);
+        }
+        iw::write_candidate(input, self.scope, frame)
+    }
+    fn staged(&self, output: &mut ChildStdout) -> Result<Self::Snapshot, WireError> {
+        iw::read_staged(output, self.scope)
+    }
+    fn decision(&self, input: &mut ChildStdin, decision: Decision) -> Result<(), WireError> {
+        if self.observe_only && decision == Decision::Commit {
+            return Err(WireError::InvalidFrame);
+        }
+        iw::write_decision(input, decision)
+    }
+    fn resolution(&self, output: &mut ChildStdout) -> Result<Resolution, WireError> {
+        iw::read_resolution(output)
     }
 }
 
@@ -235,6 +296,36 @@ impl ConnectionPort {
                 deadline: request.deadline,
                 protocol: ReservationProtocol {
                     scope: request.scope,
+                },
+            },
+            cancelled,
+            transition,
+            authorize,
+        )
+    }
+
+    pub fn transact_idempotent_with_cancel(
+        &mut self,
+        request: IdempotencyRequest<'_>,
+        cancelled: impl Fn() -> bool,
+        transition: impl FnOnce(iw::Frame) -> Option<iw::Frame>,
+        authorize: impl FnOnce(iw::Frame) -> bool,
+    ) -> TransactionResult {
+        if request.key <= 0 {
+            return TransactionResult::NotCommitted(TransactionFailure::Connection(
+                CheckOutcome::InvalidConfiguration,
+            ));
+        }
+        self.transact_protocol(
+            SessionRequest {
+                config: request.config,
+                scope: request.scope,
+                deadline: request.deadline,
+                protocol: IdempotencyProtocol {
+                    scope: request.scope,
+                    key: request.key,
+                    command: request.command,
+                    observe_only: request.observe_only,
                 },
             },
             cancelled,
