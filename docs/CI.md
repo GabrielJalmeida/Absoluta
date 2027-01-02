@@ -100,3 +100,7 @@ não substitui a execução real do workflow e do Rust no GitHub.
 ## Primeira execução confirmada
 
 Commit 6763265, push main, [Absoluta CI #1](https://github.com/GabrielJalmeida/Absoluta/actions/runs/52050570715) Success, duração total 4m05s, Ubuntu 24.04 e Windows 2025 verdes, macOS opcional não executado. Evidência: captura do autor. Consulta dos jobs pela API retornou 404; logs individuais, números exatos e FS dos runners não comprovados. O workflow está aprovado, não há alegação de segurança universal.
+
+## Baseline HTTP operacional F6g.0
+
+Após a suite local-http release, a validação Linux/Windows executa `cargo test -p absoluta-server --features local-http --release --locked --offline --test domain_http f6g_loopback_operation_baseline -- --exact --nocapture` e registra `F6G_LOCAL_HTTP_BASELINE` nos logs. São 88 observações sintéticas por execução, verificando JSON, busy, health e shutdown/restart, sem SLO ou limiar de performance. Veja [metodologia](backend/F6G_0_OPERATION_BASELINE.md).

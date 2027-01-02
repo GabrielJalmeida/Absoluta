@@ -92,6 +92,10 @@ jobs:
       - name: Local HTTP fixture release tests
         run: cargo test -p absoluta-server --features local-http --release --locked --offline
 
+      - name: F6g local HTTP operational baseline (release, loopback only)
+        run: |
+          cargo test -p absoluta-server --features local-http --release --locked --offline --test domain_http f6g_loopback_operation_baseline -- --exact --nocapture
+
       - name: Debug tests (default)
         run: cargo test --workspace --locked --offline --quiet
 

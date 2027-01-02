@@ -546,3 +546,213 @@ async fn local_security_headers_cover_success_and_application_refusals() {
     }
     server.stop().await;
 }
+
+fn profile_ns(start: std::time::Instant) -> u64 {
+    u64::try_from(start.elapsed().as_nanos()).expect("bounded fixture duration")
+}
+
+fn latency_profile(samples: &[u64]) -> serde_json::Value {
+    assert!(!samples.is_empty());
+    let mut ordered = samples.to_vec();
+    ordered.sort_unstable();
+    let rank = |percent: usize| ordered[(ordered.len() * percent).div_ceil(100) - 1];
+    serde_json::json!({
+        "count": samples.len(),
+        "min_ns": ordered[0],
+        "p50_ns": rank(50),
+        "p95_ns": rank(95),
+        "max_ns": ordered[ordered.len() - 1],
+        "samples_ns": samples,
+    })
+}
+
+#[test]
+fn f6g_baseline_profile_uses_nearest_rank_and_keeps_raw_samples() {
+    let profile = latency_profile(&[100, 1, 4, 2, 3]);
+    assert_eq!(
+        profile,
+        serde_json::json!({
+            "count": 5, "min_ns": 1, "p50_ns": 3, "p95_ns": 100,
+            "max_ns": 100, "samples_ns": [100, 1, 4, 2, 3]
+        })
+    );
+    let single = latency_profile(&[7]);
+    assert_eq!(single["p50_ns"], 7);
+    assert_eq!(single["p95_ns"], 7);
+}
+
+async fn timed_profile_request(
+    server: &Server,
+    method: &str,
+    path: &str,
+    body: &str,
+) -> (String, u64) {
+    let start = std::time::Instant::now();
+    let response = server.request(method, path, body, "application/json").await;
+    (response, profile_ns(start))
+}
+
+async fn profile_hold_read(server: &Server) -> TcpStream {
+    let mut socket = TcpStream::connect(server.addr).await.unwrap();
+    let headers = format!(
+        "POST /produtos/listar HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: 2\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n",
+        server.addr
+    );
+    socket.write_all(headers.as_bytes()).await.unwrap();
+    let interim = timeout(Duration::from_secs(5), async {
+        let mut bytes = Vec::new();
+        for _ in 0..256 {
+            bytes.push(socket.read_u8().await.unwrap());
+            if bytes.ends_with(b"\r\n\r\n") {
+                return bytes;
+            }
+        }
+        panic!("oversized interim response");
+    })
+    .await
+    .expect("missing admission acknowledgement");
+    assert_status(std::str::from_utf8(&interim).unwrap(), 100);
+    socket
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn f6g_loopback_operation_baseline() {
+    use serde_json::{Value, json};
+    use std::time::Instant;
+
+    let start = Instant::now();
+    let server = Server::start().await;
+    let startup_ns = profile_ns(start);
+
+    let mut expected = Vec::new();
+    for id in 1..=8 {
+        let product = json!({"id": id, "nome": format!("p{id}"), "quantidade": id});
+        let body = json!([&product]).to_string();
+        expected.push(product);
+        let response = server
+            .request("POST", "/produtos/criar", &body, "application/json")
+            .await;
+        assert_status(&response, 200);
+        assert_eq!(
+            serde_json::from_str::<Value>(payload(&response)).unwrap(),
+            json!({"ok": &expected})
+        );
+    }
+    let assert_snapshot = |response: &str, expected: &[Value]| {
+        assert_status(response, 200);
+        assert_eq!(
+            serde_json::from_str::<Value>(payload(response)).unwrap(),
+            json!(expected)
+        );
+    };
+
+    for _ in 0..4 {
+        let response = server
+            .request("POST", "/produtos/listar", "[]", "application/json")
+            .await;
+        assert_snapshot(&response, &expected);
+    }
+
+    let mut reads = Vec::new();
+    for _ in 0..32 {
+        let (response, elapsed) =
+            timed_profile_request(&server, "POST", "/produtos/listar", "[]").await;
+        assert_snapshot(&response, &expected);
+        reads.push(elapsed);
+    }
+    let mut writes = Vec::new();
+    for quantity in 20..36 {
+        let changed = json!({"id": 1, "nome": "p1", "quantidade": quantity});
+        let body = json!([&changed]).to_string();
+        expected[0] = changed;
+        let (response, elapsed) =
+            timed_profile_request(&server, "POST", "/produtos/atualizar", &body).await;
+        assert_status(&response, 200);
+        assert_eq!(
+            serde_json::from_str::<Value>(payload(&response)).unwrap(),
+            json!({"ok": &expected})
+        );
+        writes.push(elapsed);
+    }
+
+    let mut health = Vec::new();
+    let mut busy = Vec::new();
+    let mut admitted = Vec::new();
+    for _ in 0..8 {
+        // Only the acknowledged request owns the invocation permit. Four
+        // other attempts overlap it, below the eight-connection ceiling.
+        let mut held = profile_hold_read(&server).await;
+        let (h1, b1, h2, b2) = tokio::join!(
+            timed_profile_request(&server, "GET", "/health", ""),
+            timed_profile_request(&server, "POST", "/produtos/listar", "[]"),
+            timed_profile_request(&server, "GET", "/health", ""),
+            timed_profile_request(&server, "POST", "/produtos/listar", "[]"),
+        );
+        for (response, elapsed) in [h1, h2] {
+            assert_status(&response, 200);
+            assert_eq!(payload(&response), r#"{"status":"ok"}"#);
+            health.push(elapsed);
+        }
+        for (response, elapsed) in [b1, b2] {
+            assert_status(&response, 503);
+            assert_eq!(payload(&response), r#"{"error":"busy"}"#);
+            busy.push(elapsed);
+        }
+        let start = Instant::now();
+        held.write_all(b"[]").await.unwrap();
+        let mut bytes = Vec::new();
+        timeout(Duration::from_secs(8), held.read_to_end(&mut bytes))
+            .await
+            .unwrap()
+            .unwrap();
+        let elapsed = profile_ns(start);
+        assert_snapshot(std::str::from_utf8(&bytes).unwrap(), &expected);
+        admitted.push(elapsed);
+    }
+
+    let final_read = server
+        .request("POST", "/produtos/listar", "[]", "application/json")
+        .await;
+    assert_snapshot(&final_read, &expected);
+    let start = Instant::now();
+    server.stop().await;
+    let shutdown_ns = profile_ns(start);
+
+    let start = Instant::now();
+    let restarted = Server::start().await;
+    let restart_ns = profile_ns(start);
+    let empty = restarted
+        .request("POST", "/produtos/listar", "[]", "application/json")
+        .await;
+    assert_snapshot(&empty, &[]);
+    let start = Instant::now();
+    restarted.stop().await;
+    let restarted_shutdown_ns = profile_ns(start);
+
+    // No timing threshold or retry: each sample has one checked final
+    // response. Timings are runner-local observations, not a product SLO.
+    let profile = json!({
+        "schema": 1,
+        "profile": "local-domain-memory-http",
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "debug_assertions": cfg!(debug_assertions),
+        "available_parallelism": std::thread::available_parallelism().ok().map(|n| n.get()),
+        "seed_products": 8,
+        "warmup_reads": 4,
+        "waves": 8,
+        "startup_ns": startup_ns,
+        "shutdown_ns": shutdown_ns,
+        "restart_ns": restart_ns,
+        "restarted_shutdown_ns": restarted_shutdown_ns,
+        "serial_list": latency_profile(&reads),
+        "serial_update": latency_profile(&writes),
+        "saturated_health": latency_profile(&health),
+        "saturated_busy": latency_profile(&busy),
+        "admitted_body_completion": latency_profile(&admitted),
+        "final_snapshot_verified": true,
+        "restart_empty_snapshot_verified": true,
+        "clean_shutdowns": 2,
+    });
+    println!("F6G_LOCAL_HTTP_BASELINE {profile}");
+}
