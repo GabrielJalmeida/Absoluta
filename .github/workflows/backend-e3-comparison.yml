@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'crates/absoluta-core/**'
+      - 'crates/absoluta-server/fixtures/domain_http.abs'
       - 'scripts/ci/backend_e3_comparison.py'
       - 'scripts/ci/backend_control_profile.py'
       - 'Cargo.lock'
@@ -51,6 +52,12 @@ jobs:
       - name: Paired experiment (Windows)
         if: runner.os == 'Windows'
         run: python -B scripts/ci/backend_e3_comparison.py --output "$RUNNER_TEMP/backend-e3"
+      - name: Paired checked-domain experiment (Linux)
+        if: runner.os == 'Linux'
+        run: python3 -B scripts/ci/backend_e3_comparison.py --fixture domain --output "$RUNNER_TEMP/backend-e3/domain"
+      - name: Paired checked-domain experiment (Windows)
+        if: runner.os == 'Windows'
+        run: python -B scripts/ci/backend_e3_comparison.py --fixture domain --output "$RUNNER_TEMP/backend-e3/domain"
       - name: Retain raw benchmark evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
