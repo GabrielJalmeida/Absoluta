@@ -35,3 +35,7 @@ Executar CI obrigatório integral (21/21), registrar checks adicionais e confirm
 ## Continuidade
 
 F6g.2: carga e falhas reproduzíveis, caracterização da anomalia de shutdown no Windows e medição do overhead opt-in. Não declarar desempenho de produção. Gates da F6f para produção permanecem: autenticação real, ACL/RLS, TLS, egress, credenciais e listener autenticado.
+
+## Aceite confirmado em 02/01/2027
+
+PR #102 integrado na main `64c92f8c7cb50b16f0d9b1e29cf8de373d4b191e`, árvore `93525c0e3f9867e0f7098118d1cf77585c0509ea` idêntica ao head `6f7ad6111d77ec7ea82c673c390cdb86c682dd48`. [CI 15/15](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53239648589), [distribuição 3/3](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53239648641), [PG 3/3](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53239648583), [preview 4/4](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53239648606). Testes novos aprovados debug/release Linux/Windows. MacOS opcional skipped. Repetição do baseline: 88 observações por plataforma; shut/restart shutdown Linux 0,217/0,137 ms, Windows 2,005/2,019 s. Causa não determinada nesta rodada. Próximo recorte F6g.2a.

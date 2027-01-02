@@ -616,9 +616,13 @@ async fn timed_profile_request(
 }
 
 async fn profile_hold_read(server: &Server) -> TcpStream {
+    profile_hold_body(server, "/produtos/listar", 2).await
+}
+
+async fn profile_hold_body(server: &Server, path: &str, length: usize) -> TcpStream {
     let mut socket = TcpStream::connect(server.addr).await.unwrap();
     let headers = format!(
-        "POST /produtos/listar HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: 2\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n",
+        "POST {path} HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: {length}\r\nExpect: 100-continue\r\nConnection: close\r\n\r\n",
         server.addr
     );
     socket.write_all(headers.as_bytes()).await.unwrap();
@@ -842,4 +846,225 @@ async fn observed_fixture_counts_redacted_outcomes_without_exposing_metrics() {
     assert_eq!(other.started, 1);
     assert_eq!(other.responses_2xx, 1);
     assert_eq!(other.in_flight, 0);
+}
+
+// Split supervisor completion (including worker join and reservation drain)
+// from the operating system's post-stop connection refusal. No retry.
+async fn profile_stop(server: Server) -> serde_json::Value {
+    use std::time::Instant;
+
+    let start = Instant::now();
+    server.shutdown.send(()).unwrap();
+    timeout(Duration::from_secs(10), server.task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let supervisor_ns = profile_ns(start);
+    let start = Instant::now();
+    let result = timeout(Duration::from_secs(8), TcpStream::connect(server.addr))
+        .await
+        .expect("post-stop connect probe did not finish");
+    let error = result.expect_err("stopped listener accepted a connection");
+    let refusal_ns = profile_ns(start);
+    serde_json::json!({
+        "supervisor_ns": supervisor_ns,
+        "post_stop_connect_ns": refusal_ns,
+        "post_stop_error_kind": format!("{:?}", error.kind()),
+    })
+}
+
+async fn profile_metrics_case(observed: bool) -> serde_json::Value {
+    use std::time::Instant;
+
+    let start = Instant::now();
+    let (server, metrics) = if observed {
+        let (server, metrics) = Server::start_observed().await;
+        (server, Some(metrics))
+    } else {
+        (Server::start().await, None)
+    };
+    let startup_ns = profile_ns(start);
+    for _ in 0..4 {
+        let response = server
+            .request("POST", "/produtos/listar", "[]", "application/json")
+            .await;
+        assert_status(&response, 200);
+        assert_eq!(payload(&response), "[]");
+    }
+    let mut samples = Vec::new();
+    for _ in 0..16 {
+        let (response, elapsed) =
+            timed_profile_request(&server, "POST", "/produtos/listar", "[]").await;
+        assert_status(&response, 200);
+        assert_eq!(payload(&response), "[]");
+        samples.push(elapsed);
+    }
+    let shutdown = profile_stop(server).await;
+    let metrics = metrics.map(|metrics| {
+        let s = metrics.snapshot();
+        assert_eq!(s.started, 20);
+        assert_eq!(s.responses_2xx, 20);
+        assert_eq!(s.in_flight, 0);
+        assert_eq!(s.peak_in_flight, 1);
+        assert_eq!(s.dropped, 0);
+        assert!(s.completed_duration_ns >= s.max_completed_duration_ns);
+        serde_json::json!({
+            "started": s.started,
+            "responses_2xx": s.responses_2xx,
+            "in_flight": s.in_flight,
+            "completed_duration_ns": s.completed_duration_ns,
+            "max_completed_duration_ns": s.max_completed_duration_ns,
+        })
+    });
+    serde_json::json!({
+        "observed": observed,
+        "startup_ns": startup_ns,
+        "serial_list": latency_profile(&samples),
+        "shutdown": shutdown,
+        "metrics": metrics,
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn f6g_load_failure_and_shutdown_profile() {
+    use serde_json::{Value, json};
+    use std::time::Instant;
+
+    // A/B then B/A on fresh fixtures in one runner. Same catalog, warmup,
+    // client and sample count; no snapshot during timed requests.
+    let mut cases = Vec::new();
+    for observed in [false, true, true, false] {
+        cases.push(profile_metrics_case(observed).await);
+    }
+
+    let (server, metrics) = Server::start_observed().await;
+    let original = json!({"id": 1, "nome": "p1", "quantidade": 1});
+    let seed = json!([&original]).to_string();
+    let response = server
+        .request("POST", "/produtos/criar", &seed, "application/json")
+        .await;
+    assert_status(&response, 200);
+    assert_eq!(
+        serde_json::from_str::<Value>(payload(&response)).unwrap(),
+        json!({"ok": [&original]})
+    );
+    let mut health = Vec::new();
+    let mut busy = Vec::new();
+    let mut admitted = Vec::new();
+    for _ in 0..12 {
+        let mut held = profile_hold_read(&server).await;
+        let (h1, b1, h2, b2) = tokio::join!(
+            timed_profile_request(&server, "GET", "/health", ""),
+            timed_profile_request(&server, "POST", "/produtos/listar", "[]"),
+            timed_profile_request(&server, "GET", "/health", ""),
+            timed_profile_request(&server, "POST", "/produtos/listar", "[]"),
+        );
+        for (response, elapsed) in [h1, h2] {
+            assert_status(&response, 200);
+            assert_eq!(payload(&response), r#"{"status":"ok"}"#);
+            health.push(elapsed);
+        }
+        for (response, elapsed) in [b1, b2] {
+            assert_status(&response, 503);
+            assert_eq!(payload(&response), r#"{"error":"busy"}"#);
+            busy.push(elapsed);
+        }
+        let start = Instant::now();
+        held.write_all(b"[]").await.unwrap();
+        let mut bytes = Vec::new();
+        timeout(Duration::from_secs(8), held.read_to_end(&mut bytes))
+            .await
+            .unwrap()
+            .unwrap();
+        admitted.push(profile_ns(start));
+        let response = std::str::from_utf8(&bytes).unwrap();
+        assert_status(response, 200);
+        assert_eq!(
+            serde_json::from_str::<Value>(payload(response)).unwrap(),
+            json!([&original])
+        );
+    }
+
+    // Admit a synthetic update, but withhold the body until the existing
+    // absolute request deadline returns 504. No write reached the worker.
+    let changed = json!({"id": 1, "nome": "p1", "quantidade": 9});
+    let body = json!([&changed]).to_string();
+    let start = Instant::now();
+    let mut held = profile_hold_body(&server, "/produtos/atualizar", body.len()).await;
+    let mut bytes = Vec::new();
+    timeout(Duration::from_secs(8), held.read_to_end(&mut bytes))
+        .await
+        .unwrap()
+        .unwrap();
+    let expired_ns = profile_ns(start);
+    let response = std::str::from_utf8(&bytes).unwrap();
+    assert_status(response, 504);
+    assert_eq!(payload(response), r#"{"error":"deadline"}"#);
+
+    let before = server
+        .request("POST", "/produtos/listar", "[]", "application/json")
+        .await;
+    assert_status(&before, 200);
+    assert_eq!(
+        serde_json::from_str::<Value>(payload(&before)).unwrap(),
+        json!([&original])
+    );
+    let updated = server
+        .request("POST", "/produtos/atualizar", &body, "application/json")
+        .await;
+    assert_status(&updated, 200);
+    assert_eq!(
+        serde_json::from_str::<Value>(payload(&updated)).unwrap(),
+        json!({"ok": [&changed]})
+    );
+    let after = server
+        .request("POST", "/produtos/listar", "[]", "application/json")
+        .await;
+    assert_status(&after, 200);
+    assert_eq!(
+        serde_json::from_str::<Value>(payload(&after)).unwrap(),
+        json!([&changed])
+    );
+
+    let shutdown = profile_stop(server).await;
+    let s = metrics.snapshot();
+    assert_eq!(s.started, 65);
+    assert_eq!(s.in_flight, 0);
+    assert!((2..=5).contains(&s.peak_in_flight));
+    assert_eq!(s.responses_2xx, 40);
+    assert_eq!(s.responses_503, 24);
+    assert_eq!(s.responses_504, 1);
+    assert_eq!(s.responses_4xx, 0);
+    assert_eq!(s.responses_other_5xx, 0);
+    assert_eq!(s.responses_other, 0);
+    assert_eq!(s.dropped, 0);
+    println!(
+        "F6G_LOAD_FAILURE_PROFILE {}",
+        json!({
+            "schema": 1,
+            "profile": "local-domain-memory-http-load-failure",
+            "os": std::env::consts::OS,
+            "arch": std::env::consts::ARCH,
+            "debug_assertions": cfg!(debug_assertions),
+            "available_parallelism": std::thread::available_parallelism().ok().map(|n| n.get()),
+            "paired_cases": cases,
+            "pressure": {
+                "waves": 12,
+                "health": latency_profile(&health),
+                "busy": latency_profile(&busy),
+                "admitted": latency_profile(&admitted),
+                "withheld_update_deadline_ns": expired_ns,
+                "unchanged_after_timeout": true,
+                "successful_update_after_timeout": true,
+                "shutdown": shutdown,
+                "metrics": {
+                    "started": s.started, "in_flight": s.in_flight,
+                    "peak_in_flight": s.peak_in_flight, "responses_2xx": s.responses_2xx,
+                    "responses_503": s.responses_503, "responses_504": s.responses_504,
+                    "dropped": s.dropped,
+                },
+            },
+        })
+    );
 }
