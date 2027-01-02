@@ -1,6 +1,6 @@
 # F6g.3 — Comparação experimental A/B/C com catálogo checked
 
-02/01/2027. Candidata a validação, base aceita #104, main `de2f6eefc767ca35f86d056fd3d74bac04b67c51`, árvore `588f3bc058e49c3df7a08d14a6f4f87530f9e79c`. [F6g.2b](F6G_2B_POSTGRES_PROFILE.md) confirma 45 amostras PG Linux e invariantes após perda de resposta de commit. Esta mudança **não** integra B/C no servidor ou transforma a simulação em banco, HTTP ou I/O real.
+02/01/2027. Homologada no #105 (ver aceite ao final), base aceita #104, main `de2f6eefc767ca35f86d056fd3d74bac04b67c51`, árvore `588f3bc058e49c3df7a08d14a6f4f87530f9e79c`. [F6g.2b](F6G_2B_POSTGRES_PROFILE.md) confirma 45 amostras PG Linux e invariantes após perda de resposta de commit. Esta mudança **não** integra B/C no servidor ou transforma a simulação em banco, HTTP ou I/O real.
 
 ## Ponto de partida
 
@@ -26,3 +26,14 @@ CI E3 executa os ensaios escalar e domínio distintos em Linux/Windows, preserva
 ## Interpretação
 
 Não inferir produção, desempenho de I/O real, segurança de tenants, deploy, ou superioridade de linguagem. Não escolher novo scheduler sem evidência e consentimento para decisão de arquitetura. Manter A provisório; F6g.4 operação e pacote local após aceitação/revisão. Sem nova dependência, sintaxe, API pública ou código de produção.
+
+## Aceite (#105, 02/01/2027)
+
+Merge `e8719e06dcd48716f41fcacd8c4e0152dd8896b0`, árvore `775d94f8e8ac29cea9de6e5a8ffaef6a983bee65`; head `7c18f1184ba3d6a59ea3a1ad25c3be9bab986fe6`, checkout CI `02fe5f96f6948da163ede872da37a359c84d0e80` (pais e árvore verificados). 21/21 obrigatórios, E3 2/2 e preview 4/4, macOS opcional skipped. [Run E3](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53247908636): artefatos Linux 18445597307 e Windows 18444409083, SHA256 e CRC verificados. 120 logs brutos, 24.000 sucessos (12.000 domínio + 12.000 escalar) e 480 cancelamentos; conferidos hashes por log, contabilidade por ticket, RSS válido por processo, source hashes LF/CRLF, ordem e recálculo de métricas/screens. Trace domínio idêntico nos dois SO: `d256e2b83896728d384d9f1d41ed7eb01dd1df0d70b70f268a10e9b973429a6a`.
+
+| Domínio | B ganho misto pareado | C ganho misto pareado | C IC bootstrap 95% | C p95 puro variação |
+|---|---:|---:|---:|---:|
+| Linux | +0,056% | +5,606% | [5,404%; 5,824%] | +0,064% |
+| Windows | -0,132% | +7,432% | [7,077%; 7,732%] | +0,210% |
+
+Escalar C +4,136% Linux/+4,163% Windows, B negativo. A retida provisoriamente: nenhum screen satisfez 25%; C também elevou p95 misto de 103,845 para 117,695 ms Linux e 114,831 para 121,702 ms Windows. RSS transitório ausente somente em alguns processos escalares, todos os processos com amostra válida. Não é ERP real, SLO ou escolha de produção.

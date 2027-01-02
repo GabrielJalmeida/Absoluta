@@ -10,6 +10,8 @@ on:
       - 'crates/absoluta-core/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - 'scripts/ci/backend_local_package.py'
+      - 'scripts/ci/test_backend_local_package.py'
       - '.github/workflows/backend-postgres-probe.yml'
   workflow_dispatch:
 
