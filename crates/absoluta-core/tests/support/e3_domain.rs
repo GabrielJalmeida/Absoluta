@@ -93,10 +93,11 @@ pub(super) struct DomainFixture {
 
 impl DomainFixture {
     pub(super) fn new() -> Self {
-        let project = ModuleProject::load_with("estoque", &["atualizar", "listar"], |name, limit| {
-            (name == "estoque.abs" && SOURCE.len() <= limit).then(|| SOURCE.as_bytes().to_vec())
-        })
-        .unwrap();
+        let project =
+            ModuleProject::load_with("estoque", &["atualizar", "listar"], |name, limit| {
+                (name == "estoque.abs" && SOURCE.len() <= limit).then(|| SOURCE.as_bytes().to_vec())
+            })
+            .unwrap();
         Self { project }
     }
 

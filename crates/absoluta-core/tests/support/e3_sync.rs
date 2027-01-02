@@ -180,7 +180,11 @@ impl Report {
             latency_ns: job.created.elapsed().as_nanos(),
             worker_ns: job.worker_ns,
             io_ns: job.io_ns,
-            domain: job.request.domain.as_ref().map(e3_domain::State::accounting),
+            domain: job
+                .request
+                .domain
+                .as_ref()
+                .map(e3_domain::State::accounting),
         }
     }
 }
