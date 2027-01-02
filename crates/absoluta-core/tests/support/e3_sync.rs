@@ -1,5 +1,5 @@
 //! E3 A/B/C: common bounded admission and checked fixture.
-//! Test-only; synthetic integers and in-memory fake I/O. No server.
+//! Test-only; synthetic integers or checked catalog operations, fake I/O. No server.
 
 use std::collections::VecDeque;
 use std::sync::{
@@ -164,6 +164,7 @@ struct Report {
     latency_ns: u128,
     worker_ns: u128,
     io_ns: u128,
+    domain: Option<e3_domain::Accounting>,
 }
 
 impl Report {
@@ -179,6 +180,7 @@ impl Report {
             latency_ns: job.created.elapsed().as_nanos(),
             worker_ns: job.worker_ns,
             io_ns: job.io_ns,
+            domain: job.request.domain.as_ref().map(e3_domain::State::accounting),
         }
     }
 }
@@ -205,6 +207,7 @@ struct Pool {
     active: [bool; PRINCIPALS],
     last_admitted: [Option<u64>; PRINCIPALS],
     model: Model,
+    domain_mode: bool,
     io_senders: Option<[SyncSender<IoTask>; WORKERS]>,
     io_done: Receiver<Completion>,
     io_running: [Option<Running>; WORKERS],
@@ -217,6 +220,14 @@ fn principal_index(ticket: Ticket) -> Option<usize> {
 }
 
 impl Pool {
+    fn reserved_bytes(&self) -> usize {
+        if self.domain_mode {
+            e3_domain::RESERVED_BYTES
+        } else {
+            REQUEST_BYTES
+        }
+    }
+
     fn assert_bounds(&self) {
         let active = self.active.iter().filter(|&&reserved| reserved).count();
         let running = self.running.iter().flatten().count();
@@ -227,7 +238,7 @@ impl Pool {
         );
         assert!(active <= ACTIVE_CAP);
         assert!(self.pending.len() <= PENDING_CAP);
-        assert!((active + self.pending.len()) * REQUEST_BYTES <= RETAINED_CAP);
+        assert!((active + self.pending.len()) * self.reserved_bytes() <= RETAINED_CAP);
         for index in 0..PRINCIPALS {
             let ready = self
                 .ready
@@ -278,7 +289,7 @@ impl Pool {
             return Err(Rejection::Control(reason));
         }
         let active_count = self.active.iter().filter(|&&reserved| reserved).count();
-        if (active_count + self.pending.len() + 1) * REQUEST_BYTES > RETAINED_CAP {
+        if (active_count + self.pending.len() + 1) * self.reserved_bytes() > RETAINED_CAP {
             return Err(Rejection::Saturated);
         }
         if !self.active[index] && active_count < ACTIVE_CAP {
@@ -503,6 +514,7 @@ fn with_model(fixture: &Fixture<'_>, model: Model, run: impl FnOnce(&mut Pool)) 
             active: [false; PRINCIPALS],
             last_admitted: [None; PRINCIPALS],
             model,
+            domain_mode: fixture.domain.is_some(),
             io_senders,
             io_done,
             io_ready: VecDeque::with_capacity(ACTIVE_CAP),
@@ -802,8 +814,18 @@ fn batch(pool: &mut Pool, mixed: bool, first: u64, per_principal: u64) -> Vec<Re
             let sequence = result.ticket.sequence;
             let input = i64::try_from(sequence).unwrap() + i64::from(principal);
             let (workload, _) = workload_for(mixed, principal, sequence);
-            assert_eq!(result.phase, Phase::Terminal(Ok(input * 2 + OFFSET)));
-            assert_eq!(result.remaining_steps, 0);
+            if pool.domain_mode {
+                assert_eq!(result.phase, Phase::Terminal(Ok(input)));
+                let accounting = result.domain.expect("domain accounting");
+                assert_eq!(accounting.invocations, 2);
+                assert!(accounting.steps > 0);
+                assert!(accounting.text_bytes > 0);
+                assert!(accounting.list_items > 0);
+            } else {
+                assert_eq!(result.phase, Phase::Terminal(Ok(input * 2 + OFFSET)));
+                assert_eq!(result.remaining_steps, 0);
+                assert_eq!(result.domain, None);
+            }
             let receipt = if workload == Workload::Mixed {
                 Some(Receipt::Known)
             } else {
@@ -845,9 +867,7 @@ fn all_variants_return_identical_closed_loop_mixed_results() {
     }
 }
 
-#[test]
-#[ignore = "E3 calibrated comparison process, called by the benchmark runner"]
-fn benchmark_process() {
+fn benchmark_selection() -> (Model, bool) {
     let model = match std::env::var("ABS_E3_MODEL").unwrap().as_str() {
         "A" => Model::A,
         "B" => Model::B,
@@ -859,9 +879,11 @@ fn benchmark_process() {
         "mixed" => true,
         _ => panic!("unsupported workload"),
     };
-    let program = checked();
-    let fixture = Fixture::new(&program);
-    with_model(&fixture, model, |pool| {
+    (model, mixed)
+}
+
+fn run_benchmark(fixture: &Fixture<'_>, model: Model, mixed: bool) {
+    with_model(fixture, model, |pool| {
         assert_eq!(batch(pool, mixed, 1, 6).len(), 24);
         let start = Instant::now();
         let reports = batch(pool, mixed, 7, 50);
@@ -875,6 +897,16 @@ fn benchmark_process() {
                 item.worker_ns,
                 item.io_ns
             );
+            if let Some(accounting) = item.domain {
+                println!(
+                    "E3D|{}|{}|{}|{}|{}",
+                    item.ticket.principal,
+                    item.ticket.sequence,
+                    accounting.steps,
+                    accounting.text_bytes,
+                    accounting.list_items
+                );
+            }
         }
         println!("E3WALL|{wall}");
         for sequence in 57..61 {
@@ -896,8 +928,114 @@ fn benchmark_process() {
                 Phase::Terminal(Err(InvokeError::Control(ControlExit::Cancelled)))
             );
             assert_eq!(result.receipt, Some(Receipt::Unknown));
-            assert_eq!(result.remaining_steps, SUFFIX_STEPS);
+            if fixture.domain.is_some() {
+                assert_eq!(result.domain.unwrap().invocations, 1);
+            } else {
+                assert_eq!(result.remaining_steps, SUFFIX_STEPS);
+            }
             println!("E3CANCEL|{elapsed}");
         }
     });
+}
+
+#[test]
+#[ignore = "E3 calibrated comparison process, called by the benchmark runner"]
+fn benchmark_process() {
+    let (model, mixed) = benchmark_selection();
+    let program = checked();
+    let fixture = Fixture::new(&program);
+    run_benchmark(&fixture, model, mixed);
+}
+
+#[test]
+#[ignore = "F6g checked-domain comparison process, called by the benchmark runner"]
+fn benchmark_domain_process() {
+    let (model, mixed) = benchmark_selection();
+    let program = checked();
+    let domain = e3_domain::DomainFixture::new();
+    let fixture = Fixture::with_domain(&program, &domain);
+    run_benchmark(&fixture, model, mixed);
+}
+
+#[test]
+fn f6g_domain_models_return_identical_checked_catalog_and_usage() {
+    let program = checked();
+    let domain = e3_domain::DomainFixture::new();
+    let fixture = Fixture::with_domain(&program, &domain);
+    let mut reference = None;
+    for model in [Model::A, Model::B, Model::C] {
+        with_model(&fixture, model, |pool| {
+            assert_eq!(pool.reserved_bytes(), 64 * 1024);
+            let mut comparable = Vec::new();
+            for (mixed, first) in [(false, 1), (true, 5)] {
+                let reports = batch(pool, mixed, first, 4);
+                assert_eq!(reports.len(), 16);
+                comparable.extend(
+                    reports
+                        .into_iter()
+                        .map(|r| (r.ticket, r.phase, r.receipt, r.domain)),
+                );
+            }
+            if let Some(reference) = &reference {
+                assert_eq!(&comparable, reference);
+            } else {
+                reference = Some(comparable);
+            }
+        });
+    }
+}
+
+#[test]
+fn f6g_domain_cancel_after_prepare_never_resumes_or_publishes() {
+    let program = checked();
+    let domain = e3_domain::DomainFixture::new();
+    let fixture = Fixture::with_domain(&program, &domain);
+    for model in [Model::A, Model::B, Model::C] {
+        let gate = Arc::new(Gate::default());
+        with_model(&fixture, model, |pool| {
+            let job = Job::gated(1, gate.clone());
+            let token = job.request.token.clone();
+            pool.submit(job).unwrap();
+            let mut reports = Vec::new();
+            collect_until(pool, &mut reports, |_| gate.started.load(Ordering::Acquire));
+            assert!(reports.is_empty());
+            token.cancel();
+            collect_until(pool, &mut reports, |reports| reports.len() == 1);
+            let cancelled = &reports[0];
+            assert_eq!(
+                cancelled.phase,
+                Phase::Terminal(Err(InvokeError::Control(ControlExit::Cancelled)))
+            );
+            assert_eq!(cancelled.receipt, Some(Receipt::Unknown));
+            let accounting = cancelled.domain.unwrap();
+            assert_eq!(accounting.invocations, 1);
+            assert!(accounting.steps > 0);
+            pool.submit(pure(1, 2, 9)).unwrap();
+            collect_until(pool, &mut reports, |reports| reports.len() == 2);
+            assert_eq!(reports[1].phase, Phase::Terminal(Ok(9)));
+            assert_eq!(reports[1].domain.unwrap().invocations, 2);
+            assert!(pool.is_empty());
+        });
+    }
+}
+
+#[test]
+fn f6g_domain_abort_at_final_checkpoint_discards_candidate() {
+    let program = checked();
+    let domain = e3_domain::DomainFixture::new();
+    let fixture = Fixture::with_domain(&program, &domain);
+    let now = Instant::now();
+    let mut job = request(Workload::Pure, now);
+    assert!(job.prepare(&fixture, now));
+    assert!(job.domain.as_ref().unwrap().has_continuation());
+    assert!(job.advance(now));
+    assert!(job.resume(&fixture, now));
+    assert!(!job.domain.as_ref().unwrap().has_continuation());
+    assert_eq!(job.domain.as_ref().unwrap().accounting().invocations, 2);
+    job.token.cancel();
+    assert_eq!(job.publish(Instant::now()), None);
+    assert_eq!(
+        job.phase,
+        Phase::Terminal(Err(InvokeError::Control(ControlExit::Cancelled)))
+    );
 }

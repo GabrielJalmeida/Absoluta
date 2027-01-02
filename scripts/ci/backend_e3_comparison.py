@@ -23,6 +23,7 @@ REPETITIONS = 5
 CANCEL_SAMPLES = 4
 TARGET = "backend_execution_contract"
 TEST = "e3_sync::benchmark_process"
+DOMAIN_TEST = "e3_sync::benchmark_domain_process"
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
@@ -59,14 +60,17 @@ def compile_fixture():
     return candidates[0]
 
 
-def parse_trial(raw, workload):
-    records, wall, cancel = [], [], []
+def parse_trial(raw, workload, domain=False):
+    records, wall, cancel, accounting = [], [], [], []
     for line in raw.splitlines():
         if "E3|" in line:
             fields = line.split("E3|", 1)[1].split("|")
             p, seq, lat, worker, io = map(int, fields)
             records.append({"principal": p, "sequence": seq, "latency_ns": lat,
                             "worker_ns": worker, "io_ns": io})
+        elif "E3D|" in line:
+            p, seq, steps, text_bytes, list_items = map(int, line.split("E3D|", 1)[1].split("|"))
+            accounting.append((p, seq, steps, text_bytes, list_items))
         elif "E3WALL|" in line:
             wall.append(int(line.split("E3WALL|", 1)[1]))
         elif "E3CANCEL|" in line:
@@ -75,6 +79,15 @@ def parse_trial(raw, workload):
     assert len(records) == PER_TRIAL and len(wall) == 1 and wall[0] > 0
     assert [(r["principal"], r["sequence"]) for r in records] == expected
     assert len(cancel) == CANCEL_SAMPLES and all(x > 0 for x in cancel)
+    if domain:
+        assert [(p, seq) for p, seq, *_ in accounting] == expected
+        for row, (_, _, steps, text_bytes, list_items) in zip(records, accounting):
+            assert 0 < steps <= 100_000
+            assert 0 < text_bytes <= 128 * 1024
+            assert 0 < list_items <= 16 * 1024
+            row.update(domain_steps=steps, domain_text_bytes=text_bytes, domain_list_items=list_items)
+    else:
+        assert not accounting
     assert all(r["latency_ns"] > 0 and r["worker_ns"] > 0 for r in records)
     for r in records:
         kind = (r["principal"] + r["sequence"]) % 4
@@ -87,7 +100,7 @@ def parse_trial(raw, workload):
     return records, wall[0], cancel
 
 
-def run_trial(binary, output, number, workload, model):
+def run_trial(binary, output, number, workload, model, domain=False):
     log_path = output / f"{number}-{workload}-{model}.log"
     env = dict(os.environ, ABS_E3_MODEL=model, ABS_E3_WORKLOAD=workload)
     memory = []
@@ -95,7 +108,8 @@ def run_trial(binary, output, number, workload, model):
     missing_memory = 0
     with log_path.open("wb") as log:
         process = subprocess.Popen(
-            [str(binary), "--ignored", "--exact", TEST, "--nocapture", "--test-threads=1"],
+            [str(binary), "--ignored", "--exact", DOMAIN_TEST if domain else TEST,
+             "--nocapture", "--test-threads=1"],
             env=env, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
         )
         sample, close = rss_reader(process.pid)
@@ -122,7 +136,7 @@ def run_trial(binary, output, number, workload, model):
                 process.wait(timeout=10)
             close()
     raw = log_path.read_text(encoding="utf-8", errors="strict")
-    records, wall, cancel = parse_trial(raw, workload)
+    records, wall, cancel = parse_trial(raw, workload, domain)
     if not memory:
         raise RuntimeError(
             f"no valid process memory evidence: missing={missing_memory}, invalid={invalid_memory}"
@@ -197,7 +211,9 @@ def summarize(trials):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", required=True, type=pathlib.Path)
+    parser.add_argument("--fixture", choices=("scalar", "domain"), default="scalar")
     args = parser.parse_args()
+    domain = args.fixture == "domain"
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     binary = compile_fixture()
@@ -206,14 +222,25 @@ def main():
         workloads = WORKLOADS if number % 2 else tuple(reversed(WORKLOADS))
         for workload in workloads:
             for model in order:
-                trial = run_trial(binary, output, number, workload, model)
+                trial = run_trial(binary, output, number, workload, model, domain)
                 trials.append(trial)
                 print(f"E3 trial {number} {workload} {model}: {PER_TRIAL} successes", flush=True)
+    if domain:
+        # Identical checked evaluator accounting for every ticket in all
+        # repetitions, both workloads and all three scheduling models.
+        def accounting_trace(trial):
+            return [(r["principal"], r["sequence"], r["domain_steps"],
+                     r["domain_text_bytes"], r["domain_list_items"]) for r in trial["records"]]
+        reference = accounting_trace(trials[0])
+        assert all(accounting_trace(t) == reference for t in trials)
     summary, decisions = summarize(trials)
     paths = ("Cargo.lock", "crates/absoluta-core/tests/backend_execution_contract.rs",
              "crates/absoluta-core/tests/support/e3_sync.rs", "scripts/ci/backend_e3_comparison.py")
+    if domain:
+        paths += ("crates/absoluta-core/tests/support/e3_domain.rs",
+                  "crates/absoluta-server/fixtures/domain_http.abs")
     report = {
-        "protocol": "E3-v1", "commit": command("git", "rev-parse", "HEAD"),
+        "protocol": "E3-domain-v1" if domain else "E3-v1", "commit": command("git", "rev-parse", "HEAD"),
         "host": platform.platform(), "machine": platform.machine(), "python": sys.version,
         "rustc": command("rustc", "--version"), "logical_cpus": os.cpu_count(),
         "github_run": os.getenv("GITHUB_RUN_ID"), "runner_os": os.getenv("RUNNER_OS"),
@@ -223,7 +250,23 @@ def main():
         "trials": trials,
     }
     (output / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print("E3_SUMMARY " + json.dumps({"summary": summary, "numeric_screens": decisions}), flush=True)
+    marker = "E3_DOMAIN_SUMMARY " if domain else "E3_SUMMARY "
+    print(marker + json.dumps({"summary": summary, "numeric_screens": decisions}), flush=True)
+    if domain:
+        # A second compact ledger allows audit of the wall-time pairing and
+        # logical accounting, without printing request bodies or catalog data.
+        print("E3_DOMAIN_EVIDENCE " + json.dumps({
+            "protocol": report["protocol"], "commit": report["commit"],
+            "runner_os": report["runner_os"], "source_hashes": report["source_hashes"],
+            "binary_sha256": report["binary_sha256"],
+            "accounting_equal": True, "successes": len(trials) * PER_TRIAL,
+            "cancel_samples": len(trials) * CANCEL_SAMPLES,
+            "trials": [{"round": t["round"], "workload": t["workload"], "model": t["model"],
+                        "wall_ns": t["wall_ns"], "log_sha256": t["log_sha256"],
+                        "rss_valid_samples": len(t["rss_samples"])} for t in trials],
+            "accounting_trace_sha256": hashlib.sha256(
+                json.dumps(reference, separators=(",", ":")).encode("utf-8")).hexdigest(),
+        }), flush=True)
 
 
 if __name__ == "__main__":

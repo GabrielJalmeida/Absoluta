@@ -7,6 +7,7 @@ on:
       - 'tooling/postgres-poc/**'
       - 'crates/absoluta-postgres-port/**'
       - 'crates/absoluta-server/**'
+      - 'crates/absoluta-core/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/backend-postgres-probe.yml'

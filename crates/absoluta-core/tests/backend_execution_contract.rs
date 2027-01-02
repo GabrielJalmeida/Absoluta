@@ -32,6 +32,7 @@ fn checked() -> CheckedProgram {
 struct Fixture<'a> {
     program: &'a CheckedProgram,
     bundle: PureBundle<'a>,
+    domain: Option<&'a e3_domain::DomainFixture>,
 }
 
 impl<'a> Fixture<'a> {
@@ -41,6 +42,14 @@ impl<'a> Fixture<'a> {
         Self {
             program,
             bundle: PureBundle::new(program, &[&roots[0], &roots[1]]).unwrap(),
+            domain: None,
+        }
+    }
+
+    fn with_domain(program: &'a CheckedProgram, domain: &'a e3_domain::DomainFixture) -> Self {
+        Self {
+            domain: Some(domain),
+            ..Self::new(program)
         }
     }
 }
@@ -75,7 +84,8 @@ enum Phase {
 }
 
 // One owned continuation; neither Clone nor Copy. No interpreter state or
-// evaluator borrow crosses the fake boundary. Only integer state is allowed.
+// evaluator borrow crosses the fake boundary. The scalar fixture carries
+// an integer; the opt-in domain fixture carries bounded owned JSON.
 struct Request {
     ticket: Ticket,
     workload: Workload,
@@ -85,6 +95,7 @@ struct Request {
     remaining_steps: usize,
     phase: Phase,
     receipt: Option<Receipt>,
+    domain: Option<e3_domain::State>,
 }
 
 impl Request {
@@ -98,12 +109,16 @@ impl Request {
             remaining_steps: STEPS,
             phase: Phase::Ready,
             receipt: None,
+            domain: None,
         }
     }
 
     fn fail(&mut self, error: InvokeError) {
         if self.receipt == Some(Receipt::Pending) {
             self.receipt = Some(Receipt::Unknown);
+        }
+        if let Some(state) = &mut self.domain {
+            state.clear();
         }
         self.phase = Phase::Terminal(Err(error));
     }
@@ -176,6 +191,14 @@ impl Request {
         if self.phase != Phase::Ready || !self.checkpoint(now) {
             return false;
         }
+        if let Some(domain) = fixture.domain {
+            let state = self.domain.get_or_insert_with(e3_domain::State::new);
+            match domain.prepare(self.input, state, &self.token, self.deadline) {
+                Ok(()) => self.phase = Phase::Prepared(self.input),
+                Err(()) => assert!(!self.checkpoint(Instant::now()), "domain prepare failed"),
+            }
+            return true;
+        }
         match self.evaluate(fixture, 0, vec![ScalarValue::Int(self.input)]) {
             Ok(n) => self.phase = Phase::Prepared(n),
             Err(error) => self.fail(error),
@@ -220,6 +243,14 @@ impl Request {
         };
         if !self.checkpoint(now) {
             return false;
+        }
+        if let Some(domain) = fixture.domain {
+            let state = self.domain.as_mut().expect("prepared domain state");
+            match domain.resume(n, state, &self.token, self.deadline) {
+                Ok(value) => self.phase = Phase::Computed(value),
+                Err(()) => assert!(!self.checkpoint(Instant::now()), "domain resume failed"),
+            }
+            return true;
         }
         let arguments = vec![ScalarValue::Int(n), ScalarValue::Int(OFFSET)];
         match self.evaluate(fixture, 1, arguments) {
@@ -449,5 +480,7 @@ fn checked_arithmetic_failure_is_terminal_without_dispatch() {
     assert_eq!(job.publish(now), None);
 }
 
+#[path = "support/e3_domain.rs"]
+mod e3_domain;
 #[path = "support/e3_sync.rs"]
 mod e3_sync;
