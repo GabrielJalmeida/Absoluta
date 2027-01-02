@@ -844,7 +844,10 @@ async fn f6g_postgres_http_profile() {
                 .is_some()
         );
     }
-    assert_eq!(other_a.rpc("/produtos/listar", "[]", 200).await, initial_a());
+    assert_eq!(
+        other_a.rpc("/produtos/listar", "[]", 200).await,
+        initial_a()
+    );
     other_a.stop().await;
     let start = Instant::now();
     a.stop().await;
@@ -875,7 +878,10 @@ async fn f6g_postgres_http_profile() {
     let (response, cleanup_ns) =
         pg_profile_rpc(&observer, "/produtos/excluir", "[7410]", 200).await;
     assert_eq!(response, json!({"ok":initial_a()}));
-    assert_eq!(observer.rpc("/produtos/listar", "[]", 200).await, initial_a());
+    assert_eq!(
+        observer.rpc("/produtos/listar", "[]", 200).await,
+        initial_a()
+    );
     assert_eq!(b.rpc("/produtos/listar", "[]", 200).await, initial_b);
     assert_eq!(fault.health(503).await, json!({"error":"not-ready"}));
     observer.stop().await;
