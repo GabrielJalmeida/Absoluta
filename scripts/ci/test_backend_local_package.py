@@ -35,7 +35,11 @@ class LocalPackageTests(unittest.TestCase):
             files = [(n, z.read(n)) for n in z.namelist()]
         with zipfile.ZipFile(self.archive, "w") as z:
             for name, content in change(files):
-                z.writestr(name, content)
+                # Preserve invalid raw names instead of letting ZipInfo's
+                # constructor canonicalize separators/NULs on this host.
+                info = zipfile.ZipInfo('raw-name')
+                info.filename = name
+                z.writestr(info, content)
         self.archive.with_suffix(".zip.sha256").write_text(
             sha(self.archive) + "  " + self.archive.name + "\n", encoding="ascii")
 
@@ -69,7 +73,7 @@ class LocalPackageTests(unittest.TestCase):
 
     def test_unsafe_and_case_alias_rejection(self):
         original = self.archive.read_bytes()
-        for name in ("../escape", "/absolute", "C:/drive", "x\\y", "build.JSON", "x/./y"):
+        for name in ("../escape", "/absolute", "C:/drive", "x\\y", "build.JSON", "x/./y", "x\x00y"):
             with self.subTest(name=name):
                 self.archive.write_bytes(original)
                 self.rewrite(lambda files: files + [(name, b"x")])

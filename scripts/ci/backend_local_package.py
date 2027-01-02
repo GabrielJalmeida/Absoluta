@@ -65,7 +65,10 @@ def verify_extract(archive, target, platform, commit):
         for entry in entries:
             name = entry.filename
             posix = pathlib.PurePosixPath(name)
-            if (posix.is_absolute() or posix.as_posix() != name or
+            # ZipInfo may normalize separators on Windows or truncate NULs.
+            # Verify the original central-directory name before extraction.
+            if (entry.orig_filename != name or chr(0) in entry.orig_filename or
+                    posix.is_absolute() or posix.as_posix() != name or
                     any(part in ("", ".", "..") or part.endswith((".", " "))
                         for part in name.split("/")) or "\\" in name or ":" in name or
                     entry.is_dir() or stat.S_ISLNK(entry.external_attr >> 16)):
