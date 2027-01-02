@@ -160,6 +160,21 @@ jobs:
           path: ${{ runner.temp }}/distribution/installer-test-logs/
           if-no-files-found: warn
           retention-days: 7
+      - name: Build and smoke separate local backend operator candidate
+        run: |
+          python -B -m unittest discover -s scripts/ci -p test_backend_local_package.py -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build -p absoluta-server --features local-http --example domain_http --release --locked --offline
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B scripts/ci/backend_local_package.py --binary target/release/examples/domain_http.exe --metadata "$env:RUNNER_TEMP/metadata.json" --platform windows-x86_64 --output "$env:RUNNER_TEMP/backend-local"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Retain verified Windows local backend candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: backend-local-operator-windows-x86_64
+          path: ${{ runner.temp }}/backend-local/
+          if-no-files-found: error
+          retention-days: 14
       - name: Retain tested Windows distribution
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -208,6 +223,18 @@ jobs:
             cd "$GITHUB_WORKSPACE"
             ldd target/release/absoluta
           done
+      - name: Build and smoke separate local backend operator candidate
+        run: |
+          python3 -B -m unittest discover -s scripts/ci -p test_backend_local_package.py -v
+          cargo build -p absoluta-server --features local-http --example domain_http --release --locked --offline
+          python3 -B scripts/ci/backend_local_package.py --binary target/release/examples/domain_http --metadata "$RUNNER_TEMP/metadata.json" --platform linux-x86_64 --output "$RUNNER_TEMP/backend-local"
+      - name: Retain verified Linux local backend candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: backend-local-operator-linux-x86_64
+          path: ${{ runner.temp }}/backend-local/
+          if-no-files-found: error
+          retention-days: 14
       - name: Retain tested Linux distribution
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
