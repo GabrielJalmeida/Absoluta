@@ -801,4 +801,98 @@ mod scoped_security {
             Err(ScopedDispatchError::Domain(DispatchError::NotReady))
         );
     }
+
+    #[test]
+    fn every_identity_and_route_combination_is_explicit_and_fail_closed() {
+        let project = project();
+        let a = FixturePrincipal::from_host(FixtureIdentity::A);
+        let b = FixturePrincipal::from_host(FixtureIdentity::B);
+        let c = FixturePrincipal::from_host(FixtureIdentity::C);
+        let mut gateway = boot(
+            &project,
+            &[A_CREATE, A_LIST, B_LIST, B_DELETE, C_LIST, C_DELETE_DENIED],
+        );
+        // Order mirrors ROUTES: create, list, update, delete. Invalid JSON is
+        // observable only after an explicit allow; no request can mutate.
+        for (principal, allowed) in [
+            (None, [false, false, false, false]),
+            (Some(&a), [true, true, false, false]),
+            (Some(&b), [false, true, false, true]),
+            (Some(&c), [false, true, false, false]),
+        ] {
+            for (route, allow) in ROUTES.iter().zip(allowed) {
+                let expected = if allow {
+                    ScopedDispatchError::Domain(DispatchError::InvalidInput)
+                } else {
+                    DENIED
+                };
+                assert_eq!(
+                    call(&mut gateway, principal, route.path, "not-json"),
+                    Err(expected)
+                );
+                let cancelled = CancellationToken::new();
+                cancelled.cancel();
+                assert_eq!(
+                    gateway.dispatch(
+                        principal,
+                        Request {
+                            method: Method::Get,
+                            path: route.path,
+                            content_type: Some("application/json"),
+                            body: b"not-json",
+                        },
+                        &cancelled,
+                        Instant::now() - Duration::from_secs(1),
+                    ),
+                    Err(DENIED)
+                );
+            }
+        }
+        for principal in [&a, &b, &c] {
+            assert_eq!(listed(&mut gateway, principal), "[]");
+        }
+        let mut empty = boot(&project, &[]);
+        for principal in [None, Some(&a), Some(&b), Some(&c)] {
+            for route in &ROUTES {
+                assert_eq!(
+                    call(&mut empty, principal, route.path, "not-json"),
+                    Err(DENIED)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ambiguous_or_invalid_manifest_is_rejected_before_owner_creation() {
+        let project = project();
+        let original = ROUTES[0];
+        let health = DomainManifestRoute {
+            path: "/health",
+            ..original
+        };
+        let query = DomainManifestRoute {
+            path: "/produtos/criar?scope=B",
+            ..original
+        };
+        for manifest in [
+            &[][..],
+            &[original; 17][..],
+            &[original, original][..],
+            &[health][..],
+            &[query][..],
+        ] {
+            assert!(matches!(
+                ScopedMemoryGateway::boot(
+                    &project,
+                    manifest,
+                    CodecLimits::default(),
+                    &BINDINGS,
+                    &[]
+                ),
+                Err(ScopedBootError::Policy(
+                    ScopedPolicyError::UnsupportedManifest
+                ))
+            ));
+        }
+    }
 }

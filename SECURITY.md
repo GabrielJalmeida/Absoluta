@@ -18,6 +18,8 @@ and conditions required for the issue.
 
 ## Boundaries
 
+- See the [F6f experimental gate and threat model](docs/backend/F6F_5_FINAL_GATE_REVIEW.md) for residual risks and dependency-audit evidence. Passing local gates does not permit production exposure; real authentication, object authorization, RLS, egress enforcement, credentials and TLS remain separate gates.
+
 - The opt-in scoped Rust probe authorizes an exact checked catalog route and selects an operator-bound fixture partition before dispatch. It does not authenticate network users or secure the legacy listener, SQL credentials, per-product ownership or a compromised host. Keep all fixtures isolated and synthetic.
 - Experimental backend fixtures are local and unauthenticated. Loopback, Host checks, fixed fixture scope and language grants are not end-user authentication or tenant authorization. Do not expose these fixtures or use real credentials/data.
 - File and AI grants are explicit; policy restricts the operator's authorization.

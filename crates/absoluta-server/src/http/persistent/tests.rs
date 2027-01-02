@@ -627,3 +627,107 @@ fn real_scoped_principals_bind_to_fixed_persistent_owners() {
     );
     assert!(gateway.try_stop());
 }
+
+#[test]
+fn preflight_scoped_allowed_invalid_inputs_do_not_start_either_worker() {
+    use crate::postgres_probe::{PersistentDispatchError, ProductTransitionError};
+
+    let (project, routes) = scoped_project();
+    let absent = std::env::current_exe().unwrap().join("not-a-worker");
+    let codec = CodecLimits {
+        max_request_bytes: 128,
+        ..CodecLimits::default()
+    };
+    let mut gateway = ScopedPersistentGateway::boot(
+        &project,
+        &routes,
+        codec,
+        &SCOPED_BINDINGS,
+        &SCOPED_RULES,
+        absent,
+        [config(1), config(1)],
+    )
+    .unwrap();
+    let a = FixturePrincipal::from_host(FixtureIdentity::A);
+    let b = FixturePrincipal::from_host(FixtureIdentity::B);
+    let oversized = " ".repeat(129);
+    for principal in [&a, &b] {
+        for (path, media, body, error) in [
+            (
+                "/produtos/listar",
+                Some("text/plain"),
+                "[]",
+                DispatchError::UnsupportedMediaType,
+            ),
+            (
+                "/produtos/criar",
+                None,
+                "[]",
+                DispatchError::UnsupportedMediaType,
+            ),
+            (
+                "/produtos/listar",
+                Some("application/json"),
+                oversized.as_str(),
+                DispatchError::RequestTooLarge,
+            ),
+            (
+                "/produtos/criar",
+                Some("application/json"),
+                r#"[{"id":7,"nome":"p","quantidade":1,"scope":"B"}]"#,
+                DispatchError::InvalidInput,
+            ),
+            (
+                "/produtos/listar",
+                Some("application/json"),
+                "[1]",
+                DispatchError::InvalidInput,
+            ),
+        ] {
+            let expected = if path == "/produtos/criar" {
+                PersistentDispatchError::Write(ProductTransitionError::Gateway(error))
+            } else {
+                PersistentDispatchError::Gateway(error)
+            };
+            assert_eq!(
+                gateway.dispatch(
+                    Some(principal),
+                    Request {
+                        method: Method::Post,
+                        path,
+                        content_type: media,
+                        body: body.as_bytes(),
+                    },
+                    &CancellationToken::new(),
+                    Instant::now() + Duration::from_secs(10)
+                ),
+                Err(ScopedDispatchError::Persistent(expected))
+            );
+            for scope in [CatalogScope::A, CatalogScope::B] {
+                assert_eq!(gateway.scope_counters(scope), PortCounters::default());
+            }
+        }
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        assert_eq!(
+            gateway.dispatch(
+                Some(principal),
+                Request {
+                    method: Method::Post,
+                    path: "/produtos/listar",
+                    content_type: Some("application/json"),
+                    body: b"[]",
+                },
+                &cancelled,
+                Instant::now() + Duration::from_secs(10)
+            ),
+            Err(ScopedDispatchError::Persistent(
+                PersistentDispatchError::Gateway(DispatchError::Control(ControlExit::Cancelled))
+            ))
+        );
+        for scope in [CatalogScope::A, CatalogScope::B] {
+            assert_eq!(gateway.scope_counters(scope), PortCounters::default());
+        }
+    }
+    assert!(gateway.try_stop());
+}

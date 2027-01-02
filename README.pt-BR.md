@@ -234,9 +234,9 @@ cargo test --workspace --features absoluta-cli/experimental-files --release --lo
 
 | F0–F5 · Implementado | F6 · Em andamento | Objetivo de longo prazo |
 |---|---|---|
-| Fundamentos, execução, dados, simulação e IA experimental. | Ferramentas, HTTP local experimental e APIs tipadas; persistência, autenticação e operação planejadas. | Um ERP real desenvolvido com a Absoluta, para validar um ecossistema prático. |
+| Fundamentos, execução, dados, simulação e IA experimental. | Ferramentas, HTTP local experimental, APIs tipadas, persistência host-only e prova de autorização por escopo; autenticação real e operação planejadas. | Um ERP real desenvolvido com a Absoluta, para validar um ecossistema prático. |
 
-O código-fonte inclui o servidor HTTP experimental local (F6c) e o codec JSON tipado de domínio (F6d, até PR #62). Optional/result nominais e fixture HTTP composta estão nos drafts #63/#64 ainda não integrados. Não se anuncia backend de produção ou CRUD; a versão pública pré-alpha não mudou. Veja o [roadmap detalhado](docs/ROADMAP_BACKEND.md) e o [checkpoint de retomada](docs/backend/F6D_HANDOFF_2026-12-31.md).
+O código-fonte inclui HTTP local experimental, contratos tipados e CRUD, persistência PostgreSQL host-only e uma prova de autorização por escopo com host confiável (F6c–F6f.4). F6f.5 é o gate condicional de revisão experimental. O fixture HTTP legado não é autenticado; não se anuncia autenticação real, RLS, TLS, API pública ou deploy. A versão pública pré-alpha não mudou. Veja o [roadmap backend](docs/ROADMAP_BACKEND.md) e a [revisão de segurança](docs/backend/F6F_5_FINAL_GATE_REVIEW.md).
 
 [Documentação online (EN / PT-BR)](https://absoluta-manual.vercel.app/) · [Fonte HTML](docs/ABSOLUTA_MANUAL.html) · [Estado e histórico](docs/STATE.md) · [Contribuir](CONTRIBUTING.md) · [Segurança](SECURITY.md)
 

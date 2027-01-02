@@ -1,6 +1,8 @@
 # ABSOLUTA — PROJETO FINAL
 ## Especificação mestre de produto, linguagem e engenharia de software
 
+**Checkpoint F6f.5 (01/01/2027):** F6e encerrada no recorte local (#94–96); F6f.0–4 integradas (#97–99), cada PR com 21/21 jobs obrigatórios; main base `f78ea1f` (árvore exata de #99). [Revisão final F6f.5](backend/F6F_5_FINAL_GATE_REVIEW.md): threat model atualizado, dois audits revistos, quatro versões yanked registadas como pendência de manutenção e três regressões negativas adicionais. **F6f experimental somente concluída quando o PR F6f.5 estiver mergeado com 21/21 gates estritos no head exato e árvore equivalente.** Autenticação real, ACL/RLS, egress, TLS, credenciais e listener autenticado permanecem gates pré-produção. F6g é o próximo recorte após o aceite. Nenhuma nova sintaxe ou contrato público.
+
 **Checkpoint F6e.2d (01/01/2027):** [Revisão final da persistência experimental](backend/F6E_2D_FINAL_GATE_REVIEW.md). F6e.1a–1f e F6e.2a integradas; #94 (journal/restore), #95 (checked/reconciliação) e #96 (outbox e gate) são candidatos sucessivos. Prova preliminar completa #96 454/454 dirigidos (286 Linux, 168 Windows), 3/3 probe. **A F6e só fica concluída quando os três PRs estiverem mergeados com 21/21 jobs estritos no SHA exato** (ver relatório e situação dos PRs). Esta condição, quando cumprida na main, abre F6f — autenticação/autorização/segurança web, ainda sem sintaxe ou contrato público aprovado. Sem deploy, dados reais ou promessas de produção.
 
 
