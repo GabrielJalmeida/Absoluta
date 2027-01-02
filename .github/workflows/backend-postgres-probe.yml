@@ -345,6 +345,16 @@ jobs:
               cargo test -p absoluta-server --features local-postgres-probe,local-http --lib --locked --offline "${flags[@]}" postgres_probe::idempotency_bridge::tests::real_ -- --ignored --test-threads=1
             docker exec "$container" psql -X -U abs_probe_admin -d abs_probe -v ON_ERROR_STOP=1 -c 'SET ROLE abs_probe_migrator; BEGIN; DELETE FROM abs_probe_outbox.intent; DELETE FROM abs_probe_idem.receipt; DELETE FROM abs_probe_reservation.hold; COMMIT;'
           done
+      - name: F6g persistent HTTP operation and commit-loss profile (release)
+        run: |
+          set -euo pipefail
+          log=$(mktemp)
+          trap 'rm -f "$log"' EXIT
+          ABS_PG_HOST_TX_LOSS_WORKER="$GITHUB_WORKSPACE/tooling/postgres-poc/target/release/abs-pg-commit-loss-test-worker" \
+          ABS_PG_HOST_WORKER="$GITHUB_WORKSPACE/tooling/postgres-poc/target/release/abs-pg-connect-worker" \
+            cargo test -p absoluta-server --features local-postgres-probe,local-http --lib --release --locked --offline http::persistent::tests::f6g_postgres_http_profile -- --ignored --exact --test-threads=1 --nocapture 2>&1 | tee "$log"
+          grep -Fq 'F6G_POSTGRES_HTTP_PROFILE {' "$log"
+          grep -Fq 'test result: ok. 1 passed;' "$log"
       - name: Persistent CRUD across separate host processes and PostgreSQL restart
         run: |
           set -euo pipefail
