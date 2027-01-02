@@ -1,7 +1,9 @@
 #![cfg(feature = "local-http")]
 //! Real loopback sockets; all inventory values are synthetic.
 
-use absoluta_server::http::serve_domain_fixture;
+use absoluta_server::http::{
+    HttpMetrics, HttpMetricsSnapshot, serve_domain_fixture, serve_domain_fixture_observed,
+};
 use std::net::SocketAddr;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -33,6 +35,27 @@ impl Server {
             task,
         }
     }
+    async fn start_observed() -> (Self, HttpMetrics) {
+        let (ready, addr) = oneshot::channel();
+        let (shutdown, stop) = oneshot::channel();
+        let (metrics, future) = serve_domain_fixture_observed(ready, stop);
+        let task = tokio::spawn(future);
+        let addr = timeout(Duration::from_secs(10), addr)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(addr.ip().is_loopback());
+        assert_ne!(addr.port(), 0);
+        (
+            Self {
+                addr,
+                shutdown,
+                task,
+            },
+            metrics,
+        )
+    }
+
     async fn request(&self, method: &str, path: &str, body: &str, media: &str) -> String {
         request_at(self.addr, method, path, body, media).await
     }
@@ -755,4 +778,68 @@ async fn f6g_loopback_operation_baseline() {
         "clean_shutdowns": 2,
     });
     println!("F6G_LOCAL_HTTP_BASELINE {profile}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn observed_fixture_counts_redacted_outcomes_without_exposing_metrics() {
+    let (first, metrics) = Server::start_observed().await;
+    let (second, independent) = Server::start_observed().await;
+    let clone = metrics.clone();
+    assert_eq!(metrics.snapshot(), HttpMetricsSnapshot::default());
+    assert_eq!(independent.snapshot(), HttpMetricsSnapshot::default());
+
+    for (method, path, body, status) in [
+        ("GET", "/health", "", 200),
+        ("POST", "/produtos/criar", "not-json", 400),
+        ("GET", "/metrics", "", 404),
+    ] {
+        let response = first.request(method, path, body, "application/json").await;
+        assert_status(&response, status);
+    }
+    assert_eq!(independent.snapshot(), HttpMetricsSnapshot::default());
+
+    let mut held = profile_hold_read(&first).await;
+    let pending = metrics.snapshot();
+    assert_eq!(pending.started, 4);
+    assert_eq!(pending.in_flight, 1);
+    let busy = first
+        .request("POST", "/produtos/listar", "[]", "application/json")
+        .await;
+    assert_status(&busy, 503);
+    assert_eq!(payload(&busy), r#"{"error":"busy"}"#);
+    let health = first.request("GET", "/health", "", "text/plain").await;
+    assert_status(&health, 200);
+    assert_eq!(metrics.snapshot().in_flight, 1);
+    held.write_all(b"[]").await.unwrap();
+    let mut response = Vec::new();
+    timeout(Duration::from_secs(8), held.read_to_end(&mut response))
+        .await
+        .unwrap()
+        .unwrap();
+    let response = std::str::from_utf8(&response).unwrap();
+    assert_status(response, 200);
+    assert_eq!(payload(response), "[]");
+
+    let health = second.request("GET", "/health", "", "text/plain").await;
+    assert_status(&health, 200);
+    first.stop().await;
+    second.stop().await;
+
+    let s = metrics.snapshot();
+    assert_eq!(s.started, 6);
+    assert_eq!(s.in_flight, 0);
+    assert_eq!(s.peak_in_flight, 2);
+    assert_eq!(s.responses_2xx, 3);
+    assert_eq!(s.responses_4xx, 2);
+    assert_eq!(s.responses_503, 1);
+    assert_eq!(s.responses_504, 0);
+    assert_eq!(s.responses_other_5xx, 0);
+    assert_eq!(s.responses_other, 0);
+    assert_eq!(s.dropped, 0);
+    assert!(s.completed_duration_ns >= s.max_completed_duration_ns);
+    assert_eq!(clone.snapshot(), s);
+    let other = independent.snapshot();
+    assert_eq!(other.started, 1);
+    assert_eq!(other.responses_2xx, 1);
+    assert_eq!(other.in_flight, 0);
 }

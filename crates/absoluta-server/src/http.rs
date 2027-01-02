@@ -36,6 +36,9 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio::time::{Sleep, sleep, timeout_at};
 use tower::ServiceBuilder;
 
+mod metrics;
+pub use metrics::{HttpMetrics, HttpMetricsSnapshot};
+
 #[cfg(feature = "local-postgres-probe")]
 mod persistent;
 #[cfg(feature = "local-postgres-probe")]
@@ -243,6 +246,7 @@ struct AppState {
     fixture: Fixture,
     host: String,
     flight: Arc<Semaphore>,
+    metrics: Option<HttpMetrics>,
     // The only sender is owned by the admission gate. Closing it also
     // disconnects the worker, even if connection tasks retain AppState.
     // Short critical sections only: no I/O or await while locked.
@@ -451,6 +455,7 @@ async fn boundaries(
     request: HttpRequest,
     next: Next,
 ) -> Response {
+    let observation = state.metrics.as_ref().map(HttpMetrics::begin);
     let valid_host = one_header(request.headers(), header::HOST)
         .is_some_and(|host| host.as_bytes() == state.host.as_bytes());
     let mut response = if !valid_host
@@ -478,6 +483,9 @@ async fn boundaries(
     response
         .headers_mut()
         .insert(header::CONNECTION, HeaderValue::from_static("close"));
+    if let Some(observation) = observation {
+        observation.complete(response.status().as_u16());
+    }
     response
 }
 
@@ -740,13 +748,34 @@ pub async fn serve_domain_fixture(
     serve_kind(ready, shutdown, WorkerKind::Domain).await
 }
 
+/// Start the same domain fixture with a new, read-only operator metrics handle.
+/// Only the returned future owns the fixture. There is no metrics route,
+/// shared global registry, or change to admission, deadlines or wire shape.
+pub fn serve_domain_fixture_observed(
+    ready: oneshot::Sender<SocketAddr>,
+    shutdown: oneshot::Receiver<()>,
+) -> (HttpMetrics, impl Future<Output = io::Result<()>>) {
+    let metrics = HttpMetrics::new();
+    let server = serve_kind_observed(ready, shutdown, WorkerKind::Domain, Some(metrics.clone()));
+    (metrics, server)
+}
+
 async fn serve_kind(
     ready: oneshot::Sender<SocketAddr>,
     shutdown: oneshot::Receiver<()>,
     kind: WorkerKind,
 ) -> io::Result<()> {
+    serve_kind_observed(ready, shutdown, kind, None).await
+}
+
+async fn serve_kind_observed(
+    ready: oneshot::Sender<SocketAddr>,
+    shutdown: oneshot::Receiver<()>,
+    kind: WorkerKind,
+    metrics: Option<HttpMetrics>,
+) -> io::Result<()> {
     let (owner, abandoned) = oneshot::channel();
-    let supervisor = tokio::spawn(serve_supervised(ready, shutdown, abandoned, kind));
+    let supervisor = tokio::spawn(serve_supervised(ready, shutdown, abandoned, kind, metrics));
     // Dropping a Tokio JoinHandle detaches the supervisor, not its worker.
     // The owner sender remains live until the caller completes or is dropped.
     let result = supervisor.await;
@@ -770,6 +799,7 @@ async fn serve_supervised(
     mut shutdown: oneshot::Receiver<()>,
     mut abandoned: oneshot::Receiver<()>,
     kind: WorkerKind,
+    metrics: Option<HttpMetrics>,
 ) -> io::Result<()> {
     let fixture = kind.fixture();
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
@@ -811,6 +841,7 @@ async fn serve_supervised(
         fixture,
         host: addr.to_string(),
         flight: Arc::new(Semaphore::new(1)),
+        metrics,
         jobs: Mutex::new(Some(send)),
     });
     if ready.send(addr).is_err() {
@@ -967,6 +998,7 @@ mod tests {
                 fixture: Fixture::Scalar,
                 host: "127.0.0.1:1".into(),
                 flight: Arc::new(Semaphore::new(1)),
+                metrics: None,
                 jobs: Mutex::new(Some(send)),
             },
             receive,
@@ -1062,7 +1094,7 @@ mod tests {
         drop(owner);
         timeout(
             Duration::from_secs(10),
-            serve_supervised(ready, stop, abandoned, WorkerKind::Scalar),
+            serve_supervised(ready, stop, abandoned, WorkerKind::Scalar, None),
         )
         .await
         .unwrap()
@@ -1075,7 +1107,13 @@ mod tests {
         let (ready, address) = oneshot::channel();
         let (_shutdown, stop) = oneshot::channel();
         let (owner, abandoned) = oneshot::channel();
-        let supervisor = tokio::spawn(serve_supervised(ready, stop, abandoned, WorkerKind::Scalar));
+        let supervisor = tokio::spawn(serve_supervised(
+            ready,
+            stop,
+            abandoned,
+            WorkerKind::Scalar,
+            None,
+        ));
         let addr = timeout(Duration::from_secs(5), address)
             .await
             .unwrap()
