@@ -8,7 +8,7 @@ import tempfile
 import time
 import winreg as reg
 
-from distribution import sha, smoke
+from distribution import reject_local_operator_members, sha, smoke
 
 STATE = r"Software\Absoluta\Installer"
 ENV = "Environment"
@@ -47,6 +47,7 @@ def run(path, options, log):
 
 
 def installed(folder, payload, mode, path_expected, assoc):
+    reject_local_operator_members(p.relative_to(folder).as_posix() for p in folder.rglob('*'))
     binary = folder / "absoluta.exe"
     assert sha(binary) == sha(payload / "absoluta.exe"), "installed executable differs from verified package"
     for name in ("BUILD.json", "THIRD-PARTY.json", "LICENSE-MIT", "LICENSE-APACHE"):
