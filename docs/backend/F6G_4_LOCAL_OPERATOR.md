@@ -1,6 +1,6 @@
 # F6g.4 — operação e pacote local experimental
 
-02/01/2027. Candidata após #105, main `e8719e06dcd48716f41fcacd8c4e0152dd8896b0`, árvore `775d94f8e8ac29cea9de6e5a8ffaef6a983bee65`. Sem alteração de runtime, sintaxe, identidade, executor, limites, dependência ou contrato HTTP. O exemplo preexistente `domain_http` é legado, **não autenticado**, apenas IPv4 loopback e catálogo fictício volátil; não é o listener protegido F6f nem o caminho PG. Não usar dados reais, proxy reverso, tunelamento, bind externo ou deploy. Nenhuma release pública, instalador, serviço automático ou inclusão no pacote normal da linguagem.
+02/01/2027. Homologada no #106 (ver aceite ao final), após #105, main `e8719e06dcd48716f41fcacd8c4e0152dd8896b0`, árvore `775d94f8e8ac29cea9de6e5a8ffaef6a983bee65`. Sem alteração de runtime, sintaxe, identidade, executor, limites, dependência ou contrato HTTP. O exemplo preexistente `domain_http` é legado, **não autenticado**, apenas IPv4 loopback e catálogo fictício volátil; não é o listener protegido F6f nem o caminho PG. Não usar dados reais, proxy reverso, tunelamento, bind externo ou deploy. Nenhuma release pública, instalador, serviço automático ou inclusão no pacote normal da linguagem.
 
 ## Operador local — sem instalar a linguagem
 
@@ -36,3 +36,14 @@ cargo build -p absoluta-server --features local-http --example domain_http --rel
 cargo metadata --locked --offline --all-features --format-version 1
 ```
 Salvar metadata em JSON UTF-8 e executar `python scripts/ci/backend_local_package.py --binary target/release/examples/domain_http.exe --metadata metadata.json --platform windows-x86_64 --output candidate-local` (Linux omitir .exe e usar linux-x86_64). O diretório de saída não deve existir. O CI Windows usa CRT estático já empregado na distribuição; não inferir compatibilidade com Windows 10 sem teste nessa versão. O candidato Linux é validado no runner Ubuntu, não garante outras distribuições.
+
+## Aceite confirmado em 02/01/2027
+
+PR #106 integrado na main `fac8527e9af4e942f6f0c9872852a4d7cc29fcd6`, head `d3ee678b592298efafcb2f36a42096acdd20567e`, checkout CI `dd670bada8f6fcbb4c546c0d8f9d8a8e716c9a0a`, árvore idêntica `29b7a2ca45cfc921f1bcb8dc038b8a2718b25d0f`. [CI 15/15](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53252169550), [PG 3/3](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53252169586), [distribuição 3/3](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53252169561), [preview 4/4](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53252169557); macOS opcional skipped. Normalização de nome ZIP Windows detectada e corrigida antes de aceite (nome original + NUL; teste injeta nome bruto). Dois ZIPs baixados e verificados (SHA256 API, CRC interno/externo, relatório igual ao marcador, checksums, 414 membros cada, 131 declarações de dependências e 15 avisos do toolchain cada). Artefatos 18447525785 Linux e 18446378587 Windows. Ambos os processos por host deram exit 0 e recusa posterior; 9 operações HTTP por host. Medições de processo em ms, sem SLO:
+
+| Plataforma | Startup Enter/EOF | Stop Enter/EOF | Probe posterior Enter/EOF |
+|---|---:|---:|---:|
+| Linux | 1,843 / 1,358 | 0,529 / 0,407 | 0,056 / 0,049 |
+| Windows | 14,641 / 9,187 | 3,111 / 2,824 | 2.005,601 / 2.021,674 |
+
+Próximo: [F6g.5](F6G_5_FINAL_GATE_REVIEW.md), revisão agregada e regressão de dois processos simultâneos e separação da distribuição CLI. Não confundir com release pública ou prova de produção.

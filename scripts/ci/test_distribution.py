@@ -16,7 +16,7 @@ class DistributionTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.addCleanup(self.temp.cleanup)
 
-    def archive(self, extra=None, commit="abc", platform="linux-x86_64"):
+    def archive(self, extra=None, commit="abc", platform="linux-x86_64", mode="standard"):
         path = self.root / "package.zip"
         binary = b"fixture executable"
         assets = {VSIX: b"fixture vsix", (EXTENSION / "icons/absoluta-file.png").as_posix(): b"fixture png"}
@@ -24,7 +24,7 @@ class DistributionTests(unittest.TestCase):
         if binary_name.endswith(".exe"):
             assets[ICON] = b"fixture ico"
         info = {"asset_sha256": {name: hashlib.sha256(data).hexdigest() for name, data in assets.items()},
-                "mode": "standard", "commit": commit, "platform": platform,
+                "mode": mode, "commit": commit, "platform": platform,
                 "binary_sha256": hashlib.sha256(binary).hexdigest()}
         members = {binary_name: binary, "BUILD.json": json.dumps(info),
                    "LICENSE-MIT": "MIT", "LICENSE-APACHE": "Apache",
@@ -72,6 +72,18 @@ class DistributionTests(unittest.TestCase):
     def test_modified_editor_package(self):
         with self.assertRaisesRegex(ValueError, "asset checksum"):
             extract_verified(self.archive({VSIX: "tampered"}), self.root / "payload", "standard", "abc")
+
+    def test_local_backend_is_never_mixed_into_cli_package(self):
+        for mode in ("standard", "experimental"):
+            for platform in ("linux-x86_64", "windows-x86_64"):
+                for name in ("domain_http", "nested/DOMAIN_HTTP.EXE", "OPERACAO.md",
+                             "absoluta-loopback-fixture-linux-x86_64.zip"):
+                    with self.subTest(mode=mode, platform=platform, name=name):
+                        archive = self.archive({name: "fixture"}, platform=platform, mode=mode)
+                        target = self.root / "payload"
+                        with self.assertRaisesRegex(ValueError, "local operator candidate"):
+                            extract_verified(archive, target, mode, "abc")
+                        self.assertFalse(target.exists())
 
     def test_bad_checksum(self):
         archive = self.archive()

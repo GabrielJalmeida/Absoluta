@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import zipfile
+from contextlib import contextmanager
 
 from package_preview import ROOT, LICENSE_FILES, collect_notices, collect_toolchain_notices, sha
 
@@ -145,17 +146,20 @@ def refused(port):
         return time.perf_counter_ns() - start
 
 
-def session(binary, workdir, restart):
+@contextmanager
+def running_fixture(binary, workdir):
     started = time.perf_counter_ns()
     with subprocess.Popen([str(binary.resolve())], cwd=workdir, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                           encoding="utf-8") as process:
         ready = queue.Queue(maxsize=1)
+
         def read_ready():
             try:
                 ready.put(tuple(process.stdout.readline(4096) for _ in range(3)))
             except Exception as exc:
                 ready.put(exc)
+
         reader = threading.Thread(target=read_ready, daemon=True)
         reader.start()
         try:
@@ -167,34 +171,74 @@ def session(binary, workdir, restart):
             if not lines[1].startswith("GET /health; POST ") or lines[2].strip() != "Press Enter to stop.":
                 raise ValueError("operator instructions missing")
             startup = time.perf_counter_ns() - started
-            observations = []
-            check(port, "GET", "/health", None, 200, {"status": "ok"}, observations)
-            check(port, "POST", "/produtos/listar", [], 200, [], observations)
-            if not restart:
-                check(port, "POST", "/produtos/criar", [PRODUCT], 200,
-                      {"ok": [PRODUCT]}, observations)
-                check(port, "POST", "/produtos/criar", [PRODUCT], 200,
-                      {"fail": "produto duplicado"}, observations)
-                check(port, "POST", "/produto", [{"id": 1}], 400,
-                      {"error": "input"}, observations)
-                changed = dict(PRODUCT, quantidade=7)
-                check(port, "POST", "/produtos/atualizar", [changed], 200,
-                      {"ok": [changed]}, observations)
-                check(port, "POST", "/produtos/listar", [], 200, [changed], observations)
-            stopped = time.perf_counter_ns()
-            # Newline and EOF exercise the existing example only; no new flags.
-            _, stderr = process.communicate(input="" if restart else "\n", timeout=15)
-            shutdown = time.perf_counter_ns() - stopped
-            if process.returncode != 0 or stderr:
-                raise RuntimeError("fixture did not exit cleanly")
-            return {"startup_ns": startup, "shutdown_ns": shutdown,
-                    "post_exit_refused_ns": refused(port), "exit_code": process.returncode,
-                    "stop": "eof" if restart else "enter", "observations": observations}
+            yield process, port, startup
         finally:
             if process.poll() is None:
                 process.kill()
                 process.wait(timeout=5)
             reader.join(timeout=1)
+
+
+def stop_fixture(fixture, stop, observations):
+    process, port, startup = fixture
+    stopped = time.perf_counter_ns()
+    # Newline and EOF exercise the existing example only; no new flags.
+    _, stderr = process.communicate(input="" if stop == "eof" else "\n", timeout=15)
+    shutdown = time.perf_counter_ns() - stopped
+    if process.returncode != 0 or stderr:
+        raise RuntimeError("fixture did not exit cleanly")
+    return {"startup_ns": startup, "shutdown_ns": shutdown,
+            "post_exit_refused_ns": refused(port), "exit_code": process.returncode,
+            "stop": stop, "observations": observations}
+
+
+def session(binary, workdir, restart):
+    with running_fixture(binary, workdir) as fixture:
+        _, port, _ = fixture
+        observations = []
+        check(port, "GET", "/health", None, 200, {"status": "ok"}, observations)
+        check(port, "POST", "/produtos/listar", [], 200, [], observations)
+        if not restart:
+            check(port, "POST", "/produtos/criar", [PRODUCT], 200,
+                  {"ok": [PRODUCT]}, observations)
+            check(port, "POST", "/produtos/criar", [PRODUCT], 200,
+                  {"fail": "produto duplicado"}, observations)
+            check(port, "POST", "/produto", [{"id": 1}], 400,
+                  {"error": "input"}, observations)
+            changed = dict(PRODUCT, quantidade=7)
+            check(port, "POST", "/produtos/atualizar", [changed], 200,
+                  {"ok": [changed]}, observations)
+            check(port, "POST", "/produtos/listar", [], 200, [changed], observations)
+        return stop_fixture(fixture, "eof" if restart else "enter", observations)
+
+
+def peer_isolation(binary, workdir):
+    """Two concurrent local processes, same synthetic ID and distinct catalogs."""
+    with running_fixture(binary, workdir) as first:
+        with running_fixture(binary, workdir) as second:
+            _, left, _ = first
+            _, right, _ = second
+            if left == right:
+                raise RuntimeError("concurrent fixtures share listener address")
+            left_obs, right_obs = [], []
+            left_product = PRODUCT
+            right_product = dict(PRODUCT, nome="segundo catalogo ficticio", quantidade=9)
+            for port, obs in ((left, left_obs), (right, right_obs)):
+                check(port, "GET", "/health", None, 200, {"status": "ok"}, obs)
+                check(port, "POST", "/produtos/listar", [], 200, [], obs)
+            # Both are active and write the same ID with distinct data.
+            check(left, "POST", "/produtos/criar", [left_product], 200,
+                  {"ok": [left_product]}, left_obs)
+            check(right, "POST", "/produtos/criar", [right_product], 200,
+                  {"ok": [right_product]}, right_obs)
+            check(left, "POST", "/produtos/listar", [], 200, [left_product], left_obs)
+            check(right, "POST", "/produtos/listar", [], 200, [right_product], right_obs)
+            left_result = stop_fixture(first, "enter", left_obs)
+            check(right, "GET", "/health", None, 200, {"status": "ok"}, right_obs)
+            check(right, "POST", "/produtos/listar", [], 200, [right_product], right_obs)
+            right_result = stop_fixture(second, "eof", right_obs)
+            return {"distinct_listeners": True, "same_id_distinct_catalogs": True,
+                    "survivor_after_peer_exit": True, "sessions": [left_result, right_result]}
 
 
 def main():
@@ -228,12 +272,13 @@ def main():
         workdir.mkdir()
         first = session(extracted, workdir, False)
         second = session(extracted, workdir, True)
+        peers = peer_isolation(extracted, workdir)
         if list(workdir.iterdir()):
             raise RuntimeError("fixture wrote unexpected working-directory files")
     report = {"schema": SCHEMA, "commit": commit, "platform": args.platform,
               "archive": archive.name, "archive_sha256": sha(archive),
               "binary_sha256": info["members"][binary.name],
-              "members": len(info["members"]), "sessions": [first, second]}
+              "members": len(info["members"]), "sessions": [first, second], "peer_isolation": peers}
     write_json(output / "report.json", report)
     print("F6G_LOCAL_PACKAGE " + json.dumps(report), flush=True)
 

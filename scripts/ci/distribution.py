@@ -15,12 +15,23 @@ def sha(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def reject_local_operator_members(names):
+    """The opt-in backend example/ZIP/runbook must not enter a CLI package."""
+    for name in names:
+        # Check every component, including nested files and case aliases.
+        for part in name.replace("\\", "/").split("/"):
+            part = part.casefold()
+            if part in ("domain_http", "domain_http.exe", "operacao.md") or part.startswith("absoluta-loopback-fixture-"):
+                raise ValueError("local operator candidate in CLI distribution")
+
+
 def extract_verified(archive, target, mode, commit):
     expected_hash = archive.with_suffix(".zip.sha256").read_text("ascii").split()[0]
     if sha(archive) != expected_hash:
         raise ValueError("archive checksum mismatch")
     with zipfile.ZipFile(archive) as z:
         names = z.namelist()
+        reject_local_operator_members(names)
         if len(names) != len(set(n.casefold() for n in names)):
             raise ValueError("ambiguous archive member")
         for name in names:
@@ -91,6 +102,7 @@ def main():
             sha(a.tar) + "  " + a.tar.name + "\n", encoding="ascii")
         # Read the actual tarball and verify the preserved executable mode/hash.
         with tarfile.open(a.tar, "r:gz") as t:
+            reject_local_operator_members(t.getnames())
             member = t.getmember(a.tar.name.removesuffix(".tar.gz") + "/absoluta")
             assert member.isfile() and member.mode & 0o111
             with t.extractfile(member) as stream:
