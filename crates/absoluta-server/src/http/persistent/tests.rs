@@ -731,3 +731,195 @@ fn preflight_scoped_allowed_invalid_inputs_do_not_start_either_worker() {
     }
     assert!(gateway.try_stop());
 }
+
+fn pg_profile_ns(start: Instant) -> u64 {
+    u64::try_from(start.elapsed().as_nanos()).expect("bounded fixture duration")
+}
+
+fn pg_profile_series(samples: &[u64]) -> Value {
+    assert!(!samples.is_empty());
+    let mut ordered = samples.to_vec();
+    ordered.sort_unstable();
+    let rank = |percent: usize| ordered[(ordered.len() * percent).div_ceil(100) - 1];
+    json!({
+        "count": samples.len(),
+        "min_ns": ordered[0],
+        "p50_ns": rank(50),
+        "p95_ns": rank(95),
+        "max_ns": ordered[ordered.len() - 1],
+        "samples_ns": samples,
+    })
+}
+
+async fn pg_profile_rpc(service: &Service, path: &str, body: &str, status: u16) -> (Value, u64) {
+    let start = Instant::now();
+    let response = service.rpc(path, body, status).await;
+    (response, pg_profile_ns(start))
+}
+
+async fn pg_profile_health(service: &Service, status: u16) -> (Value, u64) {
+    let start = Instant::now();
+    let response = service.health(status).await;
+    (response, pg_profile_ns(start))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires disposable PostgreSQL fixture and dedicated commit-loss test worker"]
+async fn f6g_postgres_http_profile() {
+    // Only the existing operator-selected synthetic fixture is used.
+    // Published address measures host boot, not database readiness.
+    let start = Instant::now();
+    let a = Service::start(worker_path(), real_config(), FixtureScope::A).await;
+    let host_boot_ns = pg_profile_ns(start);
+    let b = Service::start(worker_path(), real_config(), FixtureScope::B).await;
+    let initial_b = json!([{"id":i64::MAX,"nome":"B","quantidade":2}]);
+    assert_eq!(a.rpc("/produtos/listar", "[]", 200).await, initial_a());
+    assert_eq!(b.rpc("/produtos/listar", "[]", 200).await, initial_b);
+    let mut expected = initial_a();
+    let row = json!({"id":7401,"nome":"perfil","quantidade":1});
+    expected.as_array_mut().unwrap().push(row.clone());
+    let body = json!([&row]).to_string();
+    assert_eq!(
+        a.rpc("/produtos/criar", &body, 200).await,
+        json!({"ok":&expected})
+    );
+    for _ in 0..4 {
+        assert_eq!(a.rpc("/produtos/listar", "[]", 200).await, expected);
+        assert_eq!(a.health(200).await, json!({"status":"ok"}));
+    }
+
+    let mut reads = Vec::new();
+    for _ in 0..16 {
+        let (response, elapsed) = pg_profile_rpc(&a, "/produtos/listar", "[]", 200).await;
+        assert_eq!(response, expected);
+        reads.push(elapsed);
+    }
+    let mut health = Vec::new();
+    for _ in 0..8 {
+        let (response, elapsed) = pg_profile_health(&a, 200).await;
+        assert_eq!(response, json!({"status":"ok"}));
+        health.push(elapsed);
+    }
+    let mut updates = Vec::new();
+    for quantity in 10..18 {
+        let changed = json!({"id":7401,"nome":"perfil","quantidade":quantity});
+        let body = json!([&changed]).to_string();
+        expected[1] = changed;
+        let (response, elapsed) = pg_profile_rpc(&a, "/produtos/atualizar", &body, 200).await;
+        assert_eq!(response, json!({"ok":&expected}));
+        updates.push(elapsed);
+    }
+
+    // Two independent owners, same scope, paired client-side concurrency.
+    // No retries or proof of a particular database scheduler ordering.
+    let other_a = Service::start(worker_path(), real_config(), FixtureScope::A).await;
+    let mut concurrent = Vec::new();
+    let mut added = Vec::new();
+    for pair in 0..4 {
+        let id = 7402 + pair * 2;
+        let left_row = json!({"id":id,"nome":"par A","quantidade":2});
+        let right_row = json!({"id":id+1,"nome":"par B","quantidade":3});
+        let left_body = json!([&left_row]).to_string();
+        let right_body = json!([&right_row]).to_string();
+        let ((left, left_ns), (right, right_ns)) = tokio::join!(
+            pg_profile_rpc(&a, "/produtos/criar", &left_body, 200),
+            pg_profile_rpc(&other_a, "/produtos/criar", &right_body, 200),
+        );
+        assert!(left["ok"].as_array().unwrap().contains(&left_row));
+        assert!(right["ok"].as_array().unwrap().contains(&right_row));
+        concurrent.extend([left_ns, right_ns]);
+        added.extend([left_row, right_row]);
+    }
+    let listed = other_a.rpc("/produtos/listar", "[]", 200).await;
+    let rows = listed.as_array().unwrap();
+    assert_eq!(rows.len(), 10);
+    assert_eq!(&rows[..2], expected.as_array().unwrap().as_slice());
+    assert!(added.iter().all(|row| rows.contains(row)));
+    assert_eq!(b.rpc("/produtos/listar", "[]", 200).await, initial_b);
+    for id in 7401..=7409 {
+        assert!(
+            a.rpc("/produtos/excluir", &format!("[{id}]"), 200)
+                .await
+                .get("ok")
+                .is_some()
+        );
+    }
+    assert_eq!(
+        other_a.rpc("/produtos/listar", "[]", 200).await,
+        initial_a()
+    );
+    other_a.stop().await;
+    let start = Instant::now();
+    a.stop().await;
+    let host_shutdown_ns = pg_profile_ns(start);
+
+    // Separate, pre-existing fault worker discards the response after the
+    // actual commit. No replay of the ambiguous mutation.
+    let fault_worker = PathBuf::from(
+        std::env::var_os("ABS_PG_HOST_TX_LOSS_WORKER").expect("commit-loss test worker"),
+    );
+    let fault = Service::start(fault_worker, real_config(), FixtureScope::A).await;
+    let fault_row = json!({"id":7410,"nome":"perfil perdido","quantidade":9});
+    let body = json!([&fault_row]).to_string();
+    let (response, lost_ns) = pg_profile_rpc(&fault, "/produtos/criar", &body, 500).await;
+    assert_eq!(response, json!({"error":"internal"}));
+    let (response, not_ready_ns) = pg_profile_health(&fault, 503).await;
+    assert_eq!(response, json!({"error":"not-ready"}));
+    let (response, blocked_ns) = pg_profile_rpc(&fault, "/produtos/excluir", "[7410]", 503).await;
+    assert_eq!(response, json!({"error":"not-ready"}));
+
+    // A fresh ordinary owner observes the actual commit once, and removes
+    // only the synthetic test row. The quarantined owner stays blocked.
+    let observer = Service::start(worker_path(), real_config(), FixtureScope::A).await;
+    let (response, observe_ns) = pg_profile_rpc(&observer, "/produtos/listar", "[]", 200).await;
+    let mut committed = initial_a();
+    committed.as_array_mut().unwrap().push(fault_row);
+    assert_eq!(response, committed);
+    let (response, cleanup_ns) =
+        pg_profile_rpc(&observer, "/produtos/excluir", "[7410]", 200).await;
+    assert_eq!(response, json!({"ok":initial_a()}));
+    assert_eq!(
+        observer.rpc("/produtos/listar", "[]", 200).await,
+        initial_a()
+    );
+    assert_eq!(b.rpc("/produtos/listar", "[]", 200).await, initial_b);
+    assert_eq!(fault.health(503).await, json!({"error":"not-ready"}));
+    observer.stop().await;
+    fault.stop().await;
+    b.stop().await;
+
+    println!(
+        "F6G_POSTGRES_HTTP_PROFILE {}",
+        json!({
+            "schema": 1,
+            "profile": "local-persistent-domain-http",
+            "os": std::env::consts::OS,
+            "arch": std::env::consts::ARCH,
+            "debug_assertions": cfg!(debug_assertions),
+            "available_parallelism": std::thread::available_parallelism().ok().map(|n| n.get()),
+            "host_boot_ns": host_boot_ns,
+            "host_shutdown_ns": host_shutdown_ns,
+            "warmup_reads": 4,
+            "warmup_health": 4,
+            "serial_list": pg_profile_series(&reads),
+            "serial_health": pg_profile_series(&health),
+            "serial_update": pg_profile_series(&updates),
+            "paired_create": pg_profile_series(&concurrent),
+            "paired_waves": 4,
+            "concurrent_catalog_verified": true,
+            "fault": {
+                "lost_commit_response_ns": lost_ns,
+                "not_ready_health_ns": not_ready_ns,
+                "blocked_write_ns": blocked_ns,
+                "independent_observation_ns": observe_ns,
+                "explicit_cleanup_ns": cleanup_ns,
+                "statuses": [500, 503, 503, 200, 200],
+                "committed_row_observed": true,
+                "owner_still_blocked": true,
+                "no_replay": true,
+            },
+            "scope_b_unchanged": true,
+            "fixture_restored": true,
+        })
+    );
+}

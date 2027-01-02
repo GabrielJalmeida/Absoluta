@@ -23,3 +23,16 @@ A CI adiciona a execução explícita release nos jobs de validação existentes
 ## Limites e continuidade
 
 O perfil é um ensaio pequeno de concorrência de memória, não uma prova de limite físico, SLO, capacidade de produção, segurança ou performance comparativa. A diferença entre observados e padrão inclui ruído de runner, agendamento TCP e execução de testes. Rejeições anteriores ao middleware não entram nas métricas. F6g.2 continua aberta: perfis PG e falhas pós-dispatch/isolamento e recuperação ainda devem ser caracterizados; não decidir pooling, cancelamento de commit, quotas novas, escalabilidade ou contrato público sem aceite. Gates pré-produção F6f mantidos.
+
+## Aceite confirmado em 02/01/2027
+
+PR #103 integrado na main `5afa70078c3eda77dd7ae5f3efad11732d8f2c40`, árvore `6d721e3446fb65b53b6e0f9f18259d753241d045` idêntica ao head `9ddcda2cf42fc2921f7318adfac352359f4e88c1`. [CI 15/15](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53240871934), [PG 3/3](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53240871924), [distribuição 3/3](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53240871885), [preview 4/4](https://github.com/GabrielJalmeida/Absoluta/actions/runs/53240871918). Dois marcadores release de 125 observações cada, quantis recalculados das amostras brutas. Cada perfil confirmou 65 entradas, 40 2xx, 24 503, 1 504, pico 3, zero em voo/drops; catálogo preservado e recuperação confirmada.
+
+| Medição | Linux | Windows |
+|---|---:|---:|
+| Supervisor (faixa, ms) | 0,116–0,192 | 0,169–0,252 |
+| Probe pós-stop (faixa, ms) | 0,057–0,081 | 2.005,895–2.022,503 |
+| Listagem sem coletor p50 (32 amostras, ms) | 0,215 | 0,349 |
+| Listagem com coletor p50 (32 amostras, ms) | 0,208 | 0,345 |
+
+Todos os probes deram ConnectionRefused. O atraso do teste antigo ocorreu no probe TCP pós-stop nestes runners, não no supervisor; mecanismo exato do SO não determinado. Pequena diferença de p50 não demonstra custo zero, aceleração causal, limite físico ou SLO. F6g.2b prossegue em PG.
